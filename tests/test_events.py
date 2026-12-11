@@ -12,6 +12,7 @@ from people import ADA, token, visitor
 from test_agent_runs import FOURIER, FakeLauncher, comments_url, make_hub, runs_on, share_with_ada, wait_for, write
 
 from pagefellow.events import ContentWatcher
+from pagefellow.state import FOLDER as STATE
 
 
 async def first_change(root: Path, change) -> list[str]:
@@ -51,12 +52,12 @@ def test_a_pages_comments_changing_is_the_page_changing(tmp_path: Path):
 
 def test_folder_settings_stand_for_their_folder_and_state_for_dot_hub(tmp_path: Path):
     (tmp_path / "notes").mkdir()
-    (tmp_path / ".pagefellow").mkdir()
+    (tmp_path / STATE).mkdir()
 
     def change():
         (tmp_path / "notes" / ".folder.yaml").write_text("space: true")
         (tmp_path / ".folder.yaml").write_text("order: [notes/]")
-        (tmp_path / ".pagefellow" / "state.sqlite").write_text("x")
+        (tmp_path / STATE / "state.sqlite").write_text("x")
 
     seen: set[str] = set()
 
@@ -69,13 +70,13 @@ def test_folder_settings_stand_for_their_folder_and_state_for_dot_hub(tmp_path: 
             await asyncio.sleep(0.3)
             change()
             seen.update(await asyncio.wait_for(waiting, timeout=5))
-            while seen != {"notes", "", ".pagefellow"}:
+            while seen != {"notes", "", STATE}:
                 seen.update(await asyncio.wait_for(anext(updates), timeout=5))
         finally:
             await watcher.stop()
 
     asyncio.run(collect())
-    assert seen == {"notes", "", ".pagefellow"}
+    assert seen == {"notes", "", STATE}
 
 
 # ---- Over /api/events ------------------------------------------------------------------------------------

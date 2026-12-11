@@ -18,9 +18,10 @@ from pathlib import Path
 
 from pagefellow.agents.launcher import Launcher, SystemdLauncher
 from pagefellow.agents.program import AgentProgram
+from pagefellow.brand import SHORT_NAME
 from pagefellow.environment import BadSetting
 
-LOGS = Path.home() / ".local/state/pagefellow/agent-runs"
+LOGS = Path.home() / ".local/state" / SHORT_NAME / "agent-runs"
 ENTRY_POINT_GROUP = "pagefellow.agent_programs"
 PROGRAM = "claude"  # the one a hub runs unless it's told otherwise
 

@@ -19,6 +19,7 @@ again=
 [[ ${1:-} == --again ]] && again=1
 cd "$(dirname "$0")/.."
 root=$PWD
+name=$(sed -n 's/^SHORT_NAME = "\(.*\)"$/\1/p' src/pagefellow/brand.py)  # pagefellow, or a fork's own: its units and folders go by it
 
 step() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -34,19 +35,19 @@ fi
 remember=
 clean && remember=1
 
-# However it ends: pytest isn't left running, and pagefellow-dev's builder runs again.
+# However it ends: pytest isn't left running, and the dev hub's builder runs again.
 builder= pytest= log=
 tidy() {
   [[ -z $pytest ]] || kill "$pytest" 2>/dev/null || true
   [[ -z $log ]] || rm -f "$log"
-  [[ -z $builder ]] || systemctl --user start pagefellow-dev-web
+  [[ -z $builder ]] || systemctl --user start "$name-dev-web"
 }
 trap tidy EXIT
 
-# pagefellow-dev's builder writes the same web/dist as the build below: it stops for as long as this checkout
+# The dev hub's builder writes the same web/dist as the build below: it stops for as long as this checkout
 # is built and tested.
-if [[ $root == "${PAGEFELLOW_DEV:-$HOME/projects/pagefellow/dev}" ]] && systemctl --user -q is-active pagefellow-dev-web 2>/dev/null; then
-  systemctl --user stop pagefellow-dev-web
+if [[ $root == "${PAGEFELLOW_DEV:-$HOME/projects/$name/dev}" ]] && systemctl --user -q is-active "$name-dev-web" 2>/dev/null; then
+  systemctl --user stop "$name-dev-web"
   builder=1
 fi
 

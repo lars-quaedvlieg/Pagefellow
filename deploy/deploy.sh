@@ -12,11 +12,12 @@
 # Prod: ~/projects/pagefellow/prod  on branch main — what hub.example.com runs; never edit it
 set -euo pipefail
 
-DEV=${PAGEFELLOW_DEV:-$HOME/projects/pagefellow/dev}
-PROD=${PAGEFELLOW_PROD:-$HOME/projects/pagefellow/prod}
+NAME=$(sed -n 's/^SHORT_NAME = "\(.*\)"$/\1/p' "$(dirname "${BASH_SOURCE[0]}")/../src/pagefellow/brand.py")  # pagefellow, or a fork's own
+DEV=${PAGEFELLOW_DEV:-$HOME/projects/$NAME/dev}
+PROD=${PAGEFELLOW_PROD:-$HOME/projects/$NAME/prod}
 HEALTH=http://127.0.0.1:8790/api/tree
-UNIT=$HOME/.config/systemd/user/pagefellow.service
-AGENTS=$HOME/.config/systemd/user/pagefellow-agents.slice  # the agent runs' shared memory ceiling
+UNIT=$HOME/.config/systemd/user/$NAME.service
+AGENTS=$HOME/.config/systemd/user/$NAME-agents.slice  # the agent runs' shared memory ceiling
 
 step() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -32,8 +33,8 @@ commit=$(git rev-parse --short HEAD)
 # ten times a run's share of the processor (measured: beside four busy processes the same work took 8%
 # longer so, and twice as long without). Where systemd can't do that, they run as they are.
 first() {
-  if systemd-run --user --scope -q --slice=pagefellow-agents.slice -p CPUWeight=1000 true 2>/dev/null; then
-    systemd-run --user --scope -q --slice=pagefellow-agents.slice -p CPUWeight=1000 "$@"
+  if systemd-run --user --scope -q --slice="$NAME-agents.slice" -p CPUWeight=1000 true 2>/dev/null; then
+    systemd-run --user --scope -q --slice="$NAME-agents.slice" -p CPUWeight=1000 "$@"
   else
     "$@"
   fi
@@ -61,17 +62,17 @@ build() {
 
 restart() {
   # The service file comes with the code; make sure systemd runs prod's copy.
-  if [[ $(readlink "$UNIT" 2>/dev/null) != "$PROD/deploy/pagefellow.service" ]]; then
-    systemctl --user disable -q pagefellow 2>/dev/null || true
-    systemctl --user link -q "$PROD/deploy/pagefellow.service"
-    systemctl --user enable -q pagefellow
+  if [[ $(readlink "$UNIT" 2>/dev/null) != "$PROD/deploy/$NAME.service" ]]; then
+    systemctl --user disable -q "$NAME" 2>/dev/null || true
+    systemctl --user link -q "$PROD/deploy/$NAME.service"
+    systemctl --user enable -q "$NAME"
   fi
-  if [[ $(readlink "$AGENTS" 2>/dev/null) != "$PROD/deploy/pagefellow-agents.slice" ]]; then
+  if [[ $(readlink "$AGENTS" 2>/dev/null) != "$PROD/deploy/$NAME-agents.slice" ]]; then
     rm -f "$AGENTS"
-    systemctl --user link -q "$PROD/deploy/pagefellow-agents.slice"
+    systemctl --user link -q "$PROD/deploy/$NAME-agents.slice"
   fi
   systemctl --user daemon-reload
-  systemctl --user restart pagefellow
+  systemctl --user restart "$NAME"
 }
 
 healthy() {
@@ -92,8 +93,8 @@ if ! healthy; then
   git reset --hard -q "$previous"
   build "$commit"
   restart
-  healthy || die "the previous version doesn't answer either: journalctl --user-unit pagefellow -n 50"
-  die "deploy of $commit failed, rolled back to $previous (logs: journalctl --user-unit pagefellow -n 50)"
+  healthy || die "the previous version doesn't answer either: journalctl --user-unit $NAME -n 50"
+  die "deploy of $commit failed, rolled back to $previous (logs: journalctl --user-unit $NAME -n 50)"
 fi
 
 git -C "$DEV" push -q origin dev main

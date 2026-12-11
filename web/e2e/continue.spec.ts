@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { STATE } from "../src/brand";
 
 // An agent's answer goes on in a new thread of its own (on this page or another): the new thread's
 // asks fork that answer's conversation, and each thread links to the other.
@@ -17,18 +18,7 @@ function answered(run: string, page: string, thread: string, comment: string) {
     "import sqlite3, sys; db = sqlite3.connect(sys.argv[1], timeout=10); " +
     "db.execute('INSERT INTO agent_runs (id, path, thread, comment, asker, guest, status, activity, session, created, started, finished, fresh, model, effort)" +
     ' VALUES (?, ?, ?, ?, "Ada", 0, "answered", "", ?, ?, NULL, ?, 0, "claude-haiku-5-5", "low")\', sys.argv[2:]); db.commit()';
-  execFileSync("python3", [
-    "-c",
-    insert,
-    join(content, ".pagefellow", "state.sqlite"),
-    run,
-    page,
-    thread,
-    comment,
-    `sess-${run}`,
-    ago(9),
-    ago(8),
-  ]);
+  execFileSync("python3", ["-c", insert, join(content, STATE, "state.sqlite"), run, page, thread, comment, `sess-${run}`, ago(9), ago(8)]);
 }
 
 test("an answer goes on in a new thread on another page, each linking to the other", async ({ page }) => {

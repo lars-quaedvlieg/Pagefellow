@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { type AgentAsk, getInbox, type InboxThread, markRead, type Thread } from "@/api";
 import { movedOn } from "@/agents/thread-runs";
+import { STATE } from "@/brand";
 import { type Changes, changed, hubChanges, pagesChanged } from "@/changes";
 import { useVisible } from "@/hooks/use-visible";
 import { useMe } from "@/me";
@@ -55,7 +56,7 @@ function onChange(changes: Changes) {
   }
   if (changes?.asks.length && loading) again = true;
   // A thread somewhere may have changed (that's told as its page changing), or what was read (`.pagefellow`).
-  if (pagesChanged(changes) || changed(changes, ".pagefellow")) {
+  if (pagesChanged(changes) || changed(changes, STATE)) {
     clearTimeout(soon);
     soon = setTimeout(reloadInbox, SOON_MS);
   }

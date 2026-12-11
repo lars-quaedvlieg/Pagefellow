@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-from pagefellow.state import MIGRATIONS, State
+from pagefellow.state import FOLDER, MIGRATIONS, State
 
 
 def test_starred_in_the_order_starred(tmp_path: Path):
@@ -34,13 +34,13 @@ def test_follows_pages_that_move_or_go(tmp_path: Path):
 
 def test_kept_out_of_the_pages_history_and_shared(tmp_path: Path):
     State(tmp_path).star("a")
-    assert (tmp_path / ".pagefellow" / ".gitignore").read_text().endswith("*\n")
+    assert (tmp_path / FOLDER / ".gitignore").read_text().endswith("*\n")
     assert State(tmp_path).starred() == ["a"]  # another hub on the same pages (dev and prod) sees it
 
 
 def test_a_newer_schema_is_used_as_far_as_its_known(tmp_path: Path):
     State(tmp_path).star("a")
-    with sqlite3.connect(tmp_path / ".pagefellow" / "state.sqlite") as db:  # dev's newer code ran
+    with sqlite3.connect(tmp_path / FOLDER / "state.sqlite") as db:  # dev's newer code ran
         db.execute("CREATE TABLE later (x)")
         db.execute(f"PRAGMA user_version = {len(MIGRATIONS) + 1}")
     assert State(tmp_path).starred() == ["a"]
@@ -48,7 +48,7 @@ def test_a_newer_schema_is_used_as_far_as_its_known(tmp_path: Path):
 
 def test_recording_tables_from_an_earlier_version_are_dropped(tmp_path: Path):
     State(tmp_path).star("a")
-    with sqlite3.connect(tmp_path / ".pagefellow" / "state.sqlite") as db:  # as the version that recorded the machine's load left it
+    with sqlite3.connect(tmp_path / FOLDER / "state.sqlite") as db:  # as the version that recorded the machine's load left it
         later = (
             "shares",
             "share_people",
@@ -64,7 +64,7 @@ def test_recording_tables_from_an_earlier_version_are_dropped(tmp_path: Path):
         db.execute("CREATE TABLE leases (name, holder, until)")
         db.execute("PRAGMA user_version = 3")
     assert State(tmp_path).starred() == ["a"]
-    with sqlite3.connect(tmp_path / ".pagefellow" / "state.sqlite") as db:
+    with sqlite3.connect(tmp_path / FOLDER / "state.sqlite") as db:
         tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert tables == {"starred", "visits", "shares", "share_people", "guest_visits", "moves"} | {
         "agent_runs",

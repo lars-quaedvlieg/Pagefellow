@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 
 from pagefellow import views
 from pagefellow.anchors import resolve
+from pagefellow.brand import AGENT_HEADER, NAME, SHORT_NAME
 from pagefellow.citations import citations_in
 from pagefellow.comments import AmbiguousQuote, Comment, CommentStore, QuoteNotFound, Thread, ThreadNotFound, UnknownParent, parent_of
 from pagefellow.connectors import ConfigError, Connector, ConnectorError
@@ -137,7 +138,7 @@ def explained(tool: Callable) -> Callable:
 def agent_of(ctx: Context) -> Author:
     """Who's calling, for comments and the history."""
     headers = ctx.headers or {}
-    name = headers.get("x-pagefellow-agent", "").strip()
+    name = headers.get(AGENT_HEADER.lower(), "").strip()
     if not name:
         params = ctx.session.client_params
         given = params.client_info.name if params and params.client_info else ""
@@ -357,7 +358,7 @@ def build(
     sources: SourceStore | None = None,
     lookup: SourceLookup | None = None,
 ) -> MCPServer:
-    server = MCPServer(name="pagefellow", title="Pagefellow", instructions=INSTRUCTIONS)
+    server = MCPServer(name=SHORT_NAME, title=NAME, instructions=INSTRUCTIONS)
     sources = sources or SourceStore(store)
     lookup = lookup or SourceLookup()
     versions = PageVersions(store)

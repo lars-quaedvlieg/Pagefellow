@@ -2,6 +2,7 @@ import { BookMarked, Clock, Search, Settings, Star, StarOff, TextSearch, Users }
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { changeFolder, problemOf, setLocked, type Folder, type Info, type PageLink as PageRef, type Shared, type ShareTarget } from "@/api";
+import { NAME } from "@/brand";
 import { SharedProvider, sharedKey } from "@/components/sharing/shared-context";
 import { PageListGroup } from "@/components/PageListGroup";
 import { SpaceSwitcher } from "@/components/SpaceSwitcher";
@@ -106,7 +107,7 @@ export function AppSidebar({
       <SidebarHeader className="gap-3 px-3 pt-3">
         <div className="flex items-center gap-2 px-1">
           <PageLink to={HOME} className="text-lg font-semibold tracking-tight">
-            Pagefellow
+            {NAME}
           </PageLink>
           {isDev && (
             <Badge variant="outline" className="border-amber-500/60 text-amber-600 dark:text-amber-400">

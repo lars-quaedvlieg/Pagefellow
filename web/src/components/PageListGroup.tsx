@@ -1,6 +1,7 @@
 import { ChevronRight, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PageLink as PageRef } from "@/api";
+import { SHORT_NAME } from "@/brand";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   SidebarGroup,
@@ -25,7 +26,7 @@ interface Props {
 
 /** A short list of pages above the tree (Starred, Recent), opened and closed by its heading. */
 export function PageListGroup({ id, label, icon: Icon, pages, current, action }: Props) {
-  const [open, setOpen] = useStoredFlag(`pagefellow.sidebar.${id}`, true);
+  const [open, setOpen] = useStoredFlag(`${SHORT_NAME}.sidebar.${id}`, true);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="group/collapsible">
       <SidebarGroup className="pb-0">

@@ -9,6 +9,7 @@ from pagefellow.agents.claude import ClaudeCode
 from pagefellow.agents.claude.log import Steps
 from pagefellow.agents.processes import Process, Seen, _command, programs, sample, tail
 from pagefellow.agents.steps import Now
+from pagefellow.brand import SHORT_NAME
 
 CLAUDE = ClaudeCode()
 
@@ -112,7 +113,7 @@ def test_each_step_on_a_clock_and_what_it_is_doing_now():
 def test_parallel_calls_a_helpers_steps_and_a_job_left_in_the_background():
     steps = Steps()
     steps.take({"type": "system", "subtype": "init", "written_at": at(0)})
-    steps.take(call(1, "a", "mcp__pagefellow__read_page", {"path": "notes/x"}))
+    steps.take(call(1, "a", f"mcp__{SHORT_NAME}__read_page", {"path": "notes/x"}))
     steps.take(call(1.2, "b", "WebSearch", {"query": "q"}))
     now = doing(steps)
     assert (now.label, now.more) == ("Read page notes/x", 1)  # the longest going on, and how many more

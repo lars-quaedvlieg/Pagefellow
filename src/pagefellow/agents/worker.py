@@ -32,6 +32,7 @@ from pagefellow.agents.prompts import ask_prompt, instructions, unseen
 from pagefellow.agents.run import Run, RunNotFound, now
 from pagefellow.agents.schemas import Status
 from pagefellow.agents.steps import short
+from pagefellow.brand import AGENT_HEADER, NAME, SHORT_NAME
 from pagefellow.comments import Thread, ThreadNotFound, UnknownParent, latest_after, path_to
 from pagefellow.history import Author
 from pagefellow.pages import PageNotFound
@@ -199,11 +200,11 @@ class Worker:
         )
         session = str(uuid.uuid4())
         started = self.program.command(
-            name=f"Pagefellow: {page.title}",
+            name=f"{NAME}: {page.title}",
             session=session,
             fork=answer.session if answer and fork else None,
             choice=run.choice,
-            servers={"pagefellow": {"type": "http", "url": self.runs.config.hub_url, "headers": {"X-Pagefellow-Agent": AGENT.name}}},
+            servers={SHORT_NAME: {"type": "http", "url": self.runs.config.hub_url, "headers": {AGENT_HEADER: AGENT.name}}},
             instructions=instructions(self.runs.store.root),
         )
         return started, prompt, session

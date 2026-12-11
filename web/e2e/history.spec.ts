@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SHORT_NAME } from "../src/brand";
 
 const content = process.env.E2E_CONTENT!;
 /** Git in the test pages' folder. Pagefellow commits there too (other tests' saves), so its lock is waited out. */
@@ -24,7 +25,7 @@ function twoVersions(name: string): string {
   git("add", `${name}.md`);
   git("commit", "-q", "-m", `Create ${name}`, "--", `${name}.md`);
   writeFileSync(file, `# ${name}\n\nSecond words.\n`);
-  git("commit", "-q", "-m", `Edit ${name}`, "--author", "Claude Code <agent@pagefellow.invalid>", "--", `${name}.md`);
+  git("commit", "-q", "-m", `Edit ${name}`, "--author", `Claude Code <agent@${SHORT_NAME}.invalid>`, "--", `${name}.md`);
   return file;
 }
 

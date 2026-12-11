@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SHORT_NAME, STATE } from "../src/brand";
 
 // What an ask's agent did, step by step on a clock (from its log), and, while it runs, what it's
 // doing now on a clock and what its unit runs. The e2e hub runs no agents: a finished run's log is
@@ -37,7 +38,7 @@ function setUp(name: string, run: string, { running = false, later = [] as objec
     "import sqlite3, sys; db = sqlite3.connect(sys.argv[1], timeout=10); " +
     "db.execute('INSERT INTO agent_runs (id, path, thread, comment, asker, guest, status, activity, session, created, started, finished, fresh, model, effort)" +
     ' VALUES (?, ?, ?, ?, "Ada", 0, ?, "", "sess", ?, ?, NULLIF(?, ""), 0, "claude-opus-5-5", "high")\', sys.argv[2:]); db.commit()';
-  const db = join(content, ".pagefellow", "state.sqlite");
+  const db = join(content, STATE, "state.sqlite");
   const ask = [run, `notes/steps/${name}`, `th-${run}`, `ask-${run}`, running ? "running" : "answered"];
   execFileSync("python3", ["-c", insert, db, ...ask, ago(20), ago(19), running ? "" : ago(8)]);
   const base = Date.now() - 19 * 60_000;
@@ -56,7 +57,7 @@ function setUp(name: string, run: string, { running = false, later = [] as objec
     { type: "system", subtype: "thinking_tokens", estimated_tokens: 9500 },
     { type: "assistant", timestamp: at(base, 30), thinking_duration_ms: 30_000, message: { content: [{ type: "thinking" }] } },
     { type: "assistant", timestamp: at(base, 31), message: { content: [{ type: "text", text: "Installing it to time it." }] } },
-    call(32, "r1", "mcp__pagefellow__read_page", { path: "notes/steps/run" }),
+    call(32, "r1", `mcp__${SHORT_NAME}__read_page`, { path: "notes/steps/run" }),
     done(32.5, "r1"),
     call(32.6, "r2", "Read", { file_path: "/home/ada/setup.py" }),
     done(32.8, "r2"),

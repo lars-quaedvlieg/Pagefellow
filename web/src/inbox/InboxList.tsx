@@ -19,6 +19,7 @@ import {
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { problemOf, setResolved } from "@/api";
+import { SHORT_NAME } from "@/brand";
 import { branchCount } from "@/components/comments/branches";
 import { PageIcon } from "@/components/PageIcon";
 import { Button } from "@/components/ui/button";
@@ -113,7 +114,7 @@ function Heading({ group, count, children }: { group: Group; count: number; chil
 }
 
 function ResolvedGroup({ rows, count }: { rows: React.ReactNode[]; count: number }) {
-  const [shown, setShown] = useStoredFlag("pagefellow.inbox.resolved", false);
+  const [shown, setShown] = useStoredFlag(`${SHORT_NAME}.inbox.resolved`, false);
   return (
     <Collapsible open={shown} onOpenChange={setShown} className="group/resolved">
       <CollapsibleTrigger className="flex h-10 w-full items-center gap-2 px-4 pt-2 text-xs font-medium text-muted-foreground hover:text-foreground">

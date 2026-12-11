@@ -15,6 +15,7 @@ import {
   type ThreadOrigin,
 } from "@/api";
 import { movedOn } from "@/agents/thread-runs";
+import { STATE } from "@/brand";
 import { changed } from "@/changes";
 import type { Anchor } from "@/editor/anchors";
 import { useContentEvents } from "./use-content-events";
@@ -69,7 +70,7 @@ export function useComments(page: string | null): Comments {
     const older = asks.length > 0 && asked.current > shown.current;
     // Its comments changing is told as the page changing; an ask that runs on the other hub, as a change
     // in Pagefellow's database.
-    if (older || changed(changes, page) || (working && changed(changes, ".pagefellow"))) reload();
+    if (older || changed(changes, page) || (working && changed(changes, STATE))) reload();
   });
 
   // Runs `change`; on success reloads and returns its result, on failure says why and returns null.

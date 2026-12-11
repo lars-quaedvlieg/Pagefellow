@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import { SHORT_NAME } from "@/brand";
 import { foldersAround } from "@/lib/tree";
 
 // Which folders in the page tree are open.
 
-const STORAGE_KEY = "pagefellow.sidebar.expanded";
+const STORAGE_KEY = `${SHORT_NAME}.sidebar.expanded`;
 
 // Which folders are open is a per-browser convenience; it's fine to lose it.
 function loadExpanded(): Set<string> {

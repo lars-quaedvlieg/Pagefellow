@@ -14,13 +14,15 @@ from typing import Literal
 import pygit2
 from pygit2.enums import DeltaStatus, RepositoryOpenFlag, SortMode
 
+from pagefellow.brand import SHORT_NAME
+
 QUIET_SECONDS = 60.0
 RETRY_SECONDS = 5.0  # e.g. while an agent's own `git commit` holds the index
-AGENT_EMAIL = "agent@pagefellow.invalid"  # agents have no address; `.invalid` is reserved for exactly this
+AGENT_EMAIL = f"agent@{SHORT_NAME}.invalid"  # agents have no address; `.invalid` is reserved for exactly this
 # Commits by these addresses are an agent's: Pagefellow's own, and Claude committing in the content folder.
 AGENT_EMAILS = {AGENT_EMAIL, "noreply@anthropic.com"}
 # The person, where git doesn't say who they are (no user.name or user.email set up on this machine).
-PERSON, PERSON_EMAIL = "You", "you@pagefellow.invalid"
+PERSON, PERSON_EMAIL = "You", f"you@{SHORT_NAME}.invalid"
 
 
 @dataclass(frozen=True)

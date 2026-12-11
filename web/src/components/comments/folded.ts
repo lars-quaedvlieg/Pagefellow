@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from "react";
 import type { Thread } from "@/api";
+import { SHORT_NAME } from "@/brand";
 
 // Threads folded to a line in the comments beside a page, per device (the browser's storage, like
 // `settings.ts`). Each fold keeps when the thread's latest comment was then: a newer comment unfolds
 // it, so a reply is never hidden in a folded thread.
 
-const KEY = "pagefellow.folded";
+const KEY = `${SHORT_NAME}.folded`;
 const KEEP = 500; // folds kept; beyond, the oldest are forgotten (those threads unfold)
 
 export type Folds = Readonly<Record<string, number>>; // `page#thread` → its latest comment then (ms)

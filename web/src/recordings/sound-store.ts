@@ -2,6 +2,7 @@
 // connection, a closed tab or a flat battery loses nothing. In an IndexedDB of its own. Where there's
 // none (a private window) or no room, the sound is only in the tab's memory, and the panel says so.
 import type { DBSchema } from "idb";
+import { SHORT_NAME } from "@/brand";
 import { forgivingDatabase } from "@/offline/database";
 
 export interface KeptRecording {
@@ -21,7 +22,7 @@ interface Sounds extends DBSchema {
   sound: { key: [string, number]; value: Int16Array<ArrayBuffer> }; // [recording, first sample]
 }
 
-const { run, forget } = forgivingDatabase<Sounds>("pagefellow-recordings", 1, (db) => {
+const { run, forget } = forgivingDatabase<Sounds>(`${SHORT_NAME}-recordings`, 1, (db) => {
   db.createObjectStore("recordings", { keyPath: "id" });
   db.createObjectStore("sound");
 });

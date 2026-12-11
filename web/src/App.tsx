@@ -11,6 +11,7 @@ import {
   type Shared,
   type ShareTarget,
 } from "@/api";
+import { NAME, STATE } from "@/brand";
 import { changed, pagesChanged } from "@/changes";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ImageViewer } from "@/components/ImageViewer";
@@ -169,7 +170,7 @@ export default function App() {
       refreshSoon(); // and keep it on this device for offline use
       reloadTree();
     }
-    if (pages || changed(changes, ".pagefellow")) personal.reload(); // starred or recent changed (another device), or a title in them did
+    if (pages || changed(changes, STATE)) personal.reload(); // starred or recent changed (another device), or a title in them did
     if (changed(changes, ".sources")) void reloadLibrary(); // a source added or changed
     if (changed(changes, ".connectors")) reloadConnectors(); // an agent added or changed one
     if (changed(changes, current)) reloadPage();
@@ -179,7 +180,7 @@ export default function App() {
   const icon = page.state === "ok" ? (page.icon ?? null) : null;
   useEffect(() => {
     const named = title && icon && !icon.startsWith("/") ? `${icon} ${title}` : title; // an emoji icon: before the name
-    document.title = [named, isDev ? "Pagefellow · dev" : "Pagefellow"].filter(Boolean).join(" · ");
+    document.title = [named, isDev ? `${NAME} · dev` : NAME].filter(Boolean).join(" · ");
   }, [title, icon, isDev]); // the tab's own icon stays Pagefellow's (the user's call, 2026-12-07): a page's emoji is in its title
 
   const layout = (

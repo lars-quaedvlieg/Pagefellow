@@ -11,6 +11,7 @@ from pagefellow import api, content_folder, environment, frontend, mcp_server
 from pagefellow.agents import Agents
 from pagefellow.agents.config import AgentsConfig
 from pagefellow.agents.runs import AgentRuns
+from pagefellow.brand import NAME
 from pagefellow.comments import CommentStore
 from pagefellow.connectors import Connector, discover
 from pagefellow.connectors.scripts import ScriptConnectors
@@ -111,7 +112,7 @@ def create_app(
             store.history.commit()  # don't keep the last edits out of the history
 
     app = FastAPI(
-        title="Pagefellow",
+        title=NAME,
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
         lifespan=lifespan,

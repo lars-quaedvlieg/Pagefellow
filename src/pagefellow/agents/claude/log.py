@@ -20,6 +20,7 @@ from pathlib import Path
 from pagefellow.agents.program import Progress
 from pagefellow.agents.schemas import StepKind
 from pagefellow.agents.steps import Note, Now, Step, Timeline, short
+from pagefellow.brand import SHORT_NAME
 
 NOTE_CHARS = 200
 
@@ -52,7 +53,7 @@ def doing(tool: str, given: dict) -> str:
         _, server, action = [*tool.split("__", 2), "", ""][:3]
         what = action.replace("_", " ").capitalize()
         target = given.get("path") or given.get("page") or given.get("name") or ""
-        return short(f"{what} {target}".strip() if server == "pagefellow" else f"{what} ({server})")
+        return short(f"{what} {target}".strip() if server == SHORT_NAME else f"{what} ({server})")
     return short(f"Using {tool}")
 
 
@@ -63,7 +64,7 @@ def kind_of(tool: str) -> StepKind:
         return "web"
     if tool in ("Task", "Agent"):
         return "helper"
-    if tool.startswith("mcp__pagefellow__"):
+    if tool.startswith(f"mcp__{SHORT_NAME}__"):
         return "pages"
     if tool in ("Read", "Edit", "Write", "NotebookEdit", "Grep", "Glob"):
         return "files"

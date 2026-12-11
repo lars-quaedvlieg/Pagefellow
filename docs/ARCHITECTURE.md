@@ -62,6 +62,7 @@ editor. There is exactly one renderer, so what you edit can never disagree with 
 | `signin/` | The sign-in, a part that can be swapped: below. The rest of Pagefellow knows only `SignIn` (`signin/__init__.py`). |
 | `properties.py` | A page's properties: YAML front matter at its top (the editor's rule too); `locked`, and setting it. |
 | `folders.py` | A folder's settings (`.folder.yaml`): the order of what's in it, whether it's a space; read leniently, written keeping what it doesn't know; how an order follows a move. |
+| `brand.py` | What this hub is called, in one place: a fork changes it here (and in `web/src/brand.ts`). |
 | `state.py` | `State`: what Pagefellow keeps that isn't content — starred and recent pages, threads read — in `content/.pagefellow/state.sqlite`; migrations that only add. A page observer. |
 | `index.py` | `Index`: the pages in SQLite (in memory), brought up to date before each question — the tree, search, whether any page shows an image. What counts as a page (`scan`) and what it's called (`title_of`). |
 | `comments.py` | `CommentStore`: threads (on a passage or a page) with replies, by a person or an agent; `.comments/<page>.json` beside the page. A page observer: comments follow saves, moves and deletes. Tells its listeners of each new comment. |
@@ -143,6 +144,7 @@ top-level `index.md`; without one (every page in a folder), it opens the first p
 | Path | Job |
 |---|---|
 | `App.tsx` | Providers and layout; which palette is open; reacts to content events. |
+| `brand.ts` | The hub's name, as in `brand.py`: the app's title, and the names of what the browser keeps. |
 | `changes.ts` | What changed at Pagefellow: the tab's one connection to `/api/events`, for everything that shows something of Pagefellow's (`hooks/use-content-events.ts`). |
 | `router.tsx` | Page paths ⇄ URLs (`#L12` lines, `#thread-<id>` threads), `PageLink`, `useNavigate`. |
 | `editor/` | The page editor, below. |

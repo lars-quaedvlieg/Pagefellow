@@ -10,11 +10,12 @@ from mcp import Client
 from mcp_types import Implementation
 
 from pagefellow.app import create_app
+from pagefellow.brand import AGENT_HEADER
 from pagefellow.comments import CommentStore
 from pagefellow.connectors import ConnectorConfig, connector
 from pagefellow.connectors.scripts import ScriptConnectors
 from pagefellow.files import FileStore
-from pagefellow.history import Author, History
+from pagefellow.history import AGENT_EMAIL, Author, History
 from pagefellow.mcp_server import agent_of, build
 from pagefellow.pages import PageStore
 from pagefellow.views import Note, Panel
@@ -99,7 +100,7 @@ def test_creating_a_page_is_the_agents_commit(hub):
     assert (hub.root / "notes" / "laplace.md").read_text() == "# Laplace\n"
     hub.history.commit()
     assert commits(hub.repo)[0] == ("Claude Code", "Ada", "Create notes/laplace")
-    assert next(hub.repo.walk(hub.repo.head.target)).author.email == "agent@pagefellow.invalid"
+    assert next(hub.repo.walk(hub.repo.head.target)).author.email == AGENT_EMAIL
 
 
 def test_edits_replace_exact_text_on_the_page_as_it_is_now(hub):
@@ -354,7 +355,7 @@ def test_agents_write_connectors_check_them_and_read_any(hub):
 
 
 def test_the_agent_is_named_by_its_header_or_its_client():
-    assert agent_of(context({"x-pagefellow-agent": "Research agent"}, "claude-code")) == Author("Research agent", agent=True)  # type: ignore[arg-type]
+    assert agent_of(context({AGENT_HEADER.lower(): "Research agent"}, "claude-code")) == Author("Research agent", agent=True)  # type: ignore[arg-type]
     assert agent_of(context({}, "claude-code")) == Author("Claude Code", agent=True)  # type: ignore[arg-type]
     assert agent_of(context(None, None)) == Author("An agent", agent=True)  # type: ignore[arg-type]
 

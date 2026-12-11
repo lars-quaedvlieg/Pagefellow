@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { build, type Plugin, type Rolldown } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
+import { NAME } from "./src/brand";
 
 /** The emoji picker's data (Emojibase), served by Pagefellow itself rather than fetched from a CDN, at
  * `/assets/emojibase/en/…` (`components/IconPicker.tsx` says so): in the build, and by `npm run dev`. */
@@ -192,8 +193,8 @@ const OFFLINE = VitePWA({
   useCredentials: true, // the manifest is behind Pagefellow's sign-in: fetched with its cookie
   includeAssets: ["favicon.ico", "icon.png"],
   manifest: {
-    name: "Pagefellow",
-    short_name: "Pagefellow",
+    name: NAME,
+    short_name: NAME,
     description: "Pages in Markdown with math, live blocks and agents.",
     id: "/",
     start_url: "/",

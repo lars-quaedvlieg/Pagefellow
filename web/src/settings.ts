@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { SHORT_NAME } from "@/brand";
 
 /**
  * The person's settings for this device (each phone and computer keeps its own, in the
@@ -18,7 +19,7 @@ export const COMMENTS_WIDTH = { default: 320, min: 280, max: 900 };
 
 const DEFAULTS: Settings = { theme: "system", bionicReading: false, commentsWidth: COMMENTS_WIDTH.default, space: null };
 
-const KEY = "pagefellow.settings";
+const KEY = `${SHORT_NAME}.settings`;
 
 /** Settings from what was stored: anything missing or not understood is its default. */
 export function readSettings(stored: string | null): Settings {

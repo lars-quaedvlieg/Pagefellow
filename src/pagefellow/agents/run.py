@@ -10,6 +10,7 @@ from typing import Any
 
 from pagefellow.agents.program import Choice
 from pagefellow.agents.schemas import Effort, Phase, Status
+from pagefellow.brand import SHORT_NAME
 
 UNFINISHED: tuple[Status, ...] = ("waiting", "cold", "queued", "running")
 
@@ -41,7 +42,7 @@ class Run:
     @property
     def unit(self) -> str:
         """The systemd unit its agent runs in."""
-        return f"pagefellow-agent-{self.id}"
+        return f"{SHORT_NAME}-agent-{self.id}"
 
     @property
     def goes_on(self) -> bool:

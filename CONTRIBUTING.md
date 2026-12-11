@@ -104,6 +104,17 @@ The full list is in [AGENTS.md](AGENTS.md), "Conventions" and "Working". The one
 - **Editor settings** come from [.editorconfig](.editorconfig): 4 spaces for Python, 2 for everything else,
   lines up to 140 columns.
 
+## Your own version
+
+A fork can go by a name of its own, with Pagefellow's code under it: `src/pagefellow/brand.py` and
+`web/src/brand.ts` hold the name people see and the short one, which its state folder, agents' units and
+tools, and what browsers keep for it are named by. Choose them before the first run (`brand.py` says why).
+Besides those: the icons in `web/public/`, and the units in `deploy/`, named after the short name.
+
+The package, the command and the settings (`PAGEFELLOW_…`) keep their names, so connectors and sign-ins
+written for Pagefellow work in a fork, and its changes merge into it. A change anyone could use is better
+made here, and merged into the fork from here.
+
 ## Commits
 
 Look at `git log` for examples. A commit:

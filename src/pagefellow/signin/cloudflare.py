@@ -40,12 +40,13 @@ import httpx2
 import jwt
 from starlette.requests import HTTPConnection
 
+from pagefellow.brand import SHORT_NAME
 from pagefellow.signin import NotSetUp, SignIn, normal
 
 log = logging.getLogger(__name__)
 
 API = "https://api.cloudflare.com/client/v4"
-NOBODY = "nobody@pagefellow.invalid"
+NOBODY = f"nobody@{SHORT_NAME}.invalid"
 TIMEOUT = 10  # seconds, for each request to Cloudflare
 
 

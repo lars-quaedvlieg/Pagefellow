@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { NAME } from "../src/brand";
 
 const content = process.env.E2E_CONTENT!;
 
@@ -66,7 +67,7 @@ test("without a top-level page, the root address and Home open the first page in
   const crumbs = page.getByRole("navigation", { name: "breadcrumb" });
   await expect(crumbs).toContainText("Math");
   await expect(crumbs.getByRole("link", { name: "Home" })).toHaveCount(0); // it'd be a folder's page
-  await page.getByRole("link", { name: "Pagefellow", exact: true }).click();
+  await page.getByRole("link", { name: NAME, exact: true }).click();
   await expect(page).toHaveURL(/\/projects\/demo\/$/);
   await page.goBack(); // past the root address, not back to it
   await expect(page).toHaveURL(/\/notes\/math$/);

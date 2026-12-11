@@ -15,8 +15,9 @@ from pathlib import Path
 from typing import Protocol
 
 from pagefellow.agents.run import Run
+from pagefellow.brand import SHORT_NAME
 
-SLICE = "pagefellow-agents.slice"
+SLICE = f"{SHORT_NAME}-agents.slice"
 USER_BIN = ".local/bin"  # in the home folder: where a person's own programs go (systemd's file-hierarchy(7)), `claude` and `uv` among them
 SYSTEMD_SECONDS = 30  # for systemd to start a unit, or to say whether one runs (it may be slow when memory is short)
 

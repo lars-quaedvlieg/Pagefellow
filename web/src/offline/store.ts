@@ -8,6 +8,7 @@
 // find nothing and writes do nothing — the app works as it did before, online only.
 import type { DBSchema } from "idb";
 import type { AgentChoice, Page, Schemas, Thread } from "@/api";
+import { SHORT_NAME } from "@/brand";
 import { forgivingDatabase } from "./database";
 
 type LiveUpdate = Schemas["LiveUpdate"];
@@ -45,7 +46,7 @@ interface Kept extends DBSchema {
   panels: { key: string; value: LiveUpdate };
 }
 
-const { run, forget } = forgivingDatabase<Kept>("pagefellow", 1, (db) => {
+const { run, forget } = forgivingDatabase<Kept>(SHORT_NAME, 1, (db) => {
   db.createObjectStore("pages", { keyPath: "path" });
   db.createObjectStore("comments", { keyPath: "page" });
   db.createObjectStore("drafts", { keyPath: "path" });

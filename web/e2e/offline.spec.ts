@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SHORT_NAME } from "../src/brand";
 
 // The person's app works offline: it keeps every page on the device, edits and comments made
 // offline are kept (through a reload), and sent when Pagefellow can be reached again.
@@ -21,9 +22,9 @@ const threadsOf = (name: string) =>
 /** How many pages, drafts and queued comments the device keeps. */
 const kept = (page: Page) =>
   page.evaluate(
-    () =>
+    (name) =>
       new Promise<Record<string, number>>((done) => {
-        const open = indexedDB.open("pagefellow");
+        const open = indexedDB.open(name);
         open.onsuccess = () => {
           const stores = ["pages", "drafts", "outbox"];
           const tx = open.result.transaction(stores);
@@ -37,6 +38,7 @@ const kept = (page: Page) =>
           }
         };
       }),
+    SHORT_NAME,
   );
 
 test("signing in passes the service worker by: Cloudflare's addresses reach Cloudflare, not the app", async ({ page }) => {

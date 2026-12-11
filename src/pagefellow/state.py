@@ -18,7 +18,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-FOLDER = ".pagefellow"
+from pagefellow.brand import SHORT_NAME
+
+FOLDER = f".{SHORT_NAME}"
 RECENT = 50  # visits kept
 PAGE_TABLES = ("starred", "visits", "guest_visits", "agent_runs", "thread_reads")  # rows about a page: they follow it, and go with it
 

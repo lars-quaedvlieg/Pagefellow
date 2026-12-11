@@ -7,6 +7,7 @@ import { MeProvider } from "./me";
 import { Drafts } from "./offline/drafts";
 import { registerServiceWorker } from "./offline/service-worker";
 import { startSyncing } from "./offline/sync";
+import { keepNotifying } from "./notifications";
 import { startSendingKept } from "./recordings/recorder";
 import { noteOpenedToRecord } from "./recordings/shortcut";
 import "./theme";
@@ -23,6 +24,7 @@ async function start(): Promise<Me> {
     registerServiceWorker();
     void startSyncing();
     if (me.recordings) startSendingKept();
+    if (me.notifications) void keepNotifying(me.notifications);
   }
   return me;
 }

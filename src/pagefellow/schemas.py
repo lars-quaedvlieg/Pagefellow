@@ -60,6 +60,8 @@ class Me(BaseModel):
     signin: str | None = None
     agents: bool  # comments can ask @agent here (`pagefellow.agents`); a guest's, where a share lets them
     recordings: bool = False  # they can record here (`pagefellow.recordings`): the person only
+    # The key a device subscribes to notifications with, where Pagefellow sends them (`pagefellow.notifications`): the person only
+    notifications: str | None = None
     adding_in: list[str] = []  # a guest's: the folders ("" the top) and pages they may add pages inside
 
 

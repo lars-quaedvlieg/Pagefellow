@@ -48,6 +48,7 @@ carries each package's licence). The ones that aren't plainly permissive:
 | Package | Licence | What it means here |
 |---|---|---|
 | `pygit2` (the content folder's history) | GPL-2.0 with a linking exception | The exception lets any program use it, whatever that program's licence. Its Linux wheel bundles libgit2 (the same licence), libssh2 (BSD-3-Clause), OpenSSL (Apache-2.0) and PCRE (BSD) |
+| `py-vapid` (signs notifications) | MPL-2.0 | Used as it is, unchanged: MPL-2.0 asks only that changes to its own files are shared |
 | `lightningcss` (through Tailwind and Vite) | MPL-2.0 | A build tool: runs while the app is built, isn't part of what's built |
 | `caniuse-lite` (through browserslist) | CC-BY-4.0 | Data the build reads; not part of what's built |
 | `elkjs` (through mermaid) | EPL-2.0 | Part of what's built: see 3 |

@@ -67,4 +67,6 @@ inside, and why, in [ARCHITECTURE.md](ARCHITECTURE.md).
   switcher** (any page with pages inside can be a space: "…" → "Make it a space"), and the page tree;
   drag onto an item's edge to reorder; type in it to filter; right-click for its menu.
 - Settings (the gear at the bottom of the sidebar, or `Ctrl+,`): light, dark or the device's theme, and
-  bionic reading (the start of each word in bold). Each device keeps its own.
+  bionic reading (the start of each word in bold). Each device keeps its own. Where the hub sends them,
+  notifications on this device: when an agent answers, a guest writes or an ask fails, while the app isn't open
+  there; a tap opens the thread ("Send a test" checks it works).

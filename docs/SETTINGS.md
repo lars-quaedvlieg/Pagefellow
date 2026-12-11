@@ -60,3 +60,12 @@ The microphone button: what you say becomes a page, written down on this machine
 | `PAGEFELLOW_SPEECH` | none | The folder with the speech models (`uv run --script src/pagefellow/recordings/speech.py models <folder>` downloads them). Not set: no recordings |
 | `PAGEFELLOW_RECORDINGS` | `recordings` | The page new recordings go inside |
 | `PAGEFELLOW_WRITE_UP` | none | A Claude model (`claude-sonnet-5-5`) that gives each recording a title, a summary and to-dos, and corrects its text, through Claude Code on this machine. Not set: the page has what was heard |
+
+## Notifications (optional)
+
+Your devices are told when an agent answers, a guest writes or an ask fails, while Pagefellow isn't open on them
+(README, "Notifications"). Each device is turned on in Settings.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PAGEFELLOW_PUSH_KEY` | none | The file with this hub's key for notifications (a P-256 private key, PEM), made there the first time, readable only by its owner. Keep it: with a new key, each device has to turn them on again. Two hubs on the same pages (dev and prod) share their devices, so give both the same file. Not set: no notifications |

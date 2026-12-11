@@ -84,6 +84,7 @@ export default defineConfig({
       PAGEFELLOW_WRITE_UP: "../tests/fake_claude.py", // … and written up without Claude
       PAGEFELLOW_FAKE_CLAUDE: claude,
       PAGEFELLOW_CLOUDFLARE_TOKEN: "", // never the real guest group at Cloudflare (pagefellow.signin.cloudflare)
+      PAGEFELLOW_PUSH_KEY: join(temp, "push.pem"), // notifications (e2e/notifications.spec.ts), with a key of the tests' own
     },
     url: `http://127.0.0.1:${PORT}/api/info`,
     reuseExistingServer: false,

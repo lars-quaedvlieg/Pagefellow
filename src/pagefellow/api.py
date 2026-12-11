@@ -41,6 +41,7 @@ from pagefellow.guest_list import GuestList
 from pagefellow.history import Author
 from pagefellow.link_titles import LinkTitles
 from pagefellow.live import LiveRuns, Update
+from pagefellow.notifications import Notifications
 from pagefellow.pages import AlreadyExists, EditConflict, InvalidPath, PageNotFound, PageStore
 from pagefellow.recordings import Recordings
 from pagefellow.sharing import InvalidEmail, Settings, Share, Shares, blocks_of
@@ -69,6 +70,7 @@ class Context:
     signin: SignIn
     agents: Agents
     recordings: Recordings
+    notifications: Notifications
     sources: SourceStore
     lookup: SourceLookup
 
@@ -188,7 +190,14 @@ def router(hub: Context, shares: Shares, guest_list: GuestList) -> APIRouter:
 
     @api.get("/me", response_model=schemas.Me)
     def me():
-        return schemas.Me(guest=False, email=None, signin=hub.signin.name or None, agents=hub.agents.on, recordings=hub.recordings.on)
+        return schemas.Me(
+            guest=False,
+            email=None,
+            signin=hub.signin.name or None,
+            agents=hub.agents.on,
+            recordings=hub.recordings.on,
+            notifications=hub.notifications.key,
+        )
 
     # Sharing: folders ("" is the top) and pages shared with guests, and what guests may do there.
 

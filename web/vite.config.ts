@@ -8,19 +8,22 @@ import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 import { NAME, SHORT_NAME } from "./src/brand.ts";
 
+/** The service worker's scripts of our own (`importScripts` below): for sounds shared from a phone, and notifications. */
+const WORKER_SCRIPTS = ["share-target.js", "notifications.js"];
+
 /** The names of `src/brand.ts` where the app's code can't ask for them: the tab's title until the app sets it, and
- * the service worker's script for sounds shared from a phone (`src/offline/share-target.js`). */
+ * the service worker's scripts of our own (`src/offline/share-target.js`, `src/offline/notifications.js`). */
 function names(): Plugin {
   const named = (text: string) => text.replaceAll("%NAME%", NAME).replaceAll("%SHORT_NAME%", SHORT_NAME);
-  const script = fileURLToPath(new URL("src/offline/share-target.js", import.meta.url));
+  const scripts = WORKER_SCRIPTS.map((name) => ({ name, file: fileURLToPath(new URL(`src/offline/${name}`, import.meta.url)) }));
   return {
     name: "names",
     transformIndexHtml: named,
     buildStart() {
-      this.addWatchFile(script);
+      for (const { file } of scripts) this.addWatchFile(file);
     },
     generateBundle() {
-      this.emitFile({ type: "asset", fileName: "share-target.js", source: named(readFileSync(script, "utf8")) });
+      for (const { name, file } of scripts) this.emitFile({ type: "asset", fileName: name, source: named(readFileSync(file, "utf8")) });
     },
   };
 }
@@ -253,7 +256,7 @@ const OFFLINE = VitePWA({
     // the app instead, it never did). Nothing else is ever there.
     navigateFallbackDenylist: [/^\/api\//, /^\/\.(files|recordings)\//, /^\/assets\//, /^\/cdn-cgi\//],
     cleanupOutdatedCaches: true,
-    importScripts: ["share-target.js"],
+    importScripts: WORKER_SCRIPTS,
     runtimeCaching: [
       {
         // Names come from their bytes: a file at an address never changes.

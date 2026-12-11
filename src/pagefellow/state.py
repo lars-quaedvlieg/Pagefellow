@@ -1,6 +1,7 @@
 """What Pagefellow keeps that isn't content: the pages the person starred and the ones they opened
 lately, what they shared with whom (`pagefellow.sharing` keeps those tables), what agents were asked in
-comments (`pagefellow.agents`), up to when the person read each comment thread (the inbox), and where
+comments (`pagefellow.agents`), up to when the person read each comment thread (the inbox), the devices
+that get notifications (`pagefellow.notifications`), and where
 pages that moved went (`forward`: an old address still opens the page).
 
 In `<content>/.pagefellow/state.sqlite`, beside the pages but not in their history (a page view isn't a
@@ -82,6 +83,12 @@ MIGRATIONS: list[list[str]] = [
         # The inbox (2026-12-08): up to when the person read each comment thread (the newest comment
         # or run they saw), so what came after shows as new.
         "CREATE TABLE thread_reads (path TEXT NOT NULL, thread TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (path, thread))",
+    ],
+    [
+        # Notifications (2026-12-11): the devices that get them, each a browser's subscription at its push
+        # service (`pagefellow.notifications`).
+        "CREATE TABLE push_devices (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, origin TEXT NOT NULL,"
+        " added TEXT NOT NULL)",
     ],
 ]
 

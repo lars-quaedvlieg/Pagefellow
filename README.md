@@ -33,7 +33,7 @@ the user running Pagefellow**, with no permission checks. More in [SECURITY.md](
 - **An installable app that works offline** (a PWA): pages, comments and edits made without a
   connection are sent when Pagefellow can be reached again.
 - **Optional parts**, each off until you set it up: `@agent` in comments, a sign-in (to open Pagefellow to
-  other devices and share pages), and voice recordings that become pages.
+  other devices and share pages), voice recordings that become pages, and notifications on your devices.
 
 How to use it, page by page: [docs/USING.md](docs/USING.md).
 
@@ -187,6 +187,21 @@ The text stays on the page.
 
 The speech models are downloaded from the sherpa-onnx project; their licences are in
 [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## Notifications (optional)
+
+When an agent answers, a guest writes or an ask fails, your phone or computer says so, as a chat app would, if
+Pagefellow isn't open on it; a tap opens the thread. Set a file for this hub's key, and turn them on on each device
+in Settings (the browser asks you):
+
+| Variable | What it does |
+|---|---|
+| `PAGEFELLOW_PUSH_KEY` | The file with this hub's key for notifications, made there the first time. Not set: no notifications |
+
+They go through your browser's own push service (Google's for Chrome, Mozilla's for Firefox, Apple's for
+Safari), encrypted for your device: the service can't read them. Each says the page's title, who wrote and the
+start of what they wrote. The browser must reach Pagefellow over https; on an iPhone, add it to the Home Screen
+first.
 
 ## More
 

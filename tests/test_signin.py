@@ -51,6 +51,7 @@ def test_another_sign_in_is_a_name_and_who_a_request_is_from(content: Path, tmp_
             "signin": "the proxy",
             "agents": False,
             "recordings": False,
+            "notifications": None,
             "adding_in": [],
         }
         assert guest.get("/api/pages/loose").status_code == 200 and guest.get("/api/pages/private/secret").status_code == 404

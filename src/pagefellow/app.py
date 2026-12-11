@@ -24,6 +24,9 @@ from pagefellow.guests import guest_app
 from pagefellow.history import Author, History
 from pagefellow.link_titles import LinkTitles
 from pagefellow.live import LiveRuns
+from pagefellow.notifications import Notifications
+from pagefellow.notifications.config import NotificationsConfig
+from pagefellow.notifications.push import WebPush
 from pagefellow.pages import PageStore
 from pagefellow.recordings import Recordings
 from pagefellow.recordings.config import RecordingsConfig
@@ -45,6 +48,7 @@ def create_app(
     agents_config: AgentsConfig | None = None,
     source_lookup: SourceLookup | None = None,
     recordings_config: RecordingsConfig | None = None,
+    notifications_config: NotificationsConfig | None = None,
 ) -> FastAPI:
     """Pagefellow, for the person (and agents on this machine). With a sign-in (`signin`, else from the
     environment: `PAGEFELLOW_SIGNIN`; `pagefellow.signin`), `app.state.front_door` is the app for the port its traffic
@@ -52,7 +56,9 @@ def create_app(
     (`pagefellow.front_door`, `pagefellow.guests`), and the sign-in is kept told of the people the shares name
     (`pagefellow.guest_list`). Comments can ask @agent where Pagefellow
     is set up for it (`agents_config`, else from the environment: `PAGEFELLOW_AGENTS`; `pagefellow.agents`), and the
-    person can record where it has speech models (`recordings_config`, else `PAGEFELLOW_SPEECH`; `pagefellow.recordings`).
+    person can record where it has speech models (`recordings_config`, else `PAGEFELLOW_SPEECH`; `pagefellow.recordings`),
+    and their devices get notifications where it has a key for them (`notifications_config`, else `PAGEFELLOW_PUSH_KEY`;
+    `pagefellow.notifications`).
     The pages are in `content`, else `PAGEFELLOW_CONTENT` (`pagefellow.content_folder`); the built app in `web_dist`, else
     `PAGEFELLOW_WEB_DIST` (`pagefellow.environment`)."""
     # The MCP SDK logs everything from INFO up: not httpx2's line for each request (a sign-in may ask
@@ -89,6 +95,8 @@ def create_app(
     recordings = (
         Recorder(recordings_config, RecordingStore(content), store, shares, me, watcher.announce) if recordings_config else Recordings()
     )
+    notifications_config = notifications_config or NotificationsConfig.from_environment()
+    notifications = WebPush(notifications_config, state, comments, store, agents, watcher) if notifications_config else Notifications()
     mcp = mcp_server.build(store, comments, files, live.connectors, scripts, sources, lookup)
     mcp_app = mcp.streamable_http_app(streamable_http_path="/api/mcp")  # refuses non-localhost Hosts
 
@@ -98,12 +106,14 @@ def create_app(
         watcher.start()
         agents.start()
         recordings.start()
+        notifications.start()
         await scripts.start()
         guest_list.start()
         async with mcp.session_manager.run():
             yield
         await guest_list.stop()
         await recordings.stop_working()
+        await notifications.stop_working()
         await agents.stop_working()  # the agents go on in units of their own, picked up again at start
         await scripts.stop()
         await live.stop()
@@ -133,6 +143,7 @@ def create_app(
         signin=signin,
         agents=agents,
         recordings=recordings,
+        notifications=notifications,
         sources=sources,
         lookup=lookup,
     )
@@ -141,6 +152,7 @@ def create_app(
     app.router.routes.extend(mcp_app.routes)  # /api/mcp, for agents on this machine: before the API's catch-all
     agents.mount(app)  # before it too
     recordings.mount(app)
+    notifications.mount(app)  # the person's alone: the guests' app never gets it
     app.include_router(api.router(hub, shares, guest_list), prefix="/api")
     app.include_router(api.files_router(hub))  # /.files/…: before the frontend, which takes every other path
     dist = web_dist or environment.web_dist()

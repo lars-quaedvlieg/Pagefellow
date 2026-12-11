@@ -41,6 +41,7 @@ import { usePage } from "@/hooks/use-page";
 import { allPages, homeOf, shareTargetOf } from "@/lib/tree";
 import { useMe } from "@/me";
 import { useRecorderOpen } from "@/recordings/recorder";
+import { useNotifications } from "@/notifications";
 import { RecorderPanel } from "@/recordings/RecorderPanel";
 import { SharedFiles } from "@/recordings/SharedFiles";
 import { HOME, NavigateProvider, urlOf, useLocationPath } from "@/router";
@@ -59,7 +60,7 @@ const loadConnectors = () =>
 
 export default function App() {
   const [path, navigate, replace] = useLocationPath();
-  const { guest } = useMe(); // a guest sees what's shared with them, and changes only what a share lets them (comments, text)
+  const { guest, notifications } = useMe(); // a guest sees what's shared with them, and changes only what a share lets them (comments, text)
   const inbox = guest ? null : inboxOf(path); // the threads of every page, instead of a page (the person's)
   const { page, reload: reloadPage } = usePage(inbox ? null : path);
   const { value: tree, reload: reloadTree } = useResource<Folder>(getTree);
@@ -80,6 +81,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   useShortcut(",", openSettings);
+  useNotifications(navigate, !guest && !!notifications); // a tap on one opens its thread here
 
   // Phones read by default (a tap shouldn't pop up the keyboard) and edit after "Edit".
   const isMobile = useIsMobile();

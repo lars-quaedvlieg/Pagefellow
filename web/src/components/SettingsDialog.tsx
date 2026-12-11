@@ -1,6 +1,9 @@
-import { Monitor, Moon, RefreshCw, Sun } from "lucide-react";
-import type { ReactNode } from "react";
+import { Bell, BellOff, Monitor, Moon, RefreshCw, Send, Sun } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { AgentDefaults } from "@/agents/AgentDefaults";
+import { problemOf } from "@/api";
+import { NAME } from "@/brand";
 import { describe } from "@/components/ConnectionBadge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,6 +13,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { words } from "@/editor/bionic";
 import { useNow } from "@/hooks/use-now";
 import { useMe } from "@/me";
+import { notificationState, sendTest, turnOff, turnOn, type NotificationState } from "@/notifications";
 import { useConnection } from "@/offline/connection";
 import { refresh } from "@/offline/sync";
 import { type Theme, updateSettings, useSettings } from "@/settings";
@@ -66,6 +70,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           </p>
         </section>
         {!guest && agents && <AgentDefaults />}
+        <NotificationsSection />
         <OfflineSection />
       </DialogContent>
     </Dialog>
@@ -87,6 +92,79 @@ function Bionic({ text }: { text: string }) {
   }
   parts.push(text.slice(pos));
   return parts;
+}
+
+const NOTIFICATION_STATES: Record<NotificationState, { icon: typeof Bell; label: string; more?: string }> = {
+  on: { icon: Bell, label: "On" },
+  off: { icon: BellOff, label: "Off" },
+  blocked: {
+    icon: BellOff,
+    label: "Blocked",
+    more: `This browser blocks them for ${NAME}: allow them in its site settings (on a phone, the app's).`,
+  },
+  unsupported: {
+    icon: BellOff,
+    label: "Not in this browser",
+    more: `On an iPhone or iPad, add ${NAME} to the Home Screen and open it from there.`,
+  },
+};
+
+/** The person's, where Pagefellow notifies (`notifications.ts`): notifications on this device, turned on and off here. */
+function NotificationsSection() {
+  const { guest, notifications: key } = useMe();
+  const [state, setState] = useState<NotificationState | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!guest && key) void notificationState().then(setState);
+  }, [guest, key]);
+  if (guest || !key) return null;
+
+  const change = async (act: () => Promise<void>, done?: string) => {
+    setBusy(true);
+    try {
+      await act();
+      if (done) toast.success(done);
+    } catch (error) {
+      toast.error(problemOf(error), { duration: 10_000 });
+    } finally {
+      setState(await notificationState());
+      setBusy(false);
+    }
+  };
+  const shown = state && NOTIFICATION_STATES[state];
+  return (
+    <section className="grid gap-2">
+      <div className="flex items-center justify-between gap-4">
+        <Label htmlFor="notifications" className="text-sm font-medium">
+          Notifications on this device
+        </Label>
+        <Switch
+          id="notifications"
+          checked={state === "on"}
+          disabled={busy || state === null || state === "unsupported" || state === "blocked"}
+          onCheckedChange={(on) => void change(on ? () => turnOn(key) : turnOff)}
+        />
+      </div>
+      <p className="text-sm text-muted-foreground">
+        When an agent answers, a guest writes or an ask fails, while {NAME} isn't open on this device. A tap opens the thread.
+      </p>
+      {shown && (
+        <div className="flex items-center justify-between gap-4">
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+            <shown.icon className="size-3.5" aria-hidden />
+            {shown.label}
+            {shown.more && `. ${shown.more}`}
+          </p>
+          {state === "on" && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => void change(sendTest, "Sent: it shows in a moment.")}>
+              <Send />
+              Send a test
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
 
 /** The person's: this device keeps Pagefellow for offline use; when it last caught up, and catching up now. */

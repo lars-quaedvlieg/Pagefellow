@@ -79,6 +79,7 @@ def test_cloudflares_port_needs_a_valid_access_token(hub):
         "signin": "Cloudflare Access",
         "agents": False,
         "recordings": False,
+        "notifications": None,
         "adding_in": [],
     }  # the Pi itself: the person
     assert visitor(app, OWNER).get("/api/me").json() == {
@@ -87,6 +88,7 @@ def test_cloudflares_port_needs_a_valid_access_token(hub):
         "signin": "Cloudflare Access",
         "agents": False,
         "recordings": False,
+        "notifications": None,
         "adding_in": [],
     }
     assert visitor(app, ADA).get("/api/me").json() == {
@@ -95,6 +97,7 @@ def test_cloudflares_port_needs_a_valid_access_token(hub):
         "signin": "Cloudflare Access",
         "agents": False,
         "recordings": False,
+        "notifications": None,
         "adding_in": [],
     }
     assert visitor(app, OWNER.upper()).get("/api/me").json()["guest"] is False  # an email is the same however it's written

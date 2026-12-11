@@ -281,6 +281,17 @@ export async function setAgentDefaults(defaults: Schemas["AgentDefaults"]): Prom
   return saved;
 }
 
+// ---- Notifications on this device (`notifications.ts`): each needs a connection ----------------
+
+/** This device gets notifications: its browser's subscription. */
+export const addNotificationDevice = (subscription: Schemas["PushSubscription"]) =>
+  request<void>("/api/notifications/devices", json("PUT", subscription));
+
+export const forgetNotificationDevice = (endpoint: string) => request<void>("/api/notifications/devices", json("DELETE", { endpoint }));
+
+/** One to this device, shown even while the app is open there. */
+export const testNotification = (endpoint: string) => request<void>("/api/notifications/test", json("POST", { endpoint }));
+
 // ---- Comments (the page goes in the query: its path has slashes of its own) ----------------
 
 const commentsUrl = (page: string, ...rest: string[]) =>

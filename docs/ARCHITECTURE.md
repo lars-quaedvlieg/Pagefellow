@@ -31,6 +31,7 @@ browser → Cloudflare Access → tunnel → cloudflared on the machine     (wit
       /api/agent-runs/{run}/{action}           @agent asks in comments: approve, decline, stop, retry
       /api/agent-settings                      what @agent asks run with unless the person chooses (model, effort)
       /api/inbox, PUT /api/inbox/read          every thread on every page (POST: only those the device doesn't have); up to when the person read each (state.sqlite)
+      PUT/DELETE /api/notifications/devices    the devices that get notifications (state.sqlite); POST …/test: one to this device
       /api/sources, /api/sources/lookup         what pages cite (content/.sources/library.json); a source's details from a DOI, arXiv or a page
       /api/recordings/{id}/live (WebSocket)    a recording: its sound in, its words out, then its page
       DELETE /api/recordings/{id}, /.recordings/<id>.ogg   deleting one for good; its sound (content/.recordings/)
@@ -127,6 +128,16 @@ editor. There is exactly one renderer, so what you edit can never disagree with 
 | `page.py` | A recording as a page: its paragraphs, title and player, where it goes; and what Claude made of it, put on it. |
 | `routes.py`, `schemas.py` | `/api/recordings/…`, `/.recordings/…`, and what's said over a recording's connection. |
 
+### Notifications — `src/pagefellow/notifications/` (optional)
+
+| Module | Job |
+|---|---|
+| `__init__.py` | The seam: `Notifications`, what Pagefellow asks of its notifications. As it is, a hub that sends none. |
+| `config.py` | Whether this hub notifies: `PAGEFELLOW_PUSH_KEY`, the file with its key. |
+| `push.py` | `WebPush`: the devices (`push_devices`), what's told (an agent's or a guest's comment, an ask that failed), each message encrypted for its device, signed, and posted to its browser's push service. |
+| `messages.py` | What a notification says (the page's title; who, and the start of what they wrote), and the thread it opens. |
+| `routes.py`, `schemas.py` | `/api/notifications/…`: a device turns them on or off, or asks for a test. The person's only. |
+
 **Paths are the security boundary.** `PageStore._location` is the only place a path from
 outside becomes a file: every segment is checked, and the result must resolve inside the
 content folder (symlinks included) — for reads and writes alike. The tree walk skips hidden
@@ -153,6 +164,7 @@ top-level `index.md`; without one (every page in a folder), it opens the first p
 | `components/comments/` | The panel beside the page (`CommentsPanel`, `ThreadCard`, `CommentBox`; replying: `ReplyBox`; a thread as a tree: `branches.ts`, `BranchParts`); `hooks/use-comments.ts` loads and changes a page's threads, and keeps them as Pagefellow has them while they show. |
 | `agents/` | `@agent` in the app, shown where Pagefellow has agents (`Me.agents`): `asking.ts` (who may ask, whether a comment does, the models and defaults), `AskAgent` and `AgentPicker` (the button in the comment box, the ask's model and effort), `AgentRunStatus` and `RunTimeline` (how far an ask has got and its steps; approving, stopping or retrying it), `thread-runs.ts` (a thread's asks as Pagefellow tells of them, what a follow-up runs with, which answers can be gone on from), `AgentDefaults` (Settings), `GuestsAsk` (a share's). |
 | `recordings/` | Recording, shown where Pagefellow does it (`Me.recordings`): `microphone.ts` and `capture-worklet.js` (the microphone as 16 kHz sound), `sound-store.ts` (kept on the device, in an IndexedDB of its own), `upload.ts` (to Pagefellow, through lost connections), `recorder.ts` (a recording from the button to its page; sending what was left), `transcript.ts` (the words so far), `shared-files.ts` and `SharedFiles` (sounds from another recorder: kept on the device, sent in parts, how each goes; the button to choose one; `src/offline/share-target.js`, in the service worker, takes what a phone shares), `RecorderPanel` (the button, and the panel under any page), `shortcut.ts` (the app's "Record" shortcut: opened at `/.record`, it records at once), `DeleteRecording`, `WriteUp` (how far a long one is written down, and what Claude makes of it, under the player). |
+| `notifications.ts` | Notifications on this device, where Pagefellow sends them (`Me.notifications`): on, off and a test in Settings; the subscription told again at each start; a tap on one opens its thread, and they go as the app comes on screen. `offline/notifications.js`, in the service worker, shows them while the app isn't on screen. |
 | `inbox/` | The inbox at `/.inbox` (`/.inbox/<thread>/<page>` with one open): `inbox.ts` (which group a thread is in, and why; its addresses), `store.ts` (loaded once for the inbox, the sidebar's count and the pages that mark threads read; follows Pagefellow), `InboxView` (list and thread side by side; on a phone, one at a time), `InboxList` (the groups; rows that swipe), `use-at-end.ts` (an open thread shows its end and follows), `NeedsYouDot` (the sidebar's entry, and a dot on its button). |
 | `components/RenderedMarkdown.tsx` | Markdown outside a page, drawn like one by a read-only editor (a connector's Markdown view, a comment); never connectors. |
 | `sources/` | Sources: `store.ts` (the library on this device, for every editor and list), `References.tsx` (a page's references, under it), `SourcesDialog.tsx` (every source: search, by space, who cites it), `SourceForm.tsx` (add one, looked up or written in; change one), `SourcesUi.tsx` (opening them: the person's). How sources read is `lib/citations.ts`. |
@@ -980,6 +992,32 @@ inboxes), and opens a thread at a width to read.
   the same as buttons on the row.
 - **Not yet:** the agent's steps (files read, searches) folded into the thread, from its
   transcript — a reader for transcripts (`transcripts.py`) was written, and parked on a branch.
+
+### Notifications: Web Push, to each device that turns them on (2026-12-11)
+
+What comes into the inbox while Pagefellow isn't open (an agent's answer, a guest's comment, an ask that failed)
+shows on the person's phone or computer, as a chat app's message does; a tap opens the thread.
+- **Web Push, the browsers' own way** (RFC 8030; RFC 8291 encrypts, RFC 8292 signs): the installed app, or any tab
+  of it, gets them on Android and desktops, and on an iPhone (iOS 16.4 on) once it's on the Home Screen. Each
+  browser has its push service (Google's for Chrome, Mozilla's, Apple's): Pagefellow posts there, and the service
+  can't read what it carries. A message is the page's title, who wrote and the start of it (240 characters).
+- **Optional, and per device.** A hub notifies only with `PAGEFELLOW_PUSH_KEY`, and each device is turned on in
+  Settings, where the browser asks the person. Dev and prod share their devices (`push_devices` in state.sqlite),
+  so they share the key's file. A comment is written through one of them, so it's told once.
+- **Not while the app is on screen there:** the service worker shows nothing while one of its windows is visible
+  (the inbox shows it); browsers let a push go unshown then, and only then. As the app comes on screen, what was
+  shown goes. One notification per thread (`tag`); for a device that's away, the push service keeps only a
+  thread's latest (`Topic`).
+- **What's told is what puts a thread under "Needs you" by itself:** an agent's or a guest's comment
+  (`CommentStore.listeners`) and an ask that failed (what the agents announce, read through `Agents.moved_on`).
+  Not what the person does. Not suggestions: an agent says so in a reply.
+- **Libraries:** `http_ece` encrypts and `py_vapid` signs (both web-push-libs', needing only `cryptography`);
+  Pagefellow's own HTTP client sends. **Alternatives:** pywebpush (the same two, with requests and aiohttp to send);
+  ntfy or Gotify (an app of their own on the phone, and a server to keep); email (not when it happens).
+- **Tested** with stand-ins for the push service and for browsers, which decrypt with their own keys
+  (`tests/test_notifications.py`). The tests' browser can't show notifications (Chromium's headless shell says
+  they're blocked), so `e2e/notifications.spec.ts` stands in for those parts of it. A real phone: untried when
+  this was written.
 
 ### Suggestions: an agent's proposed change, accepted or rejected like a tracked change
 - **A comment thread with a `suggestion`** (`original`, `replacement`, `outcome`): the anchoring,

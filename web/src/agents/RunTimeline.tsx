@@ -218,7 +218,7 @@ function TimelineRow({
           {group ? (
             <>
               {failed}
-              <span className="hidden @2xs:inline"> failed</span>
+              <span className="sr-only @2xs:not-sr-only"> failed</span>
             </>
           ) : (
             "failed"

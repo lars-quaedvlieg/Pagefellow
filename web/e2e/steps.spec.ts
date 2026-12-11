@@ -36,7 +36,7 @@ function setUp(name: string, run: string, { running = false, later = [] as objec
   writeFileSync(join(content, ".comments", "notes", "steps", `${name}.json`), JSON.stringify({ threads: [thread] }));
   const insert =
     "import sqlite3, sys; db = sqlite3.connect(sys.argv[1], timeout=10); " +
-    "db.execute('INSERT INTO agent_runs (id, path, thread, comment, asker, guest, status, activity, session, created, started, finished, fresh, model, effort)" +
+    "db.execute('INSERT OR REPLACE INTO agent_runs (id, path, thread, comment, asker, guest, status, activity, session, created, started, finished, fresh, model, effort)" +
     ' VALUES (?, ?, ?, ?, "Ada", 0, ?, "", "sess", ?, ?, NULLIF(?, ""), 0, "claude-opus-5-5", "high")\', sys.argv[2:]); db.commit()';
   const db = join(content, STATE, "state.sqlite");
   const ask = [run, `notes/steps/${name}`, `th-${run}`, `ask-${run}`, running ? "running" : "answered"];

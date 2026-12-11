@@ -18,9 +18,20 @@ import { useMe } from "@/me";
 import { PageLink, useNavigate } from "@/router";
 import { ChooseSoundButton } from "./SharedFiles";
 import { recorder, useRecorder, useRecording, type Shown } from "./recorder";
+import { takeOpenedToRecord } from "./shortcut";
 import { clock, paragraphsOf } from "./transcript";
 
 const start = () => recorder.start().catch((error) => toast.error(problemOf(error), { duration: 10_000 }));
+
+/** The app opened from its "Record" shortcut (`shortcut.ts`): recording starts; where Pagefellow doesn't record, it says so. */
+function useRecordShortcut() {
+  const { recordings } = useMe();
+  useEffect(() => {
+    if (!takeOpenedToRecord()) return;
+    if (recordings) void start();
+    else toast.error("Recording isn't set up here.", { duration: 10_000 });
+  }, [recordings]);
+}
 
 /** The microphone in the top bar: talk, and Pagefellow writes it down; and a file from another recorder. Only the person's,
  * where Pagefellow records. */
@@ -66,6 +77,7 @@ function RoundRecordButton() {
 
 /** The recording under way, at the bottom of whatever page is open: how it goes, and the words as they're said. */
 export function RecorderPanel() {
+  useRecordShortcut();
   const shown = useRecorder();
   const navigate = useNavigate();
   const [discarding, setDiscarding] = useState(false);

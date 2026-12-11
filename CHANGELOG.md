@@ -31,6 +31,6 @@ The first public version.
 - Optional: a sign-in, to open Pagefellow to other devices and share pages and folders with guests, each
   share with its own settings (`PAGEFELLOW_SIGNIN`; Cloudflare Access ships, and the interface takes others).
 - Optional: voice recordings written down by speech models on the machine, and written up by Claude
-  (`PAGEFELLOW_SPEECH`, `PAGEFELLOW_WRITE_UP`).
+  (`PAGEFELLOW_SPEECH`, `PAGEFELLOW_WRITE_UP`); a "Record" shortcut on the installed app, which opens it recording.
 - An example of running it with systemd user services, a dev hub beside the live one, and a deploy script
   (`deploy/`), and one script that runs every check (`deploy/check.sh`).

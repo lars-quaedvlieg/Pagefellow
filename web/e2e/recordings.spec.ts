@@ -347,3 +347,15 @@ test.describe("on a phone", () => {
     await expect(page.getByText("Said 51 52.")).toBeVisible();
   });
 });
+
+test("the app's Record shortcut opens it recording, at Home", async ({ page, request }) => {
+  const manifest = await (await request.get("/manifest.webmanifest")).json();
+  expect(manifest.shortcuts).toEqual([expect.objectContaining({ name: "Record", url: "/.record" })]);
+  await page.goto("/.record"); // as a phone opens it, from the shortcut: no tap after that
+  await expect(said(page)).toContainText(/Said -?\d/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/:\d+\/$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Test home" })).toBeVisible();
+  await panel(page).getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("button", { name: "Throw it away" }).click();
+  await expect(panel(page)).toBeHidden();
+});

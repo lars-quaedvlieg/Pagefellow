@@ -232,6 +232,16 @@ const OFFLINE = VitePWA({
       enctype: "multipart/form-data",
       params: { files: [{ name: "sound", accept: SOUNDS }] },
     },
+    // A long press on the app's icon; on a phone, also an icon of its own on the home screen, which a gesture can open.
+    // It opens the app recording (src/recordings/shortcut.ts); a hub that doesn't record says so.
+    shortcuts: [
+      {
+        name: "Record",
+        description: "Start recording: talk, and it's written down",
+        url: "/.record",
+        icons: [{ src: "/shortcut-record.png", sizes: "192x192", type: "image/png" }],
+      },
+    ],
   },
   workbox: {
     // KaTeX's .woff/.ttf are for browsers without woff2; pdf.js's standard fonts are .pfb and .ttf.

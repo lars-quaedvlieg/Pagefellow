@@ -178,6 +178,10 @@ becomes a page like any other. That needs Pagefellow installed as an app on an A
 Home screen"). Everywhere else, the button beside the microphone takes a sound file (m4a, mp3, ogg, opus, wav
 and others, up to 1 GB).
 
+The installed app has a "Record" shortcut: a long press on its icon, or on a phone an icon of its own on the home
+screen (drag it out of that menu). It opens Pagefellow recording, without a tap; an app that maps a gesture or a
+button to a shortcut can open it too. The phone has to be unlocked, with the screen on.
+
 Deleting a recording (the bin on its player) deletes the sound for good: it's not in the pages' history.
 The text stays on the page.
 

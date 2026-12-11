@@ -8,6 +8,7 @@ import { Drafts } from "./offline/drafts";
 import { registerServiceWorker } from "./offline/service-worker";
 import { startSyncing } from "./offline/sync";
 import { startSendingKept } from "./recordings/recorder";
+import { noteOpenedToRecord } from "./recordings/shortcut";
 import "./theme";
 
 /**
@@ -25,6 +26,8 @@ async function start(): Promise<Me> {
   }
   return me;
 }
+
+noteOpenedToRecord(); // before the app reads the address: `/.record` is Home, recording
 
 let starting: Promise<Me> | null = null;
 const startOnce = () => (starting ??= start()); // once, though development's StrictMode runs effects twice

@@ -76,7 +76,9 @@ test("one branch shows at a time; a switcher shows the others, and a reply can b
 });
 
 // The e2e hub notes asks but runs none: an ask stays queued, waiting for its answer.
-test("asking again while an answer is on its way starts a branch beside it, and says so before it's sent", async ({ page }) => {
+test("asking again while an answer is on its way reaches the agent at work, and says so before it's sent; or beside it, if asked apart", async ({
+  page,
+}) => {
   mkdirSync(join(content, "notes", "beside"), { recursive: true });
   mkdirSync(join(content, ".comments", "notes", "beside"), { recursive: true });
   writeFileSync(join(content, "notes", "beside", "busy.md"), "# Busy\n\nA page being worked on.\n");
@@ -89,39 +91,58 @@ test("asking again while an answer is on its way starts a branch beside it, and 
   const shown = page.getByRole("article", { name: "Thread on Busy" });
   const box = page.getByLabel("Reply", { exact: true });
   const send = page.getByRole("button", { name: "Reply", exact: true });
-  const says = page.getByText("The agent is still answering here.");
+  const reaches = page.getByText("The agent is still at work here: this reaches it at its next step.");
+  const beside = page.getByText("The agent is still answering here.");
+  const chip = page.getByRole("button", { name: /^Model and effort for this ask/ }); // what an ask of its own runs with
 
   // Nothing waits: an ask goes on at the end.
   await box.fill("@agent build a button");
-  await expect(says).toHaveCount(0);
+  await expect(reaches).toHaveCount(0);
   await send.click();
   await expect(shown.getByText("build a button")).toBeVisible();
   await expect.poll(() => written().at(-1)).toMatchObject({ body: "@agent build a button", parent: "did-1" });
+  const button = written().at(-1).id;
 
-  // It waits now: a plain reply still goes under it, another ask beside it.
+  // It waits now: a plain reply goes under it, and so does another ask, which reaches its agent.
   await box.fill("Take your time");
-  await expect(says).toHaveCount(0);
+  await expect(reaches).toHaveCount(0);
+  await box.fill("@agent oh wait, make it blue");
+  await expect(reaches).toBeVisible();
+  await expect(page.getByText("It's working on “build a button”")).toBeVisible();
+  await expect(chip).toHaveCount(0); // it reaches an agent that runs already: nothing to choose
+  await send.click();
+  await expect.poll(() => written().at(-1)).toMatchObject({ body: "@agent oh wait, make it blue", parent: button });
+  await expect(shown.getByLabel("Agent: On its way to the agent")).toBeVisible();
+  // Its status shows at the end, where its next message comes: once, not under its ask too.
+  await expect(shown.getByLabel("Agent: Queued")).toHaveCount(1);
+  await expect(shown.getByText("on “build a button”")).toBeVisible();
+  await expect(shown.getByRole("group", { name: /Branch/ })).toHaveCount(0); // one branch
+
+  // Asked apart: beside it, as a run of its own.
   await box.fill("@agent what does step one do?");
-  await expect(says).toBeVisible();
+  await page.getByRole("button", { name: "Ask separately" }).click();
+  await expect(beside).toBeVisible();
+  await expect(reaches).toHaveCount(0);
+  await expect(chip).toBeVisible();
   await expect(page.getByText("A new branch after Agent: “Step one is done.”")).toBeVisible();
   await send.click();
   await expect(shown.getByRole("group", { name: "Branch 2 of 2" })).toBeVisible();
   await expect(shown.getByText("what does step one do?")).toBeVisible();
   await expect(shown.getByText("build a button")).toHaveCount(0);
-  await expect(says).toHaveCount(0); // the box is empty again
   await expect.poll(() => written().at(-1)).toMatchObject({ body: "@agent what does step one do?", parent: "did-1" });
 
-  // A third beside both, not a branch of a branch; or under the one that waits, if they say so.
+  // Apart, then not after all: it reaches the one at work on this branch.
   await box.fill("@agent and in blue");
-  await expect(says).toBeVisible();
+  await expect(page.getByText("It's working on “what does step one do?”")).toBeVisible();
+  await page.getByRole("button", { name: "Ask separately" }).click();
   await page.getByRole("button", { name: "Reply at the end instead" }).click();
-  await expect(says).toHaveCount(0);
+  await expect(reaches).toBeVisible();
   const last = written().at(-1).id;
   await send.click();
   await expect.poll(() => written().at(-1)).toMatchObject({ body: "@agent and in blue", parent: last });
 });
 
-test("a thread's first ask has nothing above it: another one branches off right after it", async ({ page }) => {
+test("a thread's first ask at work: a reply reaches its agent, with nothing above it to ask apart from", async ({ page }) => {
   mkdirSync(join(content, "notes", "beside"), { recursive: true });
   writeFileSync(join(content, "notes", "beside", "fresh.md"), "# Fresh\n\nNothing asked yet.\n");
   const on = "/api/comments?page=notes/beside/fresh";
@@ -131,15 +152,13 @@ test("a thread's first ask has nothing above it: another one branches off right 
   await page.getByRole("button", { name: /Comments/ }).click();
   await page.getByRole("article", { name: /^Comment by/ }).click();
   const box = page.getByLabel("Reply", { exact: true });
-  for (const [i, body] of ["@agent and how long will it take?", "@agent is it hard?"].entries()) {
-    await box.fill(body);
-    await expect(page.getByText("The agent is still answering here.")).toBeVisible();
-    await expect(page.getByText(/A new branch after .*: “@agent look into it”/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Reply at the end instead" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Reply", exact: true }).click();
-    await expect
-      .poll(async () => (await (await page.request.get(on)).json())[0].comments[i + 1])
-      .toMatchObject({ body, parent: thread.comments[0].id });
-  }
-  await expect(page.getByRole("group", { name: "Branch 2 of 2" })).toBeVisible();
+  await box.fill("@agent and how long will it take?");
+  await expect(page.getByText("The agent is still at work here: this reaches it at its next step.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask separately" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect
+    .poll(async () => (await (await page.request.get(on)).json())[0].comments[1])
+    .toMatchObject({ body: "@agent and how long will it take?", parent: thread.comments[0].id });
+  await expect(page.getByLabel("Agent: On its way to the agent")).toBeVisible();
+  await expect.poll(async () => (await (await page.request.get(on)).json())[0].runs.length).toBe(1); // no run of its own
 });

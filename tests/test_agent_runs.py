@@ -5,7 +5,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -134,8 +134,9 @@ class FakeLauncher:
         self.stopped: list[str] = []
         self.running: set[str] = set()
 
-    def start(self, run: Run, command: list[str], cwd: Path, prompt: Path, log: Path) -> None:
-        self.started.append({"run": run, "command": command, "cwd": cwd, "prompt": prompt.read_text()})
+    def start(self, run: Run, command: list[str], cwd: Path, prompt: Path, log: Path, *, follow: bool = False) -> None:
+        told = json.loads(prompt.read_text().splitlines()[0])["message"]["content"] if follow else prompt.read_text()
+        self.started.append({"run": run, "command": command, "cwd": cwd, "prompt": told, "input": prompt, "follow": follow})
         events = self.script(run, command)
         if events is None:  # keeps going until stopped
             self.running.add(run.id)
@@ -577,9 +578,16 @@ def finishes(launcher: FakeLauncher, tmp_path: Path, run: dict, text: str) -> No
     launcher.running.discard(run["id"])
 
 
+@dataclass(frozen=True)
+class Unheeding(claude.ClaudeCode):
+    """Claude Code, as if it took no messages while it works: an ask made meanwhile runs beside it."""
+
+    takes_messages = False
+
+
 def test_asks_made_while_the_threads_first_is_answered_are_branches_beside_its_answer(content: Path, certs: str, tmp_path: Path):
     launcher = FakeLauncher(lambda run, command: None)
-    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+    with TestClient(make_hub(content, certs, tmp_path, launcher, Unheeding())) as local:
         made = local.post(comments_url(), json={"body": "@agent build the page"}).json()
         thread, first = made["id"], made["comments"][0]["id"]
         running = lambda count: wait_for(
@@ -619,6 +627,169 @@ def test_an_ask_beside_one_at_work_is_told_of_it_and_what_it_was_asked(content: 
     told = launcher.started[-1]["prompt"]
     assert f"another run of yours, for comment `{busy['id']}` on another branch of this thread, “@agent build a button”" in told
     assert told.count("build a button") == 1  # not as a part of its own branch
+
+
+# ---- A reply asking @agent while it works reaches it ------------------------------------------------------
+
+
+def replay(uuid: str) -> dict:
+    """Claude Code says back a message from its input as it takes it in."""
+    return {"type": "user", "isReplay": True, "uuid": uuid, "message": {"role": "user", "content": "…"}}
+
+
+def says(text: str, *, then_calls: bool = True) -> list[dict]:
+    """The main agent writes, then (`then_calls`) makes a call."""
+    call = {"type": "tool_use", "id": f"c-{len(text)}", "name": "Bash", "input": {"command": "make", "description": "Build it"}}
+    blocks = [{"type": "text", "text": text}, *([call] if then_calls else [])]
+    return [{"type": "assistant", "timestamp": "2026-12-11T20:30:00Z", "message": {"content": blocks}}]
+
+
+def lines_of(file: Path) -> list[str]:
+    return file.read_text().split("\n")
+
+
+class Steered:
+    """An ask whose agent works (its log is the test's to write), and a reply asking @agent made meanwhile."""
+
+    def __init__(self, local: TestClient, launcher: FakeLauncher, tmp_path: Path, reply: str = "@agent oh wait, make it blue"):
+        self.local = local
+        self.thread = local.post(comments_url(), json={"body": "@agent build the page"}).json()["id"]
+        self.run = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])[0]
+        self.log = tmp_path / "runs" / f"{self.run['id']}.jsonl"
+        self.input = launcher.started[0]["input"]
+        self.prompt = json.loads(lines_of(self.input)[0])["uuid"]
+        write(self.log, INIT, replay(self.prompt), *says("Building it."))
+        self.reply = ask(local, self.thread, reply)
+        self.sent = wait_for(lambda: len(lines_of(self.input)) == 3 and json.loads(lines_of(self.input)[1]))
+
+    def bodies(self) -> list[str]:
+        return [c["body"] for c in comments_of(self.local, self.thread)]
+
+    def now(self) -> dict:
+        return next(r for r in runs_on(self.local) if r["id"] == self.run["id"])
+
+
+def test_a_reply_asking_the_agent_while_it_works_reaches_it_and_it_says_what_it_will_do(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        steered = Steered(local, launcher, tmp_path)
+        assert len(launcher.started) == 1 and launcher.started[0]["follow"]  # no run of its own: it went to the one at work
+        sent = steered.sent
+        assert sent["uuid"] == worker.message_id(steered.reply["id"])
+        assert "oh wait, make it blue" in sent["message"]["content"] and steered.reply["id"] in sent["message"]["content"]
+        assert steered.now()["steers"] == [{"comment": steered.reply["id"], "taken": None}]  # on its way
+        write(steered.log, replay(sent["uuid"]), *says("Okay: blue, then."), *says("Built it, in blue.", then_calls=False))
+        write(steered.log, {**result("Built it, in blue."), "session_id": "sess-1"})
+        wait_for(lambda: steered.now()["status"] == "answered")
+        comments = comments_of(local, steered.thread)
+        launcher.running.clear()
+    assert [c["body"] for c in comments] == [
+        "@agent build the page",
+        "@agent oh wait, make it blue",
+        "Okay: blue, then.",
+        "Built it, in blue.",
+    ]
+    assert [c["parent"] for c in comments[1:]] == [c["id"] for c in comments[:-1]]  # one branch, in that order
+    assert steered.now()["steers"][0]["taken"]
+    assert lines_of(steered.input)[-2:] == ["", ""]  # its input ended once it answered: its program ends when it's done
+
+
+def test_a_turn_that_ends_while_a_reply_is_on_its_way_is_not_its_answer(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        steered = Steered(local, launcher, tmp_path, "@agent and add a footer")
+        write(steered.log, result("Built the page."))  # it ended its turn before it took the reply in
+        wait_for(lambda: steered.bodies()[2:] == ["Built the page."])
+        assert steered.now()["status"] == "running" and lines_of(steered.input)[-1] == ""  # its input goes on
+        write(steered.log, INIT, replay(steered.sent["uuid"]), *says("Added the footer.", then_calls=False), result("Added the footer."))
+        wait_for(lambda: steered.now()["status"] == "answered")
+        launcher.running.clear()
+    assert steered.bodies()[2:] == ["Built the page.", "Added the footer."]  # its last word, after it took the reply in
+
+
+def test_a_reply_after_it_answered_is_an_ask_of_its_own_that_is_not_told_the_reply_again(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(first_goes_on())
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        steered = Steered(local, launcher, tmp_path)
+        write(
+            steered.log, replay(steered.sent["uuid"]), *says("Blue it is."), {**result("Done, in blue."), "session_id": steered.run["id"]}
+        )
+        wait_for(lambda: steered.now()["status"] == "answered")
+        launcher.running.clear()
+        ask(local, steered.thread, "@agent and now a footer")
+        wait_for(lambda: len(launcher.started) == 2 and len(steered.bodies()) == 6)
+    told = launcher.started[1]["prompt"]
+    assert "and now a footer" in told and "make it blue" not in told  # the one it forks took that in already
+    command = launcher.started[1]["command"]
+    assert command[command.index("--resume") + 1] == steered.run["id"]
+
+
+def test_after_a_restart_a_steered_run_says_nothing_twice_and_still_takes_replies(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        steered = Steered(local, launcher, tmp_path)
+        write(steered.log, result("Built it."), replay(steered.sent["uuid"]), *says("Blue, then."))
+        wait_for(lambda: steered.bodies()[2:] == ["Built it.", "Blue, then."])
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:  # Pagefellow restarted; its agent goes on
+        steered.local = local
+        again = ask(local, steered.thread, "@agent and a footer")
+        sent = wait_for(lambda: len(lines_of(steered.input)) == 4 and json.loads(lines_of(steered.input)[2]))
+        assert sent["uuid"] == worker.message_id(again["id"])
+        write(steered.log, replay(sent["uuid"]), *says("Footer too."), {**result("Blue, with a footer."), "session_id": "sess-1"})
+        wait_for(lambda: steered.now()["status"] == "answered")
+        launcher.running.clear()
+    assert steered.bodies()[2:] == ["Built it.", "Blue, then.", "@agent and a footer", "Footer too.", "Blue, with a footer."]
+
+
+@pytest.mark.parametrize("agent", ["run", "approve"])
+def test_a_guests_reply_reaches_an_agent_at_work_unless_their_asks_wait_for_an_ok(content: Path, certs: str, tmp_path: Path, agent: str):
+    launcher = FakeLauncher(lambda run, command: None)
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        share_with_ada(local, agent, see_comments=True)
+        thread = local.post(comments_url(), json={"body": "@agent build the page"}).json()["id"]
+        wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])
+        visitor(app, ADA).post(comments_url(FOURIER, thread, "replies"), json={"body": "@agent in green?"})
+        if agent == "run":
+            steered = wait_for(lambda: [r for r in runs_on(local) if r["steers"]])
+            assert len(steered) == 1 and len(runs_on(local)) == 1
+        else:  # its own ask, waiting for the OK
+            wait_for(lambda: [r for r in runs_on(local) if r["status"] == "waiting"])
+            assert all(not r["steers"] for r in runs_on(local))
+        launcher.running.clear()
+    assert len(launcher.started) == 1
+
+
+def test_its_log_says_which_messages_it_took_in_and_what_it_said_to_one_before_going_on():
+    progress = ClaudeLog()
+    for event in [INIT, replay("prompt"), *says("Looking."), replay("m1"), *says("Okay, blue."), replay("m2")]:
+        progress.read(json.dumps(event))
+    assert progress.taken == ["prompt", "m1", "m2"] and progress.replies == [("m1", "Okay, blue.")]
+    for event in [*says("All done, in red.", then_calls=False), result("All done, in red.")]:
+        progress.read(json.dumps(event))
+    assert progress.replies == [("m1", "Okay, blue.")]  # what it wrote after m2 ended its turn: that's its answer
+    assert progress.results == [("All done, in red.", False)]
+    helper = {"type": "assistant", "parent_tool_use_id": "c-1", "message": {"content": [{"type": "text", "text": "A helper's note."}]}}
+    for event in [replay("m3"), helper, *says("Noted.")]:
+        progress.read(json.dumps(event))
+    assert progress.replies[-1] == ("m3", "Noted.")  # its own words, not a helper's
+
+
+def test_the_feeder_passes_its_input_on_as_it_grows_until_an_empty_line(tmp_path: Path):
+    import subprocess
+    import sys
+
+    from pagefellow.agents import feed
+
+    given = tmp_path / "input"
+    given.write_text("one\n")
+    echo = [sys.executable, "-c", "import sys\nfor line in sys.stdin: print('got', line.strip(), flush=True)"]
+    agent = subprocess.Popen([sys.executable, "-I", "-S", feed.__file__, str(given), "--", *echo], stdout=subprocess.PIPE, text=True)
+    assert agent.stdout and agent.stdout.readline() == "got one\n"
+    with given.open("a") as f:
+        f.write("two\n\nnot passed on\n")
+    assert agent.stdout.readline() == "got two\n"
+    assert agent.wait(timeout=10) == 0 and agent.stdout.read() == ""  # its input ended: it did too
 
 
 @pytest.mark.parametrize(
@@ -941,7 +1112,7 @@ def test_guests_neither_see_where_a_thread_goes_on_from_nor_go_on_from_answers(c
 class StillWorking(FakeLauncher):
     """Writes the start of a run's log, and keeps it running."""
 
-    def start(self, run: Run, command: list[str], cwd: Path, prompt: Path, log: Path) -> None:
+    def start(self, run: Run, command: list[str], cwd: Path, prompt: Path, log: Path, *, follow: bool = False) -> None:
         super().start(run, command, cwd, prompt, log)
         self.running.add(run.id)
 

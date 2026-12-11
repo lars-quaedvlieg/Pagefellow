@@ -17,6 +17,10 @@ Claude Code is the one Pagefellow ships with (`pagefellow.agents.claude`). Which
 - `gone_cold`: whether going on with a conversation would cost much now, and why. The ask then waits,
   and the person decides: go on anyway, or start a new conversation pointed at the old one (`transcript`).
 - `terminal`: the command that goes on with a conversation in a terminal, for the person to copy.
+- `takes_messages`, `message`: whether it takes messages while it works, and how one is written on its
+  input. Then a reply that asks @agent while an ask on its branch is at work reaches that ask's agent, at
+  its next step, instead of starting a run of its own beside it; its log says when it took one in
+  (`Progress.taken`), and what it said to it (`Progress.replies`, posted as its reply to that comment).
 - `is_shell`, `job_output`: which of its processes only run a command for it (Pagefellow shows what they
   run), and where a job it left running in the background writes its output (Pagefellow shows the end).
 
@@ -35,7 +39,9 @@ restart (`pagefellow.agents.worker`); lists what its unit runs (`pagefellow.agen
 **What Pagefellow counts on**, from the command:
 
 - It reads its prompt on stdin, and writes its log on stdout, a line at a time (Pagefellow reads whole
-  lines); if it stops before answering, the last line it wrote on stderr says why.
+  lines); if it stops before answering, the last line it wrote on stderr says why. One that
+  `takes_messages` reads its stdin as it comes: its prompt as the first message, then any others, until
+  its stdin ends (Pagefellow ends it once it has answered, with no message on its way to it).
 - Nobody watches it: it mustn't stop to ask anything (permissions included).
 - It may work with the MCP servers it's given (`servers`): Pagefellow's is how it changes pages.
 - Going on from a conversation (`fork`) leaves that one as it was: each answer stays a snapshot of its
@@ -100,6 +106,10 @@ class Progress:
     session: str | None = None  # its conversation, once the log says (else the one Pagefellow named): later asks go on from it
     activity: str = ""  # what its turn is doing now, in a few words ("" between turns; Pagefellow says "Starting" until then)
     results: list[tuple[str, bool]] = field(default_factory=list)  # turns' last messages, not yet posted: (text, failed)
+    taken: list[str] = field(default_factory=list)  # the messages it has taken in, by id (`AgentProgram.message`), in order
+    replies: list[tuple[str, str]] = field(
+        default_factory=list
+    )  # what it said to a message it took in while it worked, not yet posted: (id, text)
     steps: Timeline = field(default_factory=Timeline)  # every step on a clock, and what it's doing now
 
     def read(self, line: str) -> bool:
@@ -121,6 +131,8 @@ class AgentProgram(ABC):
     defaults: ClassVar[Mapping[Asker, Choice]]  # what asks run with unless the asker chooses: the person's, and guests'
     # What goes on with a conversation in a terminal on this machine, `{session}` where its id goes (None: nothing does)
     terminal: ClassVar[str | None] = None
+    # Whether it takes messages while it works (`message`): its stdin is then followed as it grows
+    takes_messages: ClassVar[bool] = False
 
     @abstractmethod
     def command(
@@ -143,6 +155,12 @@ class AgentProgram(ABC):
     @abstractmethod
     def progress(self) -> Progress:
         """A new run's `Progress`, to read its log with."""
+
+    def message(self, text: str, uuid: str) -> str:
+        """One message, as a line of its input (no line break in it): its prompt (the first), or what someone
+        wrote in the thread while it works. `uuid`: what its log gives back when it takes the message in
+        (`Progress.taken`). Only for a program that `takes_messages`."""
+        raise NotImplementedError
 
     def gone_cold(self, session: str) -> str | None:
         """If going on with a conversation would cost much now (a cache gone cold, say), why, in a

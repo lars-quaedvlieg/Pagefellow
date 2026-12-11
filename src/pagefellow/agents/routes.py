@@ -29,7 +29,9 @@ ERROR_HANDLERS = {
 def settings_of(program: AgentProgram, defaults: dict[Asker, Choice]) -> schemas.AgentSettings:
     person, guest = (schemas.AgentChoice(model=c.model, effort=c.effort) for c in (defaults["person"], defaults["guest"]))
     models = [schemas.AgentModel(id=id_, label=label) for id_, label in program.models.items()]
-    return schemas.AgentSettings(person=person, guest=guest, models=models, efforts=list(program.efforts), terminal=program.terminal)
+    return schemas.AgentSettings(
+        person=person, guest=guest, models=models, efforts=list(program.efforts), terminal=program.terminal, steers=program.takes_messages
+    )
 
 
 def router(runs: "AgentRuns") -> APIRouter:

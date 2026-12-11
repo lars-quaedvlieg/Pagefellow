@@ -1015,6 +1015,11 @@ export interface components {
             note?: string | null;
             /** More */
             more?: number | null;
+            /**
+             * Steers
+             * @default []
+             */
+            steers: components["schemas"]["AgentSteer"][];
         };
         /** AgentSettings */
         AgentSettings: {
@@ -1026,6 +1031,21 @@ export interface components {
             efforts: ("low" | "medium" | "high" | "xhigh" | "max")[];
             /** Terminal */
             terminal: string | null;
+            /**
+             * Steers
+             * @default false
+             */
+            steers: boolean;
+        };
+        /**
+         * AgentSteer
+         * @description A reply asking @agent that reached an ask's agent while it worked, instead of starting a run of its own.
+         */
+        AgentSteer: {
+            /** Comment */
+            comment: string;
+            /** Taken */
+            taken: string | null;
         };
         /**
          * Anchor

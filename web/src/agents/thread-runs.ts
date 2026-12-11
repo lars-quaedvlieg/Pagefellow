@@ -17,15 +17,29 @@ export const goesOn = (run: AgentRun) => run.status === "answered" && !!run.phas
 /** Whether an ask's agent is at work. */
 export const isLive = (run: AgentRun) => run.status === "running" || goesOn(run);
 
+/** Whether an ask still waits for its answer (queued, or running): a reply asking @agent on its branch reaches its agent, where it takes messages. */
+export const atWork = (run: AgentRun) => run.status === "queued" || run.status === "running";
+
+/** The run a reply reached while it worked (it asked @agent below an ask at work), and when its agent took it in. Null: not such a reply. */
+export function steerOf(thread: Thread, comment: string): { run: AgentRun; taken: string | null } | null {
+  for (const run of thread.runs ?? []) {
+    const steer = (run.steers ?? []).find((s) => s.comment === comment);
+    if (steer) return { run, taken: steer.taken ?? null };
+  }
+  return null;
+}
+
 /**
- * Where another ask goes while one on the branch shown (`path`) still waits for its answer (`ask`):
- * beside it, after the comment it follows (`after`), so each has a branch of its own and goes on from
- * what was answered before both. The thread's first comment follows nothing: then it's after that one,
- * whose answer Pagefellow puts beside the new ask (`worker._answer`). Null: none waits.
+ * The ask on the branch shown (`path`) that still waits for its answer (`ask`), if any (the latest),
+ * and where another ask goes that's apart from it: beside it, after the comment it follows (`after`), so
+ * each has a branch of its own and goes on from what was answered before both. The thread's first
+ * comment follows nothing: then it's after that one, whose answer Pagefellow puts beside the new ask
+ * (`worker._answer`). Where its program takes messages, a reply at the end reaches it instead.
  */
 export function besideAsk(thread: Thread, path: Comment[]): { ask: Comment; after: Comment } | null {
-  const waits = new Set((thread.runs ?? []).filter((r) => r.status === "queued" || r.status === "running").map((r) => r.comment));
-  const at = path.findIndex((comment) => waits.has(comment.id));
+  const waits = new Set((thread.runs ?? []).filter(atWork).map((r) => r.comment));
+  let at = path.length - 1;
+  while (at >= 0 && !waits.has(path[at].id)) at--;
   return at === -1 ? null : { ask: path[at], after: path[Math.max(at - 1, 0)] };
 }
 

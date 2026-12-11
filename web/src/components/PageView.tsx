@@ -189,6 +189,7 @@ function OpenPage({
   const access = page.access ?? null; // a guest's (null: the person's page, everything allowed)
   const canComment = access === null || access.comments;
   const canAsk = mayAsk(me, access);
+  const canSteer = access === null || access.agent === "run"; // a guest whose asks wait for an OK: theirs waits too
   const canResolve = access === null || (access.comments && !!access.resolve);
   const blockPage = useMemo(() => ({ path: page.path, access }), [page.path, access]);
   const panel = (onClose?: () => void) => (
@@ -197,6 +198,7 @@ function OpenPage({
       comments={comments}
       canComment={canComment}
       canAsk={canAsk}
+      canSteer={canSteer}
       canResolve={canResolve}
       positions={positions}
       active={active}

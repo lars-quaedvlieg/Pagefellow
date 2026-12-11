@@ -25,6 +25,7 @@ interface Props {
   onContinue?: (thread: Thread, answer: Comment) => void; // "Continue in a new thread" from an answer
   canComment: boolean; // start threads and reply (a guest: where a share allows it)
   canAsk: boolean; // ask @agent in a comment (a guest: where a share allows it)
+  canSteer?: boolean; // a reply asking @agent may reach an agent at work (a guest: where their asks run without an OK)
   canResolve: boolean; // resolve threads (a guest: the ones they started, where a share allows it)
 }
 
@@ -41,6 +42,7 @@ export function CommentsPanel({
   onContinue,
   canComment,
   canAsk,
+  canSteer = true,
   canResolve,
 }: Props) {
   const [showResolved, setShowResolved] = useState(false);
@@ -132,6 +134,7 @@ export function CommentsPanel({
           comments={comments}
           canReply={canComment}
           canAsk={canAsk}
+          canSteer={canSteer}
           canResolve={canResolve}
         />
       ))}

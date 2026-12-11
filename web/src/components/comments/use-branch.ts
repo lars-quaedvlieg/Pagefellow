@@ -13,8 +13,11 @@ export interface Branch {
   show: (comment: string) => void; // show the branch through this comment (its newest continuation)
   from: Comment | null; // where a reply starts a new branch (null: it goes on at the tip)
   branchFrom: (comment: string | null) => void;
+  // An ask above still waits for its answer and its agent takes messages: a reply asking @agent at the end
+  // reaches it (`ask`). `apart`: ask beside it instead (null: there's nothing above it to branch from).
+  steering: { ask: Comment; apart: (() => void) | null } | null;
   // An ask above still waits for its answer: another one starts a branch beside it, after this comment
-  // (null: none waits, or the reply's place was chosen). `atEnd`: at the end of this branch after all.
+  // (null: none waits, it takes the reply, or the reply's place was chosen). `atEnd`: at the end of this branch after all.
   beside: { after: Comment; atEnd: (() => void) | null } | null;
   parentOf: (asks: boolean) => string | null; // what a reply follows; asks: it asks @agent
   followed: (comment: string) => void; // a reply was posted: show its branch
@@ -24,12 +27,14 @@ export interface Branch {
  * Which branch of a thread shows, and where a reply goes. Until the person picks a branch (or
  * replies), the one with the latest comment; once they have, that one, as it grows. A reply goes at
  * its end, unless they chose an answer to branch from, or it asks @agent while an ask there still
- * waits for its answer.
+ * waits for its answer: then it reaches that ask's agent (`steers`: its program takes messages, and
+ * the asker's asks run without waiting for an OK), unless they ask apart; else it goes beside.
  */
-export function useBranch(thread: Thread): Branch {
+export function useBranch(thread: Thread, steers = false): Branch {
   const [through, setThrough] = useState<string | null>(null);
   const [fromId, setFromId] = useState<string | null>(null);
   const [below, setBelow] = useState<string | null>(null); // the waiting ask the person wants the next one under
+  const [apart, setApart] = useState<string | null>(null); // the ask at work the person wants the next one beside
   const children = useMemo(() => childrenOf(thread), [thread]);
   const has = (id: string | null) => !!id && thread.comments.some((c) => c.id === id);
   const tip = has(through) ? tipOf(thread, through!, children) : (thread.comments.at(-1)?.id ?? null);
@@ -45,7 +50,9 @@ export function useBranch(thread: Thread): Branch {
   }, [thread, path, children]);
   const from = has(fromId) && fromId !== tip ? thread.comments.find((c) => c.id === fromId)! : null;
   const waiting = from ? null : besideAsk(thread, path);
-  const beside = waiting && waiting.ask.id !== below ? waiting : null;
+  const first = !!waiting && waiting.after === waiting.ask; // the thread's first: beside it is all there is
+  const steered = waiting && steers && waiting.ask.id !== apart ? waiting : null;
+  const beside = waiting && !steered && waiting.ask.id !== below ? waiting : null;
   return {
     path,
     tip,
@@ -56,9 +63,10 @@ export function useBranch(thread: Thread): Branch {
     },
     from,
     branchFrom: setFromId,
+    steering: steered && { ask: steered.ask, apart: first ? null : () => setApart(steered.ask.id) },
     beside: beside && {
       after: beside.after,
-      atEnd: beside.after === beside.ask ? null : () => setBelow(beside.ask.id), // the thread's first: beside it is all there is
+      atEnd: steers ? () => setApart(null) : first ? null : () => setBelow(beside.ask.id),
     },
     parentOf: (asks) => from?.id ?? (asks && beside ? beside.after.id : tip),
     followed: (comment) => {

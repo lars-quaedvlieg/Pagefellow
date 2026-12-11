@@ -2,8 +2,10 @@ import { Check, ChevronDown, ChevronRight, GitBranch, RotateCcw, Trash2, X } fro
 import { Fragment, useEffect, useEffectEvent } from "react";
 import type { AgentRun, Comment, Continuation, RunAction, Thread } from "@/api";
 import { AgentRunStatus, LOOK } from "@/agents/AgentRunStatus";
+import { useAgentSettings } from "@/agents/asking";
+import { SteerStatus } from "@/agents/Steer";
 import { TaskByline, useTaskName } from "@/agents/TaskByline";
-import { goesOn, runOfAnswer } from "@/agents/thread-runs";
+import { atWork, goesOn, runOfAnswer, steerOf } from "@/agents/thread-runs";
 import { Byline } from "@/components/Byline";
 import { RenderedMarkdown } from "@/components/RenderedMarkdown";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +34,7 @@ interface Props {
   comments: Comments;
   canReply: boolean;
   canAsk: boolean; // may ask @agent here
+  canSteer?: boolean; // a reply asking @agent may reach an agent at work (a guest's: where their asks run without an OK)
   canResolve: boolean; // may resolve threads here (a guest: only the ones they started)
 }
 
@@ -45,12 +48,26 @@ const startedBy = (thread: Thread, email: string | null) => {
  * A thread: the text it's on (or the change it suggests), its comments, and (when it's the one
  * selected) a reply box. Not selected, a long one shows its first and latest comments; folded, a line.
  */
-export function ThreadCard({ thread, gone, active, folded, onFold, onSelect, onContinue, comments, canReply, canAsk, canResolve }: Props) {
+export function ThreadCard({
+  thread,
+  gone,
+  active,
+  folded,
+  onFold,
+  onSelect,
+  onContinue,
+  comments,
+  canReply,
+  canAsk,
+  canSteer = true,
+  canResolve,
+}: Props) {
   const suggestion = thread.suggestion;
   // A guest comments and replies, and may resolve their own threads; deleting and deciding are the person's.
-  const { guest, email } = useMe();
+  const { guest, email, agents } = useMe();
   const mayResolve = canResolve && (!guest || startedBy(thread, email));
-  const branch = useBranch(thread);
+  const steers = !!useAgentSettings(agents)?.steers; // its agent program takes messages while it works
+  const branch = useBranch(thread, canSteer && steers);
   // Selected from the page (its text clicked, a link to it), a folded thread unfolds.
   const unfold = useEffectEvent(() => folded && onFold(false));
   useEffect(() => {
@@ -219,7 +236,8 @@ function Folded({ thread, gone }: { thread: Thread; gone: boolean }) {
 
 /**
  * The branch shown of a thread: its comments, each with its asks' status; where it splits, which branch;
- * and at its end, the asks on it whose agent goes on after its answer.
+ * and at its end, where their next message comes, the asks on it whose agent goes on after its answer, or
+ * is still at work with comments after its ask (replies that reached it, what it said to them).
  */
 export function ThreadComments({
   thread,
@@ -247,6 +265,9 @@ export function ThreadComments({
   const { agents } = useMe(); // branching is for asking again: where Pagefellow has agents to ask
   const runs = thread.runs ?? [];
   const between = compact && branch.path.length >= COMPACT_FROM ? branch.path.length - 3 : 0;
+  const askAt = (run: AgentRun) => branch.path.findIndex((comment) => comment.id === run.comment);
+  // An ask at work with more on the branch after it: its status at the end, under the latest.
+  const atEnd = (run: AgentRun) => goesOn(run) || (atWork(run) && askAt(run) !== -1 && askAt(run) < branch.path.length - 1);
   return (
     <ul className={cn("grid grid-cols-[minmax(0,1fr)]", wide ? "gap-5" : "gap-3")}>
       {branch.path.map((comment, i) => {
@@ -257,7 +278,8 @@ export function ThreadComments({
           <Fragment key={comment.id}>
             <CommentItem
               comment={comment}
-              runs={runs.filter((run) => run.comment === comment.id)}
+              runs={runs.filter((run) => run.comment === comment.id && !(atWork(run) && atEnd(run)))}
+              steer={steerOf(thread, comment.id)}
               onRun={comments.run}
               onDelete={canDelete ? () => comments.remove(thread.id, i === 0 ? undefined : comment.id) : null}
               wide={wide}
@@ -288,10 +310,10 @@ export function ThreadComments({
           </Fragment>
         );
       })}
-      {runs.filter(goesOn).map((run) => {
-        const at = branch.path.findIndex((comment) => comment.id === run.comment);
+      {runs.filter(atEnd).map((run) => {
+        const at = askAt(run);
         if (at === -1) return null; // asked on another branch
-        const more = branch.path.slice(at + 1).some((comment) => !comment.author.agent);
+        const more = atWork(run) || branch.path.slice(at + 1).some((comment) => !comment.author.agent);
         return (
           <li key={run.id}>
             <AgentRunStatus run={run} onAction={comments.run} atEnd={{ ask: more ? branch.path[at] : null }} />
@@ -308,6 +330,7 @@ const COMPACT_FROM = 5; // comments on a branch from which, not selected, it sho
 function CommentItem({
   comment,
   runs,
+  steer = null,
   onRun,
   onDelete,
   wide = false,
@@ -322,6 +345,7 @@ function CommentItem({
 }: {
   comment: Comment;
   runs: AgentRun[]; // its asks of @agent (a retried one stays one)
+  steer?: { run: AgentRun; taken: string | null } | null; // it reached an agent at work, instead of asking one of its own
   onRun: (run: string, action: RunAction) => void;
   onDelete: (() => void) | null;
   wide?: boolean; // the whole width to read in (the inbox): page-sized text
@@ -383,6 +407,7 @@ function CommentItem({
         </div>
       )}
       {continued.length > 0 && <ContinuedIn threads={continued} />}
+      {steer && <SteerStatus run={steer.run} taken={steer.taken} />}
       {runs.map((run) => (
         <AgentRunStatus key={run.id} run={run} onAction={onRun} />
       ))}

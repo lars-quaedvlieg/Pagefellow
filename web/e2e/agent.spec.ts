@@ -128,7 +128,10 @@ test("the person chooses an ask's model and effort; a reply starts from the thre
   await page.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.getByLabel("Agent: Queued")).toContainText("Haiku 5.5 · low");
 
-  // A follow-up keeps the thread's model; another one warns that it reads the conversation again.
+  // A follow-up keeps the thread's model; another one warns that it reads the conversation again. (Stopped
+  // first: a reply asking @agent while it's at work would reach it, with nothing to choose.)
+  await page.getByLabel("Agent: Queued").getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByLabel("Agent: Stopped")).toBeVisible();
   const reply = page.getByLabel("Reply", { exact: true });
   await reply.fill("@agent and check the bound too");
   await page.getByRole("button", { name: "Model and effort for this ask: Haiku 5.5, low" }).click();

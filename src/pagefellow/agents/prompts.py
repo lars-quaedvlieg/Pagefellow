@@ -38,6 +38,20 @@ AT_WORK = (
 )
 
 
+# A reply asking @agent while it works on an ask on that branch: it reaches the agent after its current step.
+STEER = (
+    "{said}\n\n---\nThis was written in the thread while you work (comment `{comment}` in thread `{thread}`), and "
+    "comes after what you were asked there: take it into account from here, and change course if it says so. First "
+    "write a sentence or two for them on what you'll do about it (it's posted in the thread as your reply to them), "
+    "then go on. Your final message still answers everything."
+)
+
+
+def steer(thread: Thread, comment: Comment) -> str:
+    """The message to an agent at work, for a reply that asks @agent on its branch."""
+    return STEER.format(said=_comment_text(comment), comment=comment.id, thread=thread.id)
+
+
 def instructions(content: Path) -> str:
     """How being asked in a comment works, for every agent; `content`: where the pages' files are."""
     return INSTRUCTIONS.read_text().replace("{content}", str(content))
@@ -78,11 +92,12 @@ def _still_at_work(runs: list[Run], thread: Thread, branch: list[Comment]) -> st
 
 def unseen(branch: list[Comment], run: Run, answer: Comment) -> list[Comment]:
     """What of an ask's branch the conversation it forks hasn't seen: that of `run`, from its message
-    `answer`. All that came after the run's own ask, but for what it said itself: others may have written
-    between its messages (it went on after its answer)."""
+    `answer`. All that came after the run's own ask, but for what it said itself and the replies it was told
+    while it worked: others may have written between its messages (it went on after its answer)."""
     ids = [c.id for c in branch]
     since = ids.index(run.comment if run.comment in ids else answer.id)  # its ask was deleted: after its answer
-    return [c for c in branch[since + 1 :] if c.run != run.id and c.id != answer.id]
+    told = {steer.comment for steer in run.steers if steer.taken}
+    return [c for c in branch[since + 1 :] if c.run != run.id and c.id != answer.id and c.id not in told]
 
 
 def _answer(thread: Thread, asked: Comment) -> str:

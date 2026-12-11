@@ -15,11 +15,12 @@ interface Props {
   autoFocus?: boolean;
   canAsk?: boolean; // offers @agent: a comment with it asks the agent, who answers in the thread
   thread?: AgentChoice | null; // what the answer it follows ran with: a follow-up starts from it
+  steers?: boolean; // an @agent in it reaches the agent at work above, which runs as it does: nothing to choose
   above?: (asks: boolean) => React.ReactNode; // over the box, by whether it asks @agent: where the reply goes
 }
 
 /** Writing a comment or a reply: Ctrl+Enter sends, Escape cancels; Ctrl+B and Ctrl+I as in a page. Asking @agent, the box says what it runs with. */
-export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, canAsk, thread = null, above }: Props) {
+export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, canAsk, thread = null, steers = false, above }: Props) {
   const [body, setBody] = useState("");
   const asks = !!canAsk && asksAgent(body);
   const [picked, setPicked] = useState<AgentChoice | null>(null); // for this ask; null: where it starts
@@ -76,7 +77,7 @@ export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, 
         className="min-h-16 text-sm"
       />
       <div className="flex flex-wrap justify-end gap-2">
-        {canAsk && <AskAgent onMention={mention} asks={asks} thread={thread} picked={picked} onPick={setPicked} />}
+        {canAsk && <AskAgent onMention={mention} asks={asks && !steers} thread={thread} picked={picked} onPick={setPicked} />}
         {onCancel && (
           <Button variant="ghost" size="sm" onClick={onCancel}>
             Cancel

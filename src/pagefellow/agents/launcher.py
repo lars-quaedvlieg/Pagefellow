@@ -11,9 +11,11 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Protocol
 
+from pagefellow.agents import feed
 from pagefellow.agents.run import Run
 from pagefellow.brand import SHORT_NAME
 
@@ -23,9 +25,12 @@ SYSTEMD_SECONDS = 30  # for systemd to start a unit, or to say whether one runs 
 
 
 class Launcher(Protocol):
-    """Starts agents somewhere that outlives Pagefellow, and says whether one is still going."""
+    """Starts agents somewhere that outlives Pagefellow, and says whether one is still going.
 
-    def start(self, run: Run, command: list[str], cwd: Path, prompt: Path, log: Path) -> None: ...
+    An agent reads its input from `prompt`; with `follow`, as the file grows: Pagefellow appends a message to
+    it while the agent works, and an empty line ends its input (`pagefellow.agents.feed`)."""
+
+    def start(self, run: Run, command: list[str], cwd: Path, prompt: Path, log: Path, *, follow: bool = False) -> None: ...
     def stop(self, run: Run) -> None: ...
     def active(self, run: Run) -> bool: ...
 
@@ -36,7 +41,8 @@ class LaunchFailed(Exception):
 
 class SystemdLauncher:
     """Each run a transient unit of the person's systemd (`systemd-run --user`) in the agents' slice: its
-    own process tree, lower priority than Pagefellow; stdin from the prompt file, stdout to the log."""
+    own process tree, lower priority than Pagefellow; stdin from the prompt file (followed as it grows, by
+    `feed.py` in front of the agent), stdout to the log."""
 
     def __init__(self, home: Path | None = None):
         self.home = home or Path.home()
@@ -61,9 +67,13 @@ class SystemdLauncher:
         path = ":".join(dict.fromkeys([str(self.home / USER_BIN), *own.split(":"), "/usr/local/bin", "/usr/bin", "/bin"]))
         return {"PATH": path.strip(":"), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": str(self.home)}
 
-    def start(self, run: Run, command: list[str], cwd: Path, prompt: Path, log: Path) -> None:
+    def start(self, run: Run, command: list[str], cwd: Path, prompt: Path, log: Path, *, follow: bool = False) -> None:
         env = self.environment()
         program = shutil.which(command[0], path=env["PATH"]) or command[0]
+        # Followed: the feeder becomes the agent (so the unit's main process is the agent), feeding it from a child.
+        # By its path, with this Python and none of its packages (-I -S): it needs only the standard library.
+        front = [sys.executable, "-I", "-S", feed.__file__, str(prompt), "--"] if follow else []
+        stdin = "null" if follow else f"file:{prompt}"
         try:
             subprocess.run(
                 [
@@ -75,11 +85,12 @@ class SystemdLauncher:
                     f"--slice={SLICE}",
                     f"--working-directory={cwd}",
                     "--property=Nice=10",
-                    f"--property=StandardInput=file:{prompt}",
+                    f"--property=StandardInput={stdin}",
                     f"--property=StandardOutput=file:{log}",
                     f"--property=StandardError=file:{log.with_suffix('.err')}",
                     *(f"--setenv={key}={value}" for key, value in env.items()),
                     "--",
+                    *front,
                     program,
                     *command[1:],
                 ],

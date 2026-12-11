@@ -234,9 +234,14 @@ class Steps(Timeline):
 
 @dataclass
 class ClaudeLog(Progress):
-    """A run's log as it grows: its conversation, what its turn is doing, each turn's message, its steps."""
+    """A run's log as it grows: its conversation, what its turn is doing, each turn's message, its steps, the
+    messages it took in (Claude Code says each back as it takes it in: `isReplay`, with the message's
+    `uuid`), and what it said to one it took in while it worked: what it writes right after, before its next
+    call. If that ends its turn, it's the turn's message instead (one reply, not two)."""
 
     background: dict[str, str] = field(default_factory=dict)  # jobs it left running in the background: id → what
+    answering: str | None = None  # a message it took in while it worked, that it hasn't written anything after yet
+    saying: tuple[str, str] | None = None  # (id, text) what it wrote right after one: its reply, once it goes on
     # Every step on a clock, and what it's doing now. Narrower than Progress's `steps` (a Timeline), which
     # the checker can't prove safe for a field that could be assigned; nothing assigns it after it's made.
     steps: Steps = field(default_factory=Steps)  # ty: ignore[incompatible-mutable-override]
@@ -260,15 +265,36 @@ class ClaudeLog(Progress):
             return True
         if kind == "system" and subtype == "task_notification":
             return self.background.pop(str(event.get("task_id")), None) is not None
+        if kind == "user" and event.get("isReplay"):
+            taken = event.get("uuid")
+            if not isinstance(taken, str):
+                return False
+            if self.taken:  # not its prompt: it was told this while it worked
+                self.answering, self.saying = taken, None
+            self.taken.append(taken)
+            return True
         if kind == "assistant":
             before = self.activity
+            main = event.get("parent_tool_use_id") is None
             for block in (event.get("message") or {}).get("content") or []:
-                if isinstance(block, dict) and block.get("type") == "tool_use":
+                if not isinstance(block, dict):
+                    continue
+                if main and block.get("type") == "text" and (text := str(block.get("text") or "").strip()):
+                    if self.answering:
+                        self.saying, self.answering = (self.answering, text), None
+                    elif self.saying:
+                        self.saying = (self.saying[0], f"{self.saying[1]}\n\n{text}")
+                if block.get("type") == "tool_use":
+                    if main and self.saying:  # it goes on: what it wrote was its reply to the message
+                        self.replies.append(self.saying)
+                    if main:
+                        self.saying = self.answering = None
                     given = block.get("input")
                     self.activity = doing(str(block.get("name", "")), given if isinstance(given, dict) else {})
-            return self.activity != before
+            return self.activity != before or bool(self.replies)
         if kind == "result":
             self.session = event.get("session_id") or self.session
+            self.saying = self.answering = None  # what it wrote after a message ended its turn: the turn's message says it
             failed = bool(event.get("is_error")) or subtype != "success"
             result = event.get("result")
             text = result if isinstance(result, str) else ""

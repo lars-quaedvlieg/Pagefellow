@@ -87,7 +87,8 @@ in a comment. Changes are the agent's: comments marked AI, commits authored by i
 ## Agents in comments (optional)
 
 `@agent` in a comment can ask an agent: Claude Code, run on this machine, whose last message is posted
-as its reply. It's off until Pagefellow is told otherwise, and it isn't locked down: **it runs as you, with
+as its reply. Asking `@agent` again while it works ("oh wait, in blue") reaches the same agent at its next
+step, which says what it'll do about it and goes on. It's off until Pagefellow is told otherwise, and it isn't locked down: **it runs as you, with
 no permission checks, and can do anything you can do here**. So can guests you let ask (a share's
 setting, off by default).
 

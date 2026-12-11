@@ -99,6 +99,13 @@ MIGRATIONS: list[list[str]] = [
         " created TEXT NOT NULL, made_by TEXT NOT NULL, next TEXT, last TEXT, last_run TEXT, note TEXT NOT NULL DEFAULT '')",
         "ALTER TABLE agent_runs ADD COLUMN schedule TEXT",
     ],
+    [
+        # A reply asking @agent while an ask on its branch is at work (2026-12-11): a message to that ask's
+        # run (`pagefellow.agents.run.Steer`), passed on to its agent (`sent`), which takes it in at its next
+        # step (`taken`) and may say what it'll do with it (`reply`: that comment).
+        "CREATE TABLE agent_steers (comment TEXT PRIMARY KEY, run TEXT NOT NULL, created TEXT NOT NULL, sent TEXT, taken TEXT, reply TEXT)",
+        "CREATE INDEX agent_steers_run ON agent_steers (run)",
+    ],
 ]
 
 

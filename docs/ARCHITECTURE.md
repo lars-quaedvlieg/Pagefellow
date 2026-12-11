@@ -99,6 +99,7 @@ editor. There is exactly one renderer, so what you edit can never disagree with 
 | `run.py` | One ask: who, where, how far (a row of the state database). |
 | `worker.py` | Running them, on the hub that does: taking asks on, following each by its log, posting what it says. |
 | `launcher.py` | Where they run: a systemd unit each, which outlives Pagefellow. |
+| `feed.py` | In front of an agent that takes messages while it works: feeds it its input file as it grows, until an empty line. |
 | `claude/` | Claude Code as that program, and all Pagefellow knows of it: its models, its command line, what a conversation's cache costs to renew (`__init__.py`), and its log read into steps (`log.py`). |
 | `prompts.py`, `instructions.md` | What an agent is told: its ask, with the thread it hasn't seen; how being asked in a comment works. |
 | `schedules.py` | Scheduled tasks: asks that come by themselves, once or on a cron schedule; when each comes due, and its thread and run then. |
@@ -164,7 +165,7 @@ top-level `index.md`; without one (every page in a folder), it opens the first p
 | `components/` | The app: `PageView`, `PageEditor` (the editor + its sync, block views through portals), `AppSidebar`, `TopBar` (save status), `QuickOpen`, `SearchInPages`, `SettingsDialog`. |
 | `components/history/` | A page's versions, opened from the save status: the list (`PageHistory`), what a version changed (`VersionDiff`, @codemirror/merge's unified view), restore. |
 | `components/comments/` | The panel beside the page (`CommentsPanel`, `ThreadCard`, `CommentBox`; replying: `ReplyBox`; a thread as a tree: `branches.ts`, `BranchParts`); `hooks/use-comments.ts` loads and changes a page's threads, and keeps them as Pagefellow has them while they show. |
-| `agents/` | `@agent` in the app, shown where Pagefellow has agents (`Me.agents`): `asking.ts` (who may ask, whether a comment does, the models and defaults), `AskAgent` and `AgentPicker` (the button in the comment box, the ask's model and effort), `AgentRunStatus` and `RunTimeline` (how far an ask has got and its steps; approving, stopping or retrying it), `thread-runs.ts` (a thread's asks as Pagefellow tells of them, what a follow-up runs with, which answers can be gone on from), `AgentDefaults` (Settings), `GuestsAsk` (a share's). |
+| `agents/` | `@agent` in the app, shown where Pagefellow has agents (`Me.agents`): `asking.ts` (who may ask, whether a comment does, the models and defaults), `AskAgent` and `AgentPicker` (the button in the comment box, the ask's model and effort), `AgentRunStatus` and `RunTimeline` (how far an ask has got and its steps; approving, stopping or retrying it), `thread-runs.ts` (a thread's asks as Pagefellow tells of them, what a follow-up runs with, which answers can be gone on from), `Steer` (a reply that reaches the agent at work: the note above the box, whether it has read it), `AgentDefaults` (Settings), `GuestsAsk` (a share's). |
 | `recordings/` | Recording, shown where Pagefellow does it (`Me.recordings`): `microphone.ts` and `capture-worklet.js` (the microphone as 16 kHz sound), `sound-store.ts` (kept on the device, in an IndexedDB of its own), `upload.ts` (to Pagefellow, through lost connections), `recorder.ts` (a recording from the button to its page; sending what was left), `transcript.ts` (the words so far), `shared-files.ts` and `SharedFiles` (sounds from another recorder: kept on the device, sent in parts, how each goes; the button to choose one; `src/offline/share-target.js`, in the service worker, takes what a phone shares), `RecorderPanel` (the button, and the panel under any page), `shortcut.ts` (the app's "Record" shortcut: opened at `/.record`, it records at once), `DeleteRecording`, `WriteUp` (how far a long one is written down, and what Claude makes of it, under the player). |
 | `notifications.ts` | Notifications on this device, where Pagefellow sends them (`Me.notifications`): on, off and a test in Settings; the subscription told again at each start; a tap on one opens its thread, and they go as the app comes on screen. `offline/notifications.js`, in the service worker, shows them while the app isn't on screen. |
 | `inbox/` | The inbox at `/.inbox` (`/.inbox/<thread>/<page>` with one open): `inbox.ts` (which group a thread is in, and why; its addresses), `store.ts` (loaded once for the inbox, the sidebar's count and the pages that mark threads read; follows Pagefellow), `InboxView` (list and thread side by side; on a phone, one at a time), `InboxList` (the groups; rows that swipe), `use-at-end.ts` (an open thread shows its end and follows), `NeedsYouDot` (the sidebar's entry, and a dot on its button). |
@@ -748,18 +749,38 @@ of thumb throughout.
   branching have no parent: each follows the one before it, so old threads are one branch.
   `components/comments/branches.ts`, `use-branch.ts`. **Alternative:** every branch at once, with
   lanes like a git graph: too cramped for the comments panel and a phone.
-- **Asking while an answer is on its way branches by itself** (2026-12-10, the person's ask: they had
-  chosen "Branch here" by hand each time, "worried to send"). A reply that asks `@agent` while an ask on
-  the branch shown still waits for its answer (queued or running) goes beside that ask: after the
-  comment it follows, so the two answers each have a branch, and a third ask comes beside both
-  (`thread-runs.besideAsk`, `use-branch.ts`). The box says so before it's sent, with a way to reply at
-  the end after all (`ReplyBox.tsx`, for the card and the inbox). A thread's first ask has nothing
-  above it: there the new ask follows it, and Pagefellow puts the first one's answer beside the new ask
-  (`worker._answer`, `latest_after(apart=…)`). The new run is told which ask is at work on the other
-  branch, and what it was asked: it may well be about it ("and make it blue"). Until then both asks
-  stood in one line, with both answers under the second; nothing was cut off. Not for a run that has
-  answered and goes on with a job: a follow-up goes on from its answer. **Alternative:** always under the
-  ask at work, its answer beside: one rule for both, but each next ask is then a branch of a branch.
+- **Asking while an answer is on its way steers the agent at work** (2026-12-11, the person's ask: "the
+  second @agent on one branch while the first one is ongoing should *override and steer* instead of
+  automatically creating a new branch"). A reply asking `@agent` while an ask above it on its branch still
+  waits for its answer (queued or running) goes at the end of the branch, and reaches that ask's agent
+  (`agent_steers`, `runs._steer`) instead of starting a run of its own. Pagefellow appends it to the run's
+  input file; the agent reads that file as it grows (`feed.py`, which the unit runs in front of the agent
+  and which becomes it with `exec`, so the unit's main process is still the agent; it follows a file, not a
+  pipe Pagefellow holds, so a run takes messages also after a deploy restarted Pagefellow). Claude Code takes
+  it in at its next step, once the calls it's making end (`--input-format stream-json`; measured: a reply
+  sent 8 s into a 25 s command was taken in as it ended, in the same turn), and says it back when it does
+  (`--replay-user-messages`, with the message's `uuid`), so the comment shows "On its way to the agent",
+  then "Read by the agent". The message tells it to first say what it'll do about it: what it writes right
+  after, before its next call, is posted as its reply to that comment (`ClaudeLog.replies`); if that ends its
+  turn, it's the answer itself (one reply, not two). Its working status moves to the branch's end, where its
+  next message comes. A turn that ends while a reply is still on its way isn't the answer: it's posted, and
+  the turn that takes the reply in follows (`Worker._answered`, one statement with `runs._steer`'s, so a
+  reply can't fall between: it's either taken in or an ask of its own). Once it has answered, its input ends
+  (an empty line) and its program ends as before; a later ask forks its answer, told only what it didn't take
+  in (`unseen`). The log is read up to each thing to post, so the thread keeps the log's order. Only for a
+  program that `takes_messages`, and not for a guest whose asks wait for the person's OK (theirs waits, as a
+  run of its own). Seen with Claude Code on the Pi: a reply mid-command, also across a restart of Pagefellow,
+  gave "I'll run `uname -m` now, right after the `date` I already ran…", then one answer to both.
+  **Kept, as "Ask separately" in the box:** a question of its own beside the ask at work (2026-12-10, the
+  person's earlier ask, when every ask while one was at work went there by itself): after the comment it
+  follows, so the two answers each have a branch, and the new run is told which ask is at work on the other
+  branch, and what it was asked (`thread-runs.besideAsk`, `use-branch.ts`). A thread's first ask has nothing
+  above it to go beside: there a reply only steers (a program without messages: the new ask follows it, and
+  Pagefellow puts the first one's answer beside it, `worker._answer`, `latest_after(apart=…)`). Not for a run
+  that has answered and goes on with a job: a follow-up goes on from its answer. **Alternatives:** stop the
+  run and go on with its conversation with the new message (Claude Code's `--resume`): it cuts off what it's
+  running, a deploy say; Claude Code's messages between sessions (what agents' `SendMessage` uses): no
+  command sends one, and it's no part of an agent program Pagefellow could ask the same of another.
 - **Continue in a new thread** (2026-12-09, the person's ask, to keep two subjects really
   apart): an answer's conversation can go on in a new thread,
   on this page or another (ChatGPT's "Branch in new chat", Discord's thread from a message). The new

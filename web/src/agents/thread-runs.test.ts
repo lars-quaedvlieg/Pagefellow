@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { AgentRun, Comment, Thread } from "@/api";
-import { besideAsk, choiceAt, goesOn, isLive, movedOn, runOfAnswer } from "./thread-runs";
+import { atWork, besideAsk, choiceAt, goesOn, isLive, movedOn, runOfAnswer, steerOf } from "./thread-runs";
 
 const ME = { name: "Sam", agent: false, guest: false };
 const AGENT = { name: "Agent", agent: true, guest: false };
@@ -27,6 +27,7 @@ const run = (id: string, comment: string, model: string): AgentRun => ({
   created: at(0),
   started: null,
   finished: null,
+  steers: [],
 });
 
 // ask1 → ans1 → ask2 → ans2, and from ans1 a second branch: ask3 → ans3 (made last).
@@ -109,4 +110,25 @@ it("an answer can be continued elsewhere if its run answered with a conversation
   expect(runOfAnswer({ ...tree, runs: tree.runs.map((r) => ({ ...r, session: null })) }, "ans2")).toBeNull();
   const before = { ...tree, comments: tree.comments.map((x) => ({ ...x, run: null })) }; // answers that didn't name their run
   expect(runOfAnswer(before, "ans3")?.id).toBe("r3");
+});
+
+it("a reply that reached an agent at work says which run, and whether it was taken in", () => {
+  const [r1, r2] = tree.runs!;
+  const working = { ...r2, status: "running" as const, steers: [{ comment: "ans2", taken: null }] };
+  const thread = { ...tree, runs: [{ ...r1, steers: [{ comment: "ask2", taken: at(4) }] }, working] };
+  expect(steerOf(thread, "ask2")).toEqual({ run: thread.runs[0], taken: at(4) });
+  expect(steerOf(thread, "ans2")).toEqual({ run: working, taken: null });
+  expect(steerOf(thread, "ask1")).toBeNull();
+  expect([atWork(working), atWork(r1), atWork({ ...r1, status: "queued" }), atWork({ ...r1, status: "waiting" })]).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+});
+
+it("of two asks at work on one branch, the latest is the one a reply reaches", () => {
+  const runs = tree.runs!.map((r) => ({ ...r, status: "running" as const }));
+  const path = ["ask1", "ans1", "ask2"].map((id) => tree.comments.find((x) => x.id === id)!);
+  expect(besideAsk({ ...tree, runs }, path)?.ask.id).toBe("ask2");
 });

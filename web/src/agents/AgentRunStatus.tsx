@@ -58,7 +58,9 @@ const GOES_ON: Record<"ask" | "end", Look> = {
 interface Props {
   run: AgentRun;
   onAction: (run: string, action: RunAction) => void;
-  atEnd?: { ask: Comment | null }; // the thread's end, for one that goes on after its answer; its ask, if the person wrote more since
+  // The branch's end, where its next message comes: for one that goes on after its answer, or at work with more after its
+  // ask (replies that reached it); its ask, if more was written since
+  atEnd?: { ask: Comment | null };
 }
 
 /**

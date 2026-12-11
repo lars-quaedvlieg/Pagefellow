@@ -20,6 +20,7 @@ const run = (activity: string): AgentRun => ({
   created: "2026-12-10T10:00:00+00:00",
   started: null,
   finished: null,
+  steers: [],
 });
 /** A thread as Pagefellow has it: its version is what it says. */
 const on = (page: string, said: string, runs: AgentRun[] = []): Sent => {

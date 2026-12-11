@@ -59,6 +59,7 @@ def test_recording_tables_from_an_earlier_version_are_dropped(tmp_path: Path):
             "thread_reads",
             "push_devices",
             "schedules",
+            "agent_steers",
         )  # it had none of these yet
         for table in later:
             db.execute(f"DROP TABLE {table}")
@@ -74,6 +75,7 @@ def test_recording_tables_from_an_earlier_version_are_dropped(tmp_path: Path):
         "thread_reads",
         "push_devices",
         "schedules",
+        "agent_steers",
     }
 
 

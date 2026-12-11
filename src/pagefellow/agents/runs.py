@@ -15,6 +15,10 @@ by default), in a systemd unit of its own — whose last message is posted as it
   the comment box (`asking_with`); without a choice, an ask keeps what the answer it follows ran with
   (a model's cache is its own), and a first ask takes the asker's default (the person's, or the
   guests': `defaults`, both set in the person's settings; until then the program's).
+- **Unless it reaches an agent at work** (a program that `takes_messages`): a reply asking @agent while an
+  ask above it on its branch is at work (queued or running, until it answers) is a message to that ask's
+  agent (`Steer`), which takes it in at its next step and says what it'll do about it. Not a guest's whose
+  asks wait for the person's OK: theirs waits, as a run of its own.
 - **Every ask forks**: an ask follows a comment (`Comment.parent`), and goes on from the conversation
   of the latest answer on its branch (`base`) as a new conversation of its own. So each answer's
   conversation stays a snapshot of its branch, any answer can be asked again from (a new branch), and
@@ -45,7 +49,7 @@ from fastapi import FastAPI
 from pagefellow.agents import CHANGED, Agents, NotAnAnswer, routes, tools
 from pagefellow.agents.config import AgentsConfig
 from pagefellow.agents.program import Asker, Choice, UnknownChoice
-from pagefellow.agents.run import COLUMNS, UNFINISHED, CantChangeRun, Run, RunNotFound, now, run_of
+from pagefellow.agents.run import AT_WORK, COLUMNS, UNFINISHED, CantChangeRun, Run, RunNotFound, Steer, now, run_of
 from pagefellow.agents.schedules import Schedules
 from pagefellow.agents.schemas import AgentAsk, AgentChoice, AgentRun, Effort, Status
 from pagefellow.agents.steps import Timeline
@@ -118,8 +122,10 @@ class AgentRuns(Agents):
 
     def asked_on(self, page: str, seen_by: str | None = None) -> dict[str, list[AgentRun]]:
         by_thread: defaultdict[str, list[AgentRun]] = defaultdict(list)
-        for run in self.of(page):
-            by_thread[run.thread].append(self._as_sent(run, seen_by))
+        runs = self.of(page)
+        steers = self.steers_of([run.id for run in runs])
+        for run in runs:
+            by_thread[run.thread].append(self._as_sent(replace(run, steers=steers.get(run.id, ())), seen_by))
         return by_thread
 
     def moved_on(self, news: list[str], seen_by: str | None = None) -> list[AgentAsk]:
@@ -127,7 +133,7 @@ class AgentRuns(Agents):
         for name in news:
             if name.startswith(CHANGED):
                 with contextlib.suppress(RunNotFound):
-                    run = self.get(name.removeprefix(CHANGED))
+                    run = self.with_steers(self.get(name.removeprefix(CHANGED)))
                     asks.append(AgentAsk(page=run.path, thread=run.thread, run=self._as_sent(run, seen_by)))
         return asks
 
@@ -170,6 +176,9 @@ class AgentRuns(Agents):
             if allowed == "off":
                 return
             status = "waiting" if allowed == "approve" else "queued"
+        at_work = self._at_work_above(page, thread, comment) if status == "queued" and self.program.takes_messages else None
+        if at_work and self._steer(at_work, comment):
+            return
         # The asker's choice, else what the nearest ask or answer above it ran with, else the asker's default.
         asker: Asker = "guest" if comment.author.guest else "person"
         choice = self._chosen.get(comment.id) or self._choice_above(page, thread, comment) or self.defaults()[asker]
@@ -199,6 +208,38 @@ class AgentRuns(Agents):
         self.state.run((f"INSERT INTO agent_runs ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})", kept))
         self.changed(run)
         return run
+
+    def _at_work_above(self, page: str, thread: Thread, comment: Comment) -> Run | None:
+        """The ask at work (until it answers) nearest above a comment on its branch, if any."""
+        above = {c.id for c in self._above(thread, comment)}
+        statuses = ", ".join(f"'{status}'" for status in AT_WORK)
+        found = [run for run in self.select(f"path = ? AND thread = ? AND status IN ({statuses})", page, thread.id) if run.comment in above]
+        return found[-1] if found else None
+
+    def _steer(self, run: Run, comment: Comment) -> bool:
+        """A reply goes to an agent at work, if it still is (one statement: it may answer just now, and then
+        takes nothing more: `Worker._answered`). False: it isn't, so the reply is an ask of its own."""
+        statuses = ", ".join(f"'{status}'" for status in AT_WORK)
+        at_work = f"EXISTS (SELECT 1 FROM agent_runs WHERE id = ? AND status IN ({statuses}))"
+        insert = f"INSERT INTO agent_steers (comment, run, created) SELECT ?, ?, ? WHERE {at_work}"
+        self.state.run((insert, (comment.id, run.id, now(), run.id)))
+        if not self.state.rows("SELECT 1 FROM agent_steers WHERE comment = ?", (comment.id,)):
+            return False
+        self.changed(run)
+        return True
+
+    def steers_of(self, runs: list[str]) -> dict[str, tuple[Steer, ...]]:
+        """The replies that reached these runs' agents while they worked, by run, oldest first."""
+        found: defaultdict[str, list[Steer]] = defaultdict(list)
+        for at in range(0, len(runs), 500):  # sqlite takes so many values at once
+            some = runs[at : at + 500]
+            query = f"SELECT run, comment, taken FROM agent_steers WHERE run IN ({', '.join('?' * len(some))}) ORDER BY created, rowid"
+            for run, comment, taken in self.state.rows(query, tuple(some)):
+                found[run].append(Steer(comment, taken))
+        return {run: tuple(steers) for run, steers in found.items()}
+
+    def with_steers(self, run: Run) -> Run:
+        return replace(run, steers=self.steers_of([run.id]).get(run.id, ()))
 
     def _busy(self, session: str) -> bool:
         """Whether a run is going on with the conversation now: then its cache is warm."""

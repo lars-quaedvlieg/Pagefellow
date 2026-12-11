@@ -13,6 +13,16 @@ from pagefellow.agents.schemas import Effort, Phase, Status
 from pagefellow.brand import SHORT_NAME
 
 UNFINISHED: tuple[Status, ...] = ("waiting", "cold", "queued", "running")
+AT_WORK: tuple[Status, ...] = ("queued", "running")  # until it answers: a reply asking @agent on its branch reaches it (`Steer`)
+
+
+@dataclass(frozen=True)
+class Steer:
+    """A reply asking @agent while an ask on its branch was at work: a message to that ask's agent
+    (`agent_steers`), which takes it in at its next step."""
+
+    comment: str
+    taken: str | None = None  # when its agent took it in (None: not yet, or never, if it ended first)
 
 
 @dataclass(frozen=True)
@@ -39,6 +49,7 @@ class Run:
     tokens: int | None = None  # thinking: about how many tokens so far
     note: str | None = None  # its latest progress note
     more: int = 0  # other tool calls going on at the same time
+    steers: tuple[Steer, ...] = ()  # the replies that reached it while it worked (`AgentRuns.steers_of`; not in its row)
 
     @property
     def unit(self) -> str:

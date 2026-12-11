@@ -44,6 +44,15 @@ class AgentSettings(AgentDefaults):
     models: list[AgentModel]  # what may be chosen, most capable first
     efforts: list[Effort]  # least first
     terminal: str | None  # the command that goes on with a conversation in a terminal, `{session}` where its id goes
+    # A reply asking @agent while an ask on its branch is at work reaches that ask's agent (False: it starts a run beside it)
+    steers: bool = False
+
+
+class AgentSteer(BaseModel):
+    """A reply asking @agent that reached an ask's agent while it worked, instead of starting a run of its own."""
+
+    comment: str
+    taken: str | None  # when the agent took it in, at its next step (None: not yet; or never, if it ended first)
 
 
 class AgentRun(BaseModel):
@@ -69,6 +78,7 @@ class AgentRun(BaseModel):
     tokens: int | None = None  # thinking: about how many tokens so far
     note: str | None = None  # its latest progress note
     more: int | None = None  # other tool calls going on at the same time
+    steers: list[AgentSteer] = []  # the replies that reached it while it worked
 
 
 class AgentAsk(BaseModel):

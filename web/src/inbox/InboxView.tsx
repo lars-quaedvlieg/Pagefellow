@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowLeft, Check, ExternalLink, Inbox, MailOpen, MessagesSquare, RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Comment, InboxThread, Thread } from "@/api";
-import { mayAsk } from "@/agents/asking";
+import { mayAsk, useAgentSettings } from "@/agents/asking";
 import { OriginLine } from "@/components/comments/BranchParts";
 import { continueFrom, originOf } from "@/components/comments/continuing";
 import { ReplyBox } from "@/components/comments/ReplyBox";
@@ -94,7 +94,7 @@ function ThreadPane({ open, item, phone }: { open: { page: string; thread: strin
   const page = item?.page ?? open.page;
   const comments = useComments(page);
   const thread: Thread | undefined = comments.threads.find((t) => t.id === open.thread) ?? item?.thread;
-  const branch = useBranch(thread ?? NO_THREAD);
+  const branch = useBranch(thread ?? NO_THREAD, !!useAgentSettings(me.agents)?.steers); // the inbox is the person's
   // What was new when it opened stays marked while it's open (reading it marks it read at once).
   const [since, setSince] = useState<number | null>(item ? seenUpTo(item) : null);
   if (since === null && item) setSince(seenUpTo(item)); // the inbox came after it opened: as it's drawn, not a render later

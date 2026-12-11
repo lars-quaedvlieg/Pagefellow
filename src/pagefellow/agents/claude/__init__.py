@@ -48,13 +48,17 @@ OUTPUTS = Path("/tmp")  # noqa: S108  # only read: where background jobs' output
 
 @dataclass(frozen=True)
 class ClaudeCode(AgentProgram):
-    """Claude Code, headless (`claude -p`), with permission checks off: nobody is there to answer them."""
+    """Claude Code, headless (`claude -p`), with permission checks off: nobody is there to answer them. It
+    takes messages as JSON on stdin while it works (`--input-format stream-json`): one sent mid-turn reaches
+    it after its current step (the calls it's making end), and it says back each it takes in
+    (`--replay-user-messages`, with the message's `uuid`)."""
 
     name = "Claude Code"
     models = MODELS
     efforts = EFFORTS
     defaults = DEFAULTS
     terminal = "cd ~ && claude --resume {session}"  # ~: where Pagefellow starts it (Claude Code finds conversations by folder)
+    takes_messages = True
 
     def command(
         self,
@@ -66,9 +70,10 @@ class ClaudeCode(AgentProgram):
         servers: dict[str, dict],
         instructions: str,
     ) -> list[str]:
-        """Its prompt on stdin, its log (a JSON object a line) on stdout. With `fork`, it goes on from that
-        conversation as it is now, as a new one (`--fork-session`): the old one stays as it is."""
-        parts = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--name", name, "--session-id", session]
+        """Its messages on stdin (`message`), its log (a JSON object a line) on stdout. With `fork`, it goes on
+        from that conversation as it is now, as a new one (`--fork-session`): the old one stays as it is."""
+        parts = ["claude", "-p", "--input-format", "stream-json", "--replay-user-messages", "--output-format", "stream-json"]
+        parts += ["--verbose", "--name", name, "--session-id", session]
         if fork:
             parts += ["--resume", fork, "--fork-session"]
         if choice:
@@ -78,6 +83,9 @@ class ClaudeCode(AgentProgram):
 
     def progress(self) -> ClaudeLog:
         return ClaudeLog()
+
+    def message(self, text: str, uuid: str) -> str:
+        return json.dumps({"type": "user", "uuid": uuid, "message": {"role": "user", "content": text}}, ensure_ascii=False)
 
     def gone_cold(self, session: str, now: float | None = None) -> str | None:
         """Idle past the cache's hour, and big enough to matter."""

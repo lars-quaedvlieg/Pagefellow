@@ -14,6 +14,11 @@ one made on a hub without a worker (the dev hub) is run by the one that has it.
   would start a branch of its own, and hide the rest (one branch shows at a time).
 - **Scheduled tasks come due here** (`pagefellow.agents.schedules`), as it looks for asks: each time, a new
   thread and an ask in it, taken on like any.
+- **A reply asking @agent while it works reaches it** (a program that `takes_messages`): Pagefellow appends
+  it to the run's input, which its agent reads as it grows (`pagefellow.agents.feed`), and takes in at its
+  next step. What it writes right after is posted as its reply to that comment. A turn that ends while such
+  a message is still on its way isn't its answer: it's posted, and the turn that takes the message in
+  follows. Once it has answered, its input ends: a later ask goes on from its answer, as a run of its own.
 """
 
 import asyncio
@@ -28,6 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pagefellow.agents import prompts
 from pagefellow.agents.launcher import Launcher
 from pagefellow.agents.program import Progress
 from pagefellow.agents.prompts import ask_prompt, instructions, scheduled_prompt, unseen
@@ -35,7 +41,7 @@ from pagefellow.agents.run import Run, RunNotFound, now
 from pagefellow.agents.schemas import Status
 from pagefellow.agents.steps import short
 from pagefellow.brand import AGENT_HEADER, NAME, SHORT_NAME
-from pagefellow.comments import Thread, ThreadNotFound, UnknownParent, latest_after, path_to
+from pagefellow.comments import Thread, ThreadNotFound, UnknownParent, latest_after, new_id, path_to
 from pagefellow.history import Author
 from pagefellow.pages import PageNotFound
 
@@ -51,6 +57,13 @@ LINGER_SECONDS = 5.0  # how often, once it has answered but goes on (a job left 
 LINGER_DAYS = 1  # after a restart, answered runs this recent whose unit still runs are followed again
 ACTIVITY_EVERY = 2.0  # at most this often, tell open pages what a run is doing
 KEEP_LOGS_DAYS = 30  # a run's prompt and log (its conversation is the program's own to keep)
+STEER_SECONDS = 120.0  # how long a turn's message waits for its agent to take in a message on its way, before it's the answer
+STEERS = uuid.UUID("5e3c7c2a-0d0f-4c43-9a49-2f1f4c1e6a10")  # the ids of messages from comments: uuid5 of the comment's id
+
+
+def message_id(comment: str) -> str:
+    """The id a reply passed on to an agent goes by on its input, and in its log once taken in."""
+    return str(uuid.uuid5(STEERS, comment))
 
 
 @dataclass
@@ -61,6 +74,8 @@ class Following:
     told: float = 0.0  # when open pages were last told what it's doing
     news: bool = False  # it has moved on since
     stopped: bool = False  # by the person: it says and does nothing more
+    posted: int = 0  # turns' messages it posted before Pagefellow restarted, which its log is read again for
+    early: float | None = None  # when a turn's message was posted that wasn't its answer: a message to it was on its way
     # Its log is read in a thread of its own, and what it said is asked in others (routes): one at a time.
     reading: threading.Lock = field(default_factory=threading.Lock)
 
@@ -168,14 +183,21 @@ class Worker:
                 return
             following.progress.activity = "Starting"
             self.runs.changed(run)
-            await asyncio.to_thread(self.launcher.start, run, command, Path.home(), prompt_file, log_file)
+            follow = self.program.takes_messages
+            await asyncio.to_thread(self.launcher.start, run, command, Path.home(), prompt_file, log_file, follow=follow)
+        elif run.status == "running":  # picked up again after a restart: its log is read from the start
+            following.posted = await asyncio.to_thread(self._posted, run)
         await self._follow(run, log_file, following, answered=run.status == "answered")
 
     def _begin(self, run: Run, log_file: Path) -> tuple[list[str], Path, Run]:
         """A queued run is running from here: its command, its prompt's file, and the run as it is now."""
         command, prompt, session = self._start_of(run)
         prompt_file = self.logs / f"{run.id}.prompt"
-        prompt_file.write_text(prompt)
+        if self.program.takes_messages:  # its first message; replies that reach it follow (`_pass_on`), afresh if tried again
+            prompt_file.write_text(self.program.message(prompt, str(uuid.uuid4())) + "\n")
+            self.runs.state.run(("UPDATE agent_steers SET sent = NULL, taken = NULL WHERE run = ?", (run.id,)))
+        else:
+            prompt_file.write_text(prompt)
         # What an earlier try left: systemd writes the new one's from the start without shortening the file
         # (`file:`), so the end of an old error would be taken for the new one's.
         log_file.unlink(missing_ok=True)
@@ -196,6 +218,7 @@ class Worker:
         asked = next((c for c in thread.comments if c.id == run.comment), thread.comments[-1])
         branch = path_to(thread, asked.id)
         answer, comment = self.runs.base(page.path, thread, asked) or (None, None)
+        answer = self.runs.with_steers(answer) if answer else None
         fork = answer is not None and not run.fresh  # afresh: a new conversation, told where the old one is
         at_work = self._at_work(run, thread)
         due = self.runs.schedules.due_of(run) if asked.schedule and asked.id == thread.comments[0].id else None
@@ -253,19 +276,16 @@ class Worker:
         offset = 0
         progress = following.progress
         if answered:
-            offset, _ = await asyncio.to_thread(self._read, log_file, 0, following)  # what it's still running
+            offset, _ = await asyncio.to_thread(self._read, log_file, 0, following, whole=True)  # what it's still running
             progress.results.clear()
+            progress.replies.clear()
         while True:
-            offset, moved_on = await asyncio.to_thread(self._read, log_file, offset, following)
-            following.news = following.news or moved_on
-            if await asyncio.to_thread(self._post, run, following):
-                following.news, following.told = True, 0.0  # tell open pages now
+            offset = await self._catch_up(run, log_file, offset, following)
             if following.news and time.monotonic() - following.told > ACTIVITY_EVERY:
                 following.news, following.told = False, time.monotonic()
                 self.runs.tell(run)
             if not await asyncio.to_thread(self.launcher.active, run):
-                offset, _ = await asyncio.to_thread(self._read, log_file, offset, following)  # what it wrote last
-                await asyncio.to_thread(self._post, run, following)
+                offset = await self._catch_up(run, log_file, offset, following)  # what it wrote last
                 break
             status = (await asyncio.to_thread(self.runs.get, run.id)).status
             if status == "stopped":  # on the other hub, say
@@ -276,50 +296,173 @@ class Worker:
         if (await asyncio.to_thread(self.runs.get, run.id)).status == "answered":
             self.runs.tell(run)  # what it was still running is over
 
-    def _read(self, log_file: Path, offset: int, following: Following) -> tuple[int, bool]:
-        """New whole lines of the log from `offset`: where to read from next, and whether what's shown changed."""
+    async def _catch_up(self, run: Run, log_file: Path, offset: int, following: Following) -> int:
+        """Reads what the log has, posting what it says in the order it says it: a turn's message is its
+        answer or not by the messages it had taken in by then. Where to read from next."""
+        while True:
+            start = offset
+            offset, moved_on = await asyncio.to_thread(self._read, log_file, offset, following)
+            following.news = following.news or moved_on
+            if await asyncio.to_thread(self._pass_on, run, following):
+                following.news = True
+            if await asyncio.to_thread(self._post, run, following):
+                following.news, following.told = True, 0.0  # tell open pages now
+            if offset == start:
+                return offset
+
+    def _read(self, log_file: Path, offset: int, following: Following, *, whole: bool = False) -> tuple[int, bool]:
+        """New whole lines of the log from `offset`, up to one that gives something to post (`whole`: all of
+        them): where to read from next, and whether what's shown changed."""
         if not log_file.exists():
             return offset, False
         with log_file.open("rb") as f:
             f.seek(offset)
             chunk = f.read()
-        whole = chunk[: chunk.rfind(b"\n") + 1]
-        changed = False
+        lines = chunk[: chunk.rfind(b"\n") + 1].splitlines(keepends=True)
+        changed, read = False, 0
+        progress = following.progress
         with following.reading:
-            for line in whole.decode("utf-8", "replace").splitlines():
-                changed = following.progress.read(line) or changed
-        return offset + len(whole), changed
+            for line in lines:
+                changed = progress.read(line.decode("utf-8", "replace")) or changed
+                read += len(line)
+                if not whole and (progress.results or progress.replies):
+                    break
+        return offset + read, changed
+
+    # ---- What it's told while it works --------------------------------------------------------------------
+
+    def _pass_on(self, run: Run, following: Following) -> bool:
+        """The replies that reach it while it works: those written since go on its input; those its log says
+        it took in are noted, and what it said to one is posted. True if any of that changed."""
+        if not self.program.takes_messages:
+            return False
+        state = self.runs.state
+        with following.reading:
+            taken, replies = set(following.progress.taken), list(following.progress.replies)
+            following.progress.replies.clear()
+        changed = False
+        for comment, sent, was_taken in state.rows(
+            "SELECT comment, sent, taken FROM agent_steers WHERE run = ? ORDER BY created", (run.id,)
+        ):
+            if sent is None:
+                changed = self._send(run, comment) or changed
+            elif was_taken is None and message_id(comment) in taken:
+                state.run(("UPDATE agent_steers SET taken = ? WHERE comment = ? AND taken IS NULL", (now(), comment)))
+                changed = True
+        for said_to, text in replies:
+            changed = self._reply_to(run, said_to, text) or changed
+        return changed
+
+    def _send(self, run: Run, comment: str) -> bool:
+        """A reply goes on the agent's input (one deleted meanwhile is dropped: nothing waits for it)."""
+        try:
+            thread = self.runs.comments.thread(run.path, run.thread)
+        except (PageNotFound, ThreadNotFound):
+            thread = None
+        found = next((c for c in thread.comments if c.id == comment), None) if thread else None
+        if thread is None or found is None:
+            self.runs.state.run(("DELETE FROM agent_steers WHERE comment = ?", (comment,)))
+            return True
+        with (self.logs / f"{run.id}.prompt").open("a", encoding="utf-8") as f:
+            f.write(self.program.message(prompts.steer(thread, found), message_id(comment)) + "\n")
+        self.runs.state.run(("UPDATE agent_steers SET sent = ? WHERE comment = ?", (now(), comment)))
+        return True
+
+    def _reply_to(self, run: Run, said_to: str, text: str) -> bool:
+        """What it said right after it took a reply in: its answer to that, at the end of the branch from it."""
+        open_ = self.runs.state.rows("SELECT comment FROM agent_steers WHERE run = ? AND reply IS NULL", (run.id,))
+        comment = next((c for (c,) in open_ if message_id(c) == said_to), None)
+        if comment is None:  # posted already (its log is read again after a restart), or not one of these
+            return False
+        reply = new_id()
+        with contextlib.suppress(PageNotFound, ThreadNotFound, UnknownParent):
+            thread = self.runs.comments.thread(run.path, run.thread)
+            self.runs.comments.reply(run.path, run.thread, text, AGENT, reply, parent=latest_after(thread, comment), run=run.id)
+        self.runs.state.run(("UPDATE agent_steers SET reply = ? WHERE comment = ?", (reply, comment)))
+        return True
+
+    def _end_input(self, run: Run) -> None:
+        """It has answered: nothing more reaches it, and its program ends once it's done (an empty line ends its input)."""
+        if self.program.takes_messages:
+            with contextlib.suppress(OSError), (self.logs / f"{run.id}.prompt").open("a", encoding="utf-8") as f:
+                f.write("\n")
+
+    def _posted(self, run: Run) -> int:
+        """How many turns' messages a run still at work has posted (Pagefellow restarted since): those
+        before the turn a message on its way was taken in by. Not its replies to those messages."""
+        replies = {reply for (reply,) in self.runs.state.rows("SELECT reply FROM agent_steers WHERE run = ?", (run.id,))}
+        with contextlib.suppress(PageNotFound, ThreadNotFound):
+            thread = self.runs.comments.thread(run.path, run.thread)
+            return sum(1 for c in thread.comments if c.run == run.id and c.id not in replies)
+        return 0
 
     # ---- What it says ----------------------------------------------------------------------------------------
 
     def _post(self, run: Run, following: Following) -> bool:
-        """Posts the turns' messages it has finished: the first is its answer; a later one (a report on a
-        job it left running) another reply, also if that turn failed. True if anything was posted."""
+        """Posts the turns' messages it has finished: the first that ends a turn with no message on its way
+        to it is its answer; one before, or a later one (a report on a job it left running), another reply,
+        also if that turn failed. True if anything was posted."""
         posted = False
         progress = following.progress
         while progress.results:
             text, failed = progress.results.pop(0)
+            if following.posted:  # in the thread already: posted before Pagefellow restarted
+                following.posted -= 1
+                continue
             current = self.runs.get(run.id)
             if progress.session and progress.session != current.session:
                 self.runs.state.run(("UPDATE agent_runs SET session = ? WHERE id = ?", (progress.session, run.id)))
             if current.status == "running":
                 if failed:
                     self._finish(current, "failed", short(text, 300))
+                    self._end_input(current)
                     continue
-                try:
-                    self._answer(current, text.strip() or "(I finished without anything to say.)")
-                except (PageNotFound, ThreadNotFound):
-                    self._finish(current, "failed", "The thread was gone when the answer came")
+                said = text.strip() or "(I finished without anything to say.)"
+                if not self._answered(current):  # a reply on its way to it: the turn that takes it in follows
+                    with contextlib.suppress(PageNotFound, ThreadNotFound):
+                        self._answer(current, said)
+                        posted = True
+                    following.early = time.monotonic()
                     continue
-                self._finish(current, "answered", "")
-                posted = True
+                posted = self._post_answer(current, said, following) or posted
             elif current.status == "answered" and not following.stopped and text.strip():
                 said = f"I couldn't finish what I was still working on: {short(text, 300)}" if failed else text.strip()
-                with contextlib.suppress(PageNotFound, ThreadNotFound):  # gone since: nowhere to say it
+                with contextlib.suppress(PageNotFound, ThreadNotFound):  # gone since: nothing to say it
                     self._answer(current, said)
                     posted = True
             # stopped by the person (or failed): nothing more goes in the thread
+        if following.early and not progress.steps.turn and time.monotonic() - following.early > STEER_SECONDS:
+            # It took no turn for what was on its way (it never took it in): its message so far is its answer.
+            current = self.runs.get(run.id)
+            if current.status == "running" and self._answered(current, waiting=False):
+                following.early = None
+                self._end_input(current)
+                self.runs.changed(current)
+                posted = True
         return posted
+
+    def _answered(self, run: Run, *, waiting: bool = True) -> bool:
+        """It has answered, unless (`waiting`) a reply that asked @agent is still on its way to it: a reply
+        noted from here on starts a run of its own (one statement: a reply's note can't fall between)."""
+        steers = " AND NOT EXISTS (SELECT 1 FROM agent_steers WHERE run = ? AND taken IS NULL)" if waiting else ""
+        values = (now(), run.id, run.id) if waiting else (now(), run.id)
+        update = f"UPDATE agent_runs SET status = 'answered', activity = '', finished = ? WHERE id = ? AND status = 'running'{steers}"
+        self.runs.state.run((update, values))
+        return self.runs.get(run.id).status == "answered"
+
+    def _post_answer(self, run: Run, text: str, following: Following) -> bool:
+        """It answered (`_answered`): its input ends, and its answer goes in the thread."""
+        following.early = None
+        self._end_input(run)
+        try:
+            self._answer(run, text)
+        except (PageNotFound, ThreadNotFound):
+            update = "UPDATE agent_runs SET status = 'failed', activity = ? WHERE id = ?"
+            self.runs.state.run((update, ("The thread was gone when the answer came", run.id)))
+            self.runs.changed(run)
+            return False
+        self.runs.changed(run)
+        return True
 
     def _answer(self, run: Run, text: str) -> None:
         """Posts a run's message in its thread: at the end of the branch that goes on from its ask (a later

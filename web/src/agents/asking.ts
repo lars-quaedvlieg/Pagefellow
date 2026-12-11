@@ -26,15 +26,15 @@ function load() {
   );
 }
 
-/** The models, the efforts and the defaults. Null until they've loaded. */
-export function useAgentSettings(): AgentSettings | null {
+/** The models, the efforts and the defaults. Null until they've loaded, and where `agents` is false (a hub without them: not asked for). */
+export function useAgentSettings(agents = true): AgentSettings | null {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
-      load();
+      if (agents) load();
       return () => listeners.delete(listener);
     },
-    () => settings,
+    () => (agents ? settings : null),
   );
 }
 

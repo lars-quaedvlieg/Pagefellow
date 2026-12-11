@@ -195,6 +195,29 @@ test.describe("on a phone", () => {
     await expect(row(page, "Open", /^gamma: agent: It's a geometric/)).toBeVisible(); // read now
   });
 
+  test("the round record buttons stand aside for the reply box, and while one types", async ({ page }) => {
+    answered("iota", "It's a geometric series with ratio one half.");
+    const record = page.getByRole("button", { name: "Record", exact: true });
+    const sound = page.getByRole("button", { name: "Write down a sound file" });
+    await page.goto("/notes/inbox/iota");
+    await expect(record).toBeVisible({ timeout: 10_000 });
+    await expect(sound).toBeVisible();
+
+    await page.goto("/.inbox/th-iota/notes/inbox/iota"); // the reply box is docked where they'd be
+    await expect(page.getByRole("button", { name: "Reply", exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(record).toBeHidden();
+    await expect(sound).toBeHidden();
+    await page.getByRole("article", { name: "Thread on iota" }).getByRole("button", { name: "Inbox" }).click();
+    await expect(record).toBeVisible(); // the list: nothing docked
+
+    await page.goto("/notes/inbox/iota");
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.locator(".cm-content").click(); // typing: the keyboard is up
+    await expect(record).toBeHidden();
+    await page.locator(".cm-content").blur();
+    await expect(record).toBeVisible();
+  });
+
   test("a thread shows its end there too, and what comes as it comes", async ({ page }) => {
     await follows(page, "zeta");
   });

@@ -1021,6 +1021,10 @@ a corrected text, and a folder it may belong in (below).
   open it. The phone has to be unlocked, with the screen on: a web app can't start recording from the lock
   screen or the background. **Alternative:** a small Android app of its own, which could (a widget, a
   notification's button), sending its sound to `POST /api/recordings/{id}/file`.
+- **On a phone, two round buttons under the thumb** (record, and a file from another recorder): the top bar is
+  full. They stand aside where something else is docked at the bottom of the screen (`data-docked="bottom"`: the
+  inbox's reply box, whose Reply they covered; 2026-12-11, the person's ask) and while the person types (the
+  keyboard is up). It's CSS (`:has()` on the main area), so what docks there needn't tell them.
 
 ### The inbox: every thread on every page in one place (2026-12-08)
 

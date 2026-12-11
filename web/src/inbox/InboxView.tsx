@@ -206,7 +206,7 @@ function ThreadPane({ open, item, phone }: { open: { page: string; thread: strin
         </div>
       </div>
       {thread && !thread.resolved && (
-        <div className={cn("border-t bg-background", phone ? "sticky bottom-0" : "relative")}>
+        <div className={cn("border-t bg-background", phone ? "sticky bottom-0" : "relative")} data-docked={phone ? "bottom" : undefined}>
           {end.newBelow && (
             <Button
               variant="secondary"

@@ -61,12 +61,21 @@ export function RecordButton() {
   );
 }
 
-/** On a phone, buttons of their own under the thumb: the top bar is full, and this is where one talks. */
+/**
+ * On a phone, buttons of their own under the thumb: the top bar is full, and this is where one talks. They
+ * stand aside where something else is docked at the bottom of the screen (`data-docked`: the inbox's reply
+ * box), and while the person types (the keyboard is up, and they'd cover the end of the line).
+ */
 function RoundRecordButton() {
   const { recordings } = useMe();
   if (!recordings) return null;
   return (
-    <div className="pointer-events-none sticky bottom-0 z-20 mt-auto flex items-center justify-end gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:hidden">
+    <div
+      className={cn(
+        "pointer-events-none sticky bottom-0 z-20 mt-auto flex items-center justify-end gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:hidden",
+        "group-has-[[data-docked=bottom]]/inset:hidden group-has-[:is(textarea,input,[contenteditable=true]):focus]/inset:hidden",
+      )}
+    >
       <ChooseSoundButton variant="secondary" size="icon" className="pointer-events-auto size-11 rounded-full shadow-lg" />
       <Button size="icon" onClick={start} aria-label="Record" className="pointer-events-auto size-13 rounded-full shadow-lg">
         <Mic className="size-5" />

@@ -202,7 +202,7 @@ export default function App() {
         onShare={setSharing}
         onOpenShares={() => setSharesOpen(true)}
       />
-      <SidebarInset>
+      <SidebarInset className="group/inset">
         {inbox ? (
           <InboxView open={inbox.open} />
         ) : scheduled ? (

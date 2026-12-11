@@ -35,7 +35,7 @@ says what to change.
 - **`deploy.sh`** ships `dev` to `prod`: it refuses uncommitted changes, runs `check.sh` (which skips code
   that passed before: then it's live in half a minute), moves `main` to the commit it checked, builds next to the live files and swaps them in, makes sure systemd runs prod's copy of
   `pagefellow.service` and `pagefellow-agents.slice`, restarts `pagefellow`, and checks that it answers. If it doesn't, it rolls
-  back to the version before. At the end it pushes `dev` and `main` to `origin`. `PAGEFELLOW_DEV` and `PAGEFELLOW_PROD`
+  back to the version before. At the end it pushes `dev` and `main` to `origin`; if that fails, the deploy stands and it says so. `PAGEFELLOW_DEV` and `PAGEFELLOW_PROD`
   say where the checkouts are.
 - **A tunnel to the sign-in's port.** `cloudflared` sends `hub.example.com` to `127.0.0.1:8793`, the live
   hub's `PAGEFELLOW_PUBLIC_PORT`, where every request must carry a valid Cloudflare Access token. Port 8790 is

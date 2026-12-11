@@ -1,6 +1,7 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SHORT_NAME } from "../src/brand";
 import { BROWSER } from "./browser";
 
 // Recording: talk, and it becomes a page. Chromium's pretend microphone beeps about once a second;
@@ -310,7 +311,7 @@ test("a file that isn't a sound is refused, with why, and nothing of it stays", 
   await choose(page, "letter.m4a", Buffer.from("%PDF-1.7 not a sound"));
   await expect(page.getByText("“letter.m4a” isn't written down")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("It isn't a sound Pagefellow can read")).toBeVisible();
-  expect(await page.evaluate(async () => (await (await caches.open("pagefellow-shared")).keys()).length)).toBe(0);
+  expect(await page.evaluate(async (cache) => (await (await caches.open(cache)).keys()).length, `${SHORT_NAME}-shared`)).toBe(0);
   expect(kept().length).toBe(before);
 });
 

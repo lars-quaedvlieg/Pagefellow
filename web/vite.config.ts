@@ -6,7 +6,24 @@ import { fileURLToPath } from "node:url";
 import { build, type Plugin, type Rolldown } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
-import { NAME } from "./src/brand";
+import { NAME, SHORT_NAME } from "./src/brand.ts";
+
+/** The names of `src/brand.ts` where the app's code can't ask for them: the tab's title until the app sets it, and
+ * the service worker's script for sounds shared from a phone (`src/offline/share-target.js`). */
+function names(): Plugin {
+  const named = (text: string) => text.replaceAll("%NAME%", NAME).replaceAll("%SHORT_NAME%", SHORT_NAME);
+  const script = fileURLToPath(new URL("src/offline/share-target.js", import.meta.url));
+  return {
+    name: "names",
+    transformIndexHtml: named,
+    buildStart() {
+      this.addWatchFile(script);
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "share-target.js", source: named(readFileSync(script, "utf8")) });
+    },
+  };
+}
 
 /** The emoji picker's data (Emojibase), served by Pagefellow itself rather than fetched from a CDN, at
  * `/assets/emojibase/en/…` (`components/IconPicker.tsx` says so): in the build, and by `npm run dev`. */
@@ -183,7 +200,7 @@ const SOUNDS = [...SOUND_TYPES.map((type) => `audio/${type}`), ...SOUND_ENDINGS]
  * Pagefellow as an app that works offline (the person's: `src/main.tsx` registers it only for them).
  * A service worker keeps the whole frontend — every chunk, so any code block, diagram, figure or
  * PDF draws offline, ~35 MB once; a deploy fetches only what changed — and serves the files pages
- * show from the cache `src/offline/sync.ts` fills ("pagefellow-files"). The data (pages, comments) is
+ * show from the cache `src/offline/sync.ts` fills (`FILES_CACHE`). The data (pages, comments) is
  * the app's own, in IndexedDB (`src/offline/`), never cached here: /api always goes to Pagefellow.
  * A new version waits until the person reloads ("A new version…" notice).
  */
@@ -208,7 +225,7 @@ const OFFLINE = VitePWA({
       { src: "/icon-maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
       { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
-    // In a phone's Share menu, for sounds: the service worker takes them (public/share-target.js).
+    // In a phone's Share menu, for sounds: the service worker takes them (src/offline/share-target.js).
     share_target: {
       action: "/.share",
       method: "POST",
@@ -232,7 +249,7 @@ const OFFLINE = VitePWA({
         // Names come from their bytes: a file at an address never changes.
         urlPattern: ({ url }) => url.pathname.startsWith("/.files/"),
         handler: "CacheFirst",
-        options: { cacheName: "pagefellow-files", rangeRequests: true, cacheableResponse: { statuses: [200] } },
+        options: { cacheName: `${SHORT_NAME}-files`, rangeRequests: true, cacheableResponse: { statuses: [200] } },
       },
     ],
   },
@@ -241,7 +258,7 @@ const OFFLINE = VitePWA({
 const BACKEND = `http://127.0.0.1:${process.env.PAGEFELLOW_PORT || "8791"}`; // for `npm run dev`, below
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), emojibase(), kit(), pdfjs(), licences(), OFFLINE],
+  plugins: [names(), react(), tailwindcss(), emojibase(), kit(), pdfjs(), licences(), OFFLINE],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // `npm run dev` serves the frontend with live reload and forwards the API to a backend on this
   // machine: on `PAGEFELLOW_PORT`, as `PAGEFELLOW_PORT=8791 uv run pagefellow` reads it too. Unset, 8791, not the backend's

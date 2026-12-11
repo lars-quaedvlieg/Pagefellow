@@ -18,6 +18,7 @@ import {
   type OfflineIndex,
   type Page,
 } from "@/api";
+import { SHORT_NAME } from "@/brand";
 import { hubChanges } from "@/changes";
 import { rebaseText } from "@/editor/sync";
 import { connection } from "./connection";
@@ -25,7 +26,7 @@ import { Drafts } from "./drafts";
 import { kept, offline, type Draft } from "./store";
 
 /** The service worker's cache of files in pages (`vite.config.ts`): what's put here, it serves offline. */
-const FILES_CACHE = "pagefellow-files";
+const FILES_CACHE = `${SHORT_NAME}-files`;
 
 const PROBE_MS = 20_000; // offline: how often to see whether Pagefellow can be reached again
 const EVERY_MS = 10 * 60_000; // online: catch up this often anyway (besides on changes)

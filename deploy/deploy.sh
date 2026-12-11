@@ -97,5 +97,6 @@ if ! healthy; then
   die "deploy of $commit failed, rolled back to $previous (logs: journalctl --user-unit $NAME -n 50)"
 fi
 
-git -C "$DEV" push -q origin dev main
 step "Live: $commit"
+# The copy on origin comes after: without it (no right to push there, no connection) the deploy stands.
+git -C "$DEV" push -q origin dev main || echo "Live, but origin didn't take the push (why is above): push dev and main again later." >&2

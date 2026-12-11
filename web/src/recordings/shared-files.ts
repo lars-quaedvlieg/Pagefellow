@@ -1,11 +1,12 @@
-// Sounds from another recorder: shared to Pagefellow from a phone (`public/share-target.js` takes them), or
+// Sounds from another recorder: shared to Pagefellow from a phone (`src/offline/share-target.js` takes them), or
 // chosen here. Each waits in a cache on this device, goes to Pagefellow in parts, and is let go once its page
 // is there. `SharedFiles.tsx` shows how it goes.
 import { deleteRecording, getRecording, NotFound, Offline, problemOf, Refused, sendSoundFile } from "@/api";
+import { SHORT_NAME } from "@/brand";
 import { whileHeld } from "./lock";
 import { localIso } from "./transcript";
 
-const CACHE = "pagefellow-shared"; // as in share-target.js
+const CACHE = `${SHORT_NAME}-shared`; // as in share-target.js
 const PART = 4 << 20; // bytes
 const ASK_AGAIN_MS = 2_000;
 

@@ -1,12 +1,13 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BROWSER } from "./browser";
 
 // Recording: talk, and it becomes a page. Chromium's pretend microphone beeps about once a second;
 // Pagefellow's stand-in speech program (tests/fake_speech.py) hears each tenth of a second of it as a word.
 test.use({
   launchOptions: {
-    executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium-headless-shell",
+    executablePath: BROWSER,
     args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
   },
   permissions: ["microphone"],

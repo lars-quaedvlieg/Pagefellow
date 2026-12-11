@@ -1,9 +1,10 @@
 import { defineConfig } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BROWSER } from "./e2e/browser";
 
 // The tests run their own hub on a spare port, with a throwaway copy of e2e/content,
 // so they never touch the real pages. Tests find that folder in E2E_CONTENT (a git repository,
@@ -20,7 +21,7 @@ import { join } from "node:path";
 const here = createHash("sha256").update(process.cwd()).digest().readUInt32BE(0);
 const PORT = Number(process.env.E2E_PORT ?? 18000 + (here % 1000) * 2);
 const PUBLIC_PORT = PORT + 1;
-const temp = join(tmpdir(), `hub-e2e-${PORT}`);
+const temp = join(tmpdir(), `pagefellow-e2e-${PORT}`);
 const content = join(temp, "content");
 const projects = join(temp, "projects");
 const access = join(temp, "access");
@@ -53,17 +54,13 @@ process.env.E2E_AGENT_LOGS = agentLogs;
 process.env.E2E_CLAUDE = claude;
 process.env.E2E_PUBLIC = `http://127.0.0.1:${PUBLIC_PORT}`;
 
-const DEBIANS = "/usr/bin/chromium-headless-shell";
-
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
   reporter: "list",
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
-    // The system's own headless Chromium where it has one (Debian's package), or the one CHROMIUM names;
-    // else Playwright's (`npx playwright install chromium`).
-    launchOptions: { executablePath: process.env.CHROMIUM ?? (existsSync(DEBIANS) ? DEBIANS : undefined) },
+    launchOptions: { executablePath: BROWSER },
     // The offline app's service worker keeps the whole frontend (~35 MB): not for every test, only
     // where it's what's tested (e2e/offline.spec.ts).
     serviceWorkers: "block",

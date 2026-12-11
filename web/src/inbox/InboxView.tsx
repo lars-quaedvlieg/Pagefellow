@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, Check, ExternalLink, Inbox, MailOpen, MessagesSquare, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowLeft, Check, ExternalLink, GitBranch, Inbox, MailOpen, MessagesSquare, RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Comment, InboxThread, Thread } from "@/api";
 import { mayAsk, useAgentSettings } from "@/agents/asking";
@@ -108,6 +108,18 @@ function ThreadPane({ open, item, phone }: { open: { page: string; thread: strin
     phone,
     sinceMine.filter(isNew).map((comment) => comment.id),
   );
+  // The branch shown stays the one the person chose, so something new may be in another: the newest there
+  // they haven't had on the screen while the thread is open.
+  const [viewed, setViewed] = useState<ReadonlySet<string>>(new Set());
+  const unviewed = branch.path.filter((comment) => !viewed.has(comment.id));
+  if (unviewed.length) setViewed(new Set([...viewed, ...unviewed.map((comment) => comment.id)]));
+  const elsewhere =
+    thread?.comments.filter((comment) => isNew(comment) && !viewed.has(comment.id) && !branch.path.includes(comment)).at(-1) ?? null;
+  const toElsewhere = () => {
+    if (!elsewhere) return;
+    branch.show(elsewhere.id);
+    requestAnimationFrame(end.toEnd); // drawn: from its first new comment
+  };
 
   const back = () => (fromList ? window.history.back() : navigate(INBOX));
   const markUnread = () => {
@@ -218,6 +230,19 @@ function ThreadPane({ open, item, phone }: { open: { page: string; thread: strin
             </Button>
           )}
           <div className="mx-auto max-w-2xl px-4 py-3 sm:px-8">
+            {elsewhere && (
+              <button
+                type="button"
+                onClick={toElsewhere}
+                className="mb-2 flex w-full min-w-0 items-center gap-1.5 rounded-sm text-left text-xs text-muted-foreground hover:text-foreground"
+              >
+                <GitBranch className="size-3.5 shrink-0" aria-hidden />
+                <span className="shrink-0 font-medium text-foreground">New in another branch</span>
+                <span className="min-w-0 truncate">
+                  · {elsewhere.author.name}: {elsewhere.body}
+                </span>
+              </button>
+            )}
             <ReplyBox thread={thread} branch={branch} comments={comments} canAsk={mayAsk(me, null)} onSent={end.toEnd} />
           </div>
         </div>

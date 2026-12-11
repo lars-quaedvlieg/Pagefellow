@@ -69,10 +69,60 @@ test("one branch shows at a time; a switcher shows the others, and a reply can b
   await expect(shown.getByText("The tail is below one half.")).toBeVisible();
   await expect(shown.getByRole("group", { name: "Branch 1 of 3" })).toBeVisible();
 
-  // On the page, the thread's card shows a branch the same way.
+  // On the page, the thread's card shows the branch chosen, the same way.
   await page.goto("/notes/forks/tree");
   await page.getByRole("button", { name: /Comments/ }).click();
-  await expect(page.getByRole("group", { name: "Branch 3 of 3" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Branch 1 of 3" })).toBeVisible();
+});
+
+test("the branch chosen stays: the thread opened again or reloaded shows it, and something new in another is a click away", async ({
+  page,
+}) => {
+  mkdirSync(join(content, "notes", "forks"), { recursive: true });
+  mkdirSync(join(content, ".comments", "notes", "forks"), { recursive: true });
+  writeFileSync(join(content, "notes", "forks", "kept.md"), "# Kept\n\nA sum that telescopes.\n");
+  const file = join(content, ".comments", "notes", "forks", "kept.json");
+  const thread = {
+    id: "th-kept",
+    anchor: null,
+    resolved: false,
+    comments: [
+      comment("k-ask-1", 10, "@agent prove it", null),
+      comment("k-ans-1", 9, "Step one: the terms cancel.", "k-ask-1", agent),
+      comment("k-ask-2", 8, "@agent now bound the tail", "k-ans-1"),
+      comment("k-ans-2", 7, "The tail is below one half.", "k-ask-2", agent),
+      comment("k-ask-3", 6, "@agent try it with generating functions", "k-ans-1"),
+      comment("k-ans-3", 5, "With generating functions: 1/(1-x).", "k-ask-3", agent),
+    ],
+  };
+  writeFileSync(file, JSON.stringify({ threads: [thread] }));
+  const shown = page.getByRole("article", { name: "Thread on Kept" });
+  const open = () => page.goto("/.inbox/th-kept/notes/forks/kept");
+
+  await open();
+  await expect(shown.getByRole("group", { name: "Branch 2 of 2" })).toBeVisible({ timeout: 10_000 }); // the latest, until one is chosen
+  await shown.getByRole("button", { name: "Previous branch" }).click();
+  await expect(shown.getByText("The tail is below one half.")).toBeVisible();
+
+  await page.goto("/.inbox");
+  await open(); // opened again
+  await expect(shown.getByRole("group", { name: "Branch 1 of 2" })).toBeVisible({ timeout: 10_000 });
+  await expect(shown.getByText("The tail is below one half.")).toBeVisible();
+  await page.reload(); // as after a deploy
+  await expect(shown.getByRole("group", { name: "Branch 1 of 2" })).toBeVisible({ timeout: 10_000 });
+
+  // The agent answers in the other branch: the one chosen stays, and a button goes to the answer.
+  thread.comments.push(comment("k-ans-4", 0, "And the series converges to two.", "k-ans-3", agent));
+  writeFileSync(file, JSON.stringify({ threads: [thread] }));
+  await page.goto("/.inbox");
+  await open();
+  await expect(shown.getByRole("group", { name: "Branch 1 of 2" })).toBeVisible({ timeout: 10_000 });
+  const answer = shown.locator('[data-comment="k-ans-4"]');
+  await expect(answer).toHaveCount(0);
+  await page.getByRole("button", { name: /^New in another branch · Agent: And the series converges to two\./ }).click();
+  await expect(answer).toBeInViewport();
+  await expect(shown.getByRole("group", { name: "Branch 2 of 2" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New in another branch" })).toHaveCount(0);
 });
 
 // The e2e hub notes asks but runs none: an ask stays queued, waiting for its answer.

@@ -747,6 +747,11 @@ of thumb throughout.
   end of the branch shown, or after the answer chosen with "Branch from here" (the box says so).
   Until the person picks a branch it's the one with the latest comment. Comments from before
   branching have no parent: each follows the one before it, so old threads are one branch.
+  The branch picked (or replied on) stays picked: opened again, reloaded, or on its page, the thread
+  shows it as it has grown (2026-12-11, the person's ask: in a thread where agents answer in several
+  branches, it jumped to whichever had answered last). It's kept per device (`shown-branch.ts`, like
+  folds). So that nothing new hides in another branch, the inbox says "New in another branch" above
+  the reply box, with who wrote what, and goes there on a click.
   `components/comments/branches.ts`, `use-branch.ts`. **Alternative:** every branch at once, with
   lanes like a git graph: too cramped for the comments panel and a phone.
 - **Asking while an answer is on its way steers the agent at work** (2026-12-11, the person's ask: "the

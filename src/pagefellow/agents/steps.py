@@ -27,6 +27,7 @@ class Step:
     tokens: int | None = None  # a think: about how many tokens
     output: str | None = None  # a job in the background: the file its output goes to (`AgentProgram.job_output`)
     writing: float | None = None  # a call of the main agent: how long its model wrote it, s (just before `start`)
+    failed: bool = False  # a call whose result was an error
 
 
 @dataclass

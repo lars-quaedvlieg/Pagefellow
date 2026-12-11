@@ -811,6 +811,14 @@ of thumb throughout.
   itself, its MCP servers and Claude Code's shells are left out; a program's processes are one row
   (added up), counting ones detached while its command ran (Chromium's), and one that outlived its
   command shows "left running".
+  Third pass (2026-12-11, the person's ask, after a look a fork had given its steps): a row of quick
+  steps of any kind ("7 calls, 1 think: …") said little of what was done. Now quick calls of one kind
+  one after another share a row, said by their kind and how many ("Shell · 8 calls", in the kind's
+  colour) and the first call, a short think between them in it (Claude thinks between most calls);
+  any other quick step is a row of its own. A call whose result was an error says "failed"
+  (`RunStep.failed`, the result's `is_error`), a shared row how many; a file search says what it
+  looked for. The list sits in a box, a line runs down from a helper under its steps, a step still
+  going has its clock in its kind's colour, and notes show without quotes.
 - **The model and effort** (2026-12-08, the person's ask; `claude --model`, `--effort`): with `@agent` in
   the comment box, the box shows a chip ("Opus 5.5 · xhigh") that opens a menu (a sheet from
   the bottom on a phone) to choose both for this ask; the comment carries the choice (`agent` in its

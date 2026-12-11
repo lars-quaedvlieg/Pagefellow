@@ -1,10 +1,11 @@
 import type { AgentRun, RunNote, RunStep, RunSteps } from "@/api";
 
 // An ask's steps on a clock (`pagefellow.agents.steps`), made into rows to read: a step a row (a helper's steps
-// under it), quick steps one after another together in one row (opened, they show), the agent's notes
-// between them. A call's row says how long it ran; how long the model wrote it shows when it's long.
+// under it), quick calls of one kind one after another together in one row ("Shell · 8 calls"; opened,
+// they show), the agent's notes between them. A call's row says how long it ran; how long the model
+// wrote it shows when it's long.
 
-const QUICK = 10; // s: steps shorter than this, one after another, share a row
+const QUICK = 10; // s: calls shorter than this, of one kind one after another, share a row
 export const SLOW = 120; // s: a step going on longer than this is called out
 export const WRITING_SHOWN = 5; // s: writing a call or a note for this long is said on its row
 
@@ -13,7 +14,7 @@ const isCall = (step: RunStep) => !MODELS.includes(step.kind) && step.kind !== "
 
 export type Row =
   | { type: "step"; step: RunStep; depth: number }
-  | { type: "quick"; key: string; steps: RunStep[]; start: number; end: number; depth: number }
+  | { type: "group"; key: string; kind: RunStep["kind"]; steps: RunStep[]; start: number; end: number; depth: number }
   | { type: "note"; note: RunNote; depth: number };
 
 /** When a step began, the model writing it included. */
@@ -31,13 +32,15 @@ export function rowsOf(data: RunSteps, now: number, open: ReadonlySet<string> = 
     const rows: Row[] = [];
     let quick: RunStep[] = [];
     const flush = () => {
-      const real = quick.filter((q) => q.kind !== "model"); // short waits for the model: only in the totals
-      if (real.length === 1) rows.push({ type: "step", step: real[0], depth });
-      else if (real.length > 1) {
-        const key = `quick-${quick[0].id}`;
-        const end = Math.max(...quick.map((q) => q.end ?? now));
-        rows.push({ type: "quick", key, steps: quick, start: startOf(quick[0]), end, depth });
-        if (open.has(key)) rows.push(...quick.map((step) => ({ type: "step" as const, step, depth: depth + 1 })));
+      for (const steps of byKind(quick)) {
+        if (steps.length === 1) {
+          rows.push({ type: "step", step: steps[0], depth });
+          continue;
+        }
+        const key = `group-${steps[0].id}`;
+        const end = Math.max(...steps.map((q) => q.end ?? now));
+        rows.push({ type: "group", key, kind: steps[0].kind, steps, start: startOf(steps[0]), end, depth });
+        if (open.has(key)) rows.push(...steps.map((step) => ({ type: "step" as const, step, depth: depth + 1 })));
       }
       quick = [];
     };
@@ -62,16 +65,35 @@ export function rowsOf(data: RunSteps, now: number, open: ReadonlySet<string> = 
   return under(null, 0);
 }
 
-const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/**
+ * Quick steps one after another, as rows: calls of one kind together, with the short thinks between
+ * them (Claude thinks between most calls); any other step alone. Short waits for the model: only in the totals.
+ */
+function byKind(quick: RunStep[]): RunStep[][] {
+  const groups: RunStep[][] = [];
+  let calls: RunStep[] | null = null; // the group the next call of its kind joins
+  let between: RunStep[] = []; // steps since that group's last call
+  for (const step of quick) {
+    if (step.kind === "model") continue;
+    if (!isCall(step)) between.push(step);
+    else if (calls && calls[0].kind === step.kind) {
+      calls.push(...between, step);
+      between = [];
+    } else {
+      groups.push(...between.map((s) => [s]));
+      between = [];
+      calls = [step];
+      groups.push(calls);
+    }
+  }
+  groups.push(...between.map((s) => [s]));
+  return groups;
+}
 
-/** What a row of quick steps did, in a few words: its calls first. */
-export function quickLabel(steps: RunStep[]): string {
+/** What a group of calls did: how many, the first, how many failed. */
+export function groupOf(steps: RunStep[]) {
   const calls = steps.filter(isCall);
-  const thinks = steps.filter((s) => s.kind === "thinking").length;
-  const labels = [...new Set(calls.map((s) => s.label))];
-  const what = labels.slice(0, 2).join(", ") + (labels.length > 2 ? ", …" : "");
-  if (!calls.length) return thinks ? counted(thinks, "short think", "short thinks") : "Waiting for the model";
-  return `${counted(calls.length, "call", "calls")}${thinks ? `, ${counted(thinks, "think", "thinks")}` : ""}: ${what}`;
+  return { calls: calls.length, first: calls[0]?.label ?? "", failed: calls.filter((s) => s.failed).length };
 }
 
 /**
@@ -86,7 +108,17 @@ export function withNow(data: RunSteps, run: Pick<AgentRun, "phase" | "since" | 
   const main = data.steps.filter((s) => s.parent === null && s.kind !== "background");
   if (main.some((s) => past(s.end)) || data.notes.some((n) => n.parent === null && n.at > start + 1)) return data;
   const label = run.phase === "thinking" ? "Thinking" : "Writing";
-  const now: RunStep = { id: "now", kind: run.phase, label, start, end: null, parent: null, tokens: run.tokens ?? null, writing: null };
+  const now: RunStep = {
+    id: "now",
+    kind: run.phase,
+    label,
+    start,
+    end: null,
+    parent: null,
+    tokens: run.tokens ?? null,
+    writing: null,
+    failed: false,
+  };
   return { ...data, steps: [...data.steps, now] };
 }
 

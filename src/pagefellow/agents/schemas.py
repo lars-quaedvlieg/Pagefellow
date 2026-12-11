@@ -87,6 +87,7 @@ class RunStep(BaseModel):
     parent: str | None  # a helper's step: the step (call) that started the helper
     tokens: int | None  # a think: about how many tokens
     writing: float | None = None  # a call of the main agent: how long its model wrote it, s (just before `start`)
+    failed: bool = False  # a call whose result was an error
 
 
 class RunNote(BaseModel):

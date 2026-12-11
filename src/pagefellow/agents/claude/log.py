@@ -35,8 +35,10 @@ def doing(tool: str, given: dict) -> str:
             return f"Reading {name('file_path')}"
         case "Edit" | "Write" | "NotebookEdit":
             return f"Editing {name('file_path') or name('notebook_path')}"
-        case "Grep" | "Glob":
-            return "Searching files"
+        case "Grep":
+            return short(f"Searching files: {given.get('pattern', '')}")
+        case "Glob":
+            return short(f"Finding files: {given.get('pattern', '')}")
         case "WebSearch":
             return short(f"Searching the web: {given.get('query', '')}")
         case "WebFetch":
@@ -180,6 +182,7 @@ class Steps(Timeline):
             if step is None or step.end is not None:
                 continue
             step.end = at
+            step.failed = block.get("is_error") is True
             changed = changed or step.parent is None
             done = event.get("tool_use_result")
             if isinstance(done, dict) and done.get("backgroundTaskId"):  # it goes on in the background from here

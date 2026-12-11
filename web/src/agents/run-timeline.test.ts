@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunStep, RunSteps } from "@/api";
-import { clockOf, minutesOf, quickLabel, rowsOf, totalsOf, withNow } from "./run-timeline";
+import { clockOf, groupOf, minutesOf, rowsOf, totalsOf, withNow } from "./run-timeline";
 
 const step = (
   id: string,
@@ -9,9 +9,10 @@ const step = (
   end: number | null,
   parent: string | null = null,
   writing: number | null = null,
-): RunStep => ({ id, kind, label: id, start, end, parent, tokens: null, writing });
+  failed = false,
+): RunStep => ({ id, kind, label: id, start, end, parent, tokens: null, writing, failed });
 
-// 0–30 thinking; three quick reads; a note; a helper (40–100) with two steps of its own; a 10-minute
+// 0–30 thinking; three quick reads (two of files, then a page); a note; a helper (40–100) with two steps of its own; a 10-minute
 // install (100–700); a call at the same time as it (110–130); a job left in the background; still going.
 const data: RunSteps = {
   began: 0,
@@ -19,8 +20,8 @@ const data: RunSteps = {
   steps: [
     step("think", "thinking", 0, 30),
     step("r1", "files", 30, 30.5),
-    step("r2", "pages", 31, 31.4),
-    step("r3", "files", 32, 32.1),
+    step("r2", "files", 31, 31.4, null, null, true),
+    step("r3", "pages", 32, 32.1),
     step("helper", "helper", 40, 100),
     step("h1", "web", 41, 60, "helper"),
     step("h2", "web", 61, 62, "helper"),
@@ -32,17 +33,18 @@ const data: RunSteps = {
 };
 
 describe("an ask's steps as rows", () => {
-  it("a step a row, quick ones one after another together, notes between, a helper's steps under it", () => {
+  it("a step a row, quick calls of one kind together, notes between, a helper's steps under it", () => {
     const rows = rowsOf(data, 720).map((r) =>
       r.type === "note"
         ? `note:${r.note.text}`
-        : r.type === "quick"
-          ? `quick:${r.steps.map((s) => s.id)}@${r.depth}`
+        : r.type === "group"
+          ? `${r.kind}:${r.steps.map((s) => s.id)}@${r.depth}`
           : `${r.step.id}@${r.depth}`,
     );
     expect(rows).toEqual([
       "think@0",
-      "quick:r1,r2,r3@0",
+      "files:r1,r2@0",
+      "r3@0", // a quick call of another kind: a row of its own
       "note:Reading the paper first.",
       "helper@0",
       "h1@1",
@@ -51,7 +53,7 @@ describe("an ask's steps as rows", () => {
       "page@0",
       "job@0",
     ]);
-    expect(quickLabel(data.steps.slice(1, 4))).toBe("3 calls: r1, r2, …");
+    expect(groupOf(data.steps.slice(1, 3))).toEqual({ calls: 2, first: "r1", failed: 1 });
   });
 
   it("where the time went: calls at the same time count once; the longest step", () => {
@@ -62,7 +64,7 @@ describe("an ask's steps as rows", () => {
     expect(totals.longest).toEqual({ label: "install", seconds: 600 });
   });
 
-  it("the model's writing goes with what it wrote; short steps of every kind share a row, opened on a click", () => {
+  it("the model's writing goes with what it wrote; a short think between calls of one kind joins them, opened on a click", () => {
     const run: RunSteps = {
       began: 0,
       last: 120,
@@ -72,32 +74,34 @@ describe("an ask's steps as rows", () => {
         step("read", "files", 7, 7.2, null, 1), // written in 1 s, ran 0.2 s
         step("wait2", "model", 7.2, 8),
         step("think2", "thinking", 8, 9),
-        step("edit", "pages", 70, 71, null, 61), // a page written for a minute, saved in a second
+        step("read2", "files", 9.5, 9.7),
+        step("run", "shell", 10, 10.5),
+        step("edit", "pages", 70, 71, null, 55), // a page written for most of a minute, saved in a second
         step("wait3", "model", 71, 72), // alone, short: only in the totals
       ],
       notes: [{ at: 110, text: "Done.", parent: null, writing: 38 }],
     };
     const names = (rows: ReturnType<typeof rowsOf>) =>
-      rows.map((r) => (r.type === "note" ? "note" : r.type === "quick" ? `quick:${r.steps.length}` : `${r.step.id}@${r.depth}`));
-    expect(names(rowsOf(run, 120))).toEqual(["quick:5", "edit@0", "note"]);
-    const [quick] = rowsOf(run, 120);
-    expect(quick.type === "quick" && quickLabel(quick.steps)).toBe("1 call, 2 thinks: read");
-    const key = quick.type === "quick" ? quick.key : "";
+      rows.map((r) => (r.type === "note" ? "note" : r.type === "group" ? `group:${r.steps.map((s) => s.id)}` : `${r.step.id}@${r.depth}`));
+    expect(names(rowsOf(run, 120))).toEqual(["think@0", "group:read,think2,read2", "run@0", "edit@0", "note"]);
+    const group = rowsOf(run, 120)[1];
+    expect(group.type === "group" && [group.kind, group.start, group.end]).toEqual(["files", 6, 9.7]); // from writing the first
+    const key = group.type === "group" ? group.key : "";
     expect(names(rowsOf(run, 120, new Set([key])))).toEqual([
-      "quick:5",
-      "wait@1",
-      "think@1",
+      "think@0",
+      "group:read,think2,read2",
       "read@1",
-      "wait2@1",
       "think2@1",
+      "read2@1",
+      "run@0",
       "edit@0",
       "note",
     ]);
 
     const totals = totalsOf(run, 120);
-    expect([totals.thinking, totals.waiting, totals.writing]).toEqual([5, 3.8, 100]); // 1 + 61 + 38 written
-    expect(totals.tools).toBeCloseTo(1.2);
-    expect(totals.idle).toBeCloseTo(10); // 110–120: after its answer
+    expect([totals.thinking, totals.waiting, totals.writing]).toEqual([5, 3.8, 94]); // 1 + 55 + 38 written
+    expect(totals.tools).toBeCloseTo(1.9);
+    expect(totals.idle).toBeCloseTo(0.5 + 0.3 + 4.5 + 10); // between calls, before writing the edit, and after its answer
     expect(totals.total).toBe(120);
   });
 

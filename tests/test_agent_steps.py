@@ -40,8 +40,8 @@ def call(seconds: float, id_: str, name: str, given: dict, parent: str | None = 
     return {"type": "assistant", "timestamp": at(seconds), "parent_tool_use_id": parent, "message": {"content": content}}
 
 
-def done(seconds: float, id_: str, parent: str | None = None, **result) -> dict:
-    content = [{"type": "tool_result", "tool_use_id": id_, "content": "ok"}]
+def done(seconds: float, id_: str, parent: str | None = None, failed: bool = False, **result) -> dict:
+    content = [{"type": "tool_result", "tool_use_id": id_, "content": "no such file" if failed else "ok", "is_error": failed}]
     return {
         "type": "user",
         "timestamp": at(seconds),
@@ -139,6 +139,23 @@ def test_parallel_calls_a_helpers_steps_and_a_job_left_in_the_background():
     assert [s.id for s in steps.running()] == ["job:j1"]
     steps.take({"type": "system", "subtype": "task_notification", "task_id": "j1", "status": "completed", "written_at": at(300)})
     assert job.end == clock(300) and steps.now() is None
+
+
+def test_a_call_that_failed_and_what_a_search_looked_for():
+    steps = Steps()
+    steps.take({"type": "system", "subtype": "init", "written_at": at(0)})
+    steps.take(call(1, "g", "Grep", {"pattern": "^## Citation", "path": "/x"}))
+    steps.take(call(1.1, "f", "Glob", {"pattern": "**/*.md"}))
+    steps.take(call(1.2, "r", "Read", {"file_path": "/x/gone.md"}))
+    steps.take(done(2, "g"))
+    steps.take(done(2, "f"))
+    steps.take(done(2, "r", failed=True))
+    by_id = steps.steps
+    assert [(by_id[k].label, by_id[k].failed) for k in "gfr"] == [
+        ("Searching files: ^## Citation", False),
+        ("Finding files: **/*.md", False),
+        ("Reading gone.md", True),
+    ]
 
 
 def test_a_log_read_whole_and_one_that_is_not_there(tmp_path: Path):

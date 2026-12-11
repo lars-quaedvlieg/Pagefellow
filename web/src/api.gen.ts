@@ -1734,6 +1734,11 @@ export interface components {
             tokens: number | null;
             /** Writing */
             writing?: number | null;
+            /**
+             * Failed
+             * @default false
+             */
+            failed: boolean;
         };
         /**
          * RunSteps

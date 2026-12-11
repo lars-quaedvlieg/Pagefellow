@@ -47,10 +47,10 @@ function setUp(name: string, run: string, { running = false, later = [] as objec
     timestamp: at(base, s),
     message: { content: [{ type: "tool_use", id, name, input }] },
   });
-  const done = (s: number, id: string) => ({
+  const done = (s: number, id: string, failed = false) => ({
     type: "user",
     timestamp: at(base, s),
-    message: { content: [{ type: "tool_result", tool_use_id: id }] },
+    message: { content: [{ type: "tool_result", tool_use_id: id, is_error: failed }] },
   });
   const events = [
     { type: "system", subtype: "init", written_at: at(base, 0) },
@@ -59,8 +59,8 @@ function setUp(name: string, run: string, { running = false, later = [] as objec
     { type: "assistant", timestamp: at(base, 31), message: { content: [{ type: "text", text: "Installing it to time it." }] } },
     call(32, "r1", `mcp__${SHORT_NAME}__read_page`, { path: "notes/steps/run" }),
     done(32.5, "r1"),
-    call(32.6, "r2", "Read", { file_path: "/home/ada/setup.py" }),
-    done(32.8, "r2"),
+    call(32.6, "r2", `mcp__${SHORT_NAME}__read_page`, { path: "notes/steps/setup" }),
+    done(32.8, "r2", true),
     call(33, "b1", "Bash", { command: "pip install x", description: "Install the package" }),
     done(633, "b1"),
     { type: "assistant", timestamp: at(base, 640), message: { content: [{ type: "text", text: "About ten minutes." }] } },
@@ -81,14 +81,15 @@ test("an answered ask's steps: where its time went, each step on a clock", async
   const steps = status.getByRole("list", { name: "Steps" });
   await expect(steps.getByRole("listitem")).toHaveCount(5); // think, note, the two quick reads, the install, the answer
   await expect(steps).toContainText("~9.5k tokens");
-  await expect(steps).toContainText("“Installing it to time it.”");
+  await expect(steps.getByRole("listitem").nth(1)).toHaveText("Installing it to time it."); // the agent's note
   await expect(steps.getByRole("listitem").filter({ hasText: "Install the package" })).toContainText("10:00");
   await expect(steps.getByRole("listitem").filter({ hasText: "About ten minutes." })).toContainText("7 s"); // writing its answer
-  const quick = steps.getByRole("button", { name: /2 calls: Read page notes\/steps\/run, Reading setup\.py/ });
-  await quick.click(); // opened: its steps under it
-  await expect(quick).toHaveAttribute("aria-expanded", "true");
+  // Quick calls of one kind share a row: their kind, how many, the first, and how many failed.
+  const reads = steps.getByRole("button", { name: /^Pages · 2 calls\s*Read page notes\/steps\/run\s*1 failed/ });
+  await reads.click(); // opened: its calls under it
+  await expect(reads).toHaveAttribute("aria-expanded", "true");
   await expect(steps.getByRole("listitem")).toHaveCount(7);
-  await expect(steps.getByRole("listitem").filter({ hasText: /^Reading setup\.py/ })).toBeVisible();
+  await expect(steps.getByRole("listitem").filter({ hasText: /^Read page notes\/steps\/setup\s*failed/ })).toBeVisible();
 });
 
 test("a thinking ask: its think going on now is the newest step, on a clock", async ({ page }) => {

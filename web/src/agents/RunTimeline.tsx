@@ -4,11 +4,11 @@ import {
   Brain,
   ChevronRight,
   CircleDot,
+  CircleX,
   Cpu,
   FileText,
   Globe,
   Hourglass,
-  Layers,
   MessageSquareText,
   PenLine,
   TerminalSquare,
@@ -21,7 +21,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getRunNow, getRunSteps, problemOf, type AgentRun, type RunNow, type RunStep, type RunSteps } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { cn } from "@/lib/utils";
-import { bytesOf, clockOf, minutesOf, quickLabel, rowsOf, SLOW, startOf, totalsOf, withNow, WRITING_SHOWN, type Row } from "./run-timeline";
+import { bytesOf, clockOf, groupOf, minutesOf, rowsOf, SLOW, startOf, totalsOf, withNow, WRITING_SHOWN, type Row } from "./run-timeline";
 import { isLive } from "./thread-runs";
 
 const REFRESH_MS = 5000; // while it runs
@@ -70,7 +70,7 @@ export function RunTimeline({ run }: { run: AgentRun }) {
     };
   }, [run.id, live]);
   const now = useNow(live ? 1000 : 60_000) / 1000;
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set()); // quick rows opened
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set()); // groups opened
   const list = useRef<HTMLOListElement>(null);
   const atEnd = useRef(live); // while it runs, the list keeps its newest step in view (unless scrolled up)
   useLayoutEffect(() => {
@@ -111,7 +111,7 @@ export function RunTimeline({ run }: { run: AgentRun }) {
       <ol
         ref={list}
         aria-label="Steps"
-        className="grid max-h-96 grid-cols-[minmax(0,1fr)] gap-1.5 overflow-y-auto pr-1"
+        className="@container grid max-h-96 grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-md border bg-muted/30 px-2 py-1"
         onScroll={(event) => {
           const el = event.currentTarget;
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -123,7 +123,7 @@ export function RunTimeline({ run }: { run: AgentRun }) {
             row={row}
             end={end}
             place={place}
-            open={row.type === "quick" && open.has(row.key)}
+            open={row.type === "group" && open.has(row.key)}
             toggle={toggle}
           />
         ))}
@@ -133,7 +133,21 @@ export function RunTimeline({ run }: { run: AgentRun }) {
   );
 }
 
-const keyOf = (row: Row) => (row.type === "note" ? `note-${row.note.at}` : row.type === "quick" ? row.key : `${row.step.id}@${row.depth}`);
+const keyOf = (row: Row) => (row.type === "note" ? `note-${row.note.at}` : row.type === "group" ? row.key : `${row.step.id}@${row.depth}`);
+
+const STEP_IN = 14; // px: a helper's steps, and a group's calls, under it
+
+/** A row's indent, with a line down each level it's in (under the icon of the row it belongs to). */
+function indentOf(depth: number): React.CSSProperties {
+  if (!depth) return {};
+  return {
+    paddingLeft: depth * STEP_IN,
+    backgroundImage: `repeating-linear-gradient(to right, var(--color-border) 0 1px, transparent 1px ${STEP_IN}px)`,
+    backgroundSize: `${depth * STEP_IN}px 100%`,
+    backgroundPosition: "6px 0",
+    backgroundRepeat: "no-repeat",
+  };
+}
 
 function TimelineRow({
   row,
@@ -148,47 +162,83 @@ function TimelineRow({
   open: boolean;
   toggle: (key: string) => void;
 }) {
-  const indent = { paddingLeft: `${row.depth * 14}px` };
+  const indent = indentOf(row.depth);
   if (row.type === "note") {
     const writing = row.note.writing ?? 0;
     return (
-      <li style={indent} className="flex gap-1.5 text-xs text-muted-foreground">
-        <MessageSquareText className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-        <span className="line-clamp-2 flex-1 italic">“{row.note.text}”</span>
+      <li style={indent} className="flex gap-1.5 py-1 text-xs text-muted-foreground">
+        <MessageSquareText className="mt-0.5 size-3.5 shrink-0" aria-label="The agent wrote" />
+        <span className="line-clamp-2 flex-1 italic" title={row.note.text}>
+          {row.note.text}
+        </span>
         {writing >= WRITING_SHOWN && (
-          <span className="flex shrink-0 items-center gap-0.5 tabular-nums" title={`The model wrote this for ${clockOf(writing)}`}>
-            <PenLine className="size-3" aria-label="Writing it" />
-            {clockOf(writing)}
+          <span className="shrink-0 tabular-nums" title={`The model wrote this for ${clockOf(writing)}`}>
+            {clockOf(writing)} writing
           </span>
         )}
       </li>
     );
   }
-  const [start, from, until, label, kind, going] =
-    row.type === "quick"
-      ? [row.start, row.start, row.end, quickLabel(row.steps), null, false]
-      : [row.step.start, startOf(row.step), row.step.end ?? end, row.step.label, row.step.kind, row.step.end === null];
-  const look = kind ? KINDS[kind] : { icon: Layers, word: "Quick steps", bar: "bg-muted-foreground/50", text: "text-muted-foreground" };
+  const step = row.type === "step" ? row.step : null;
+  const group = row.type === "group" ? groupOf(row.steps) : null;
+  const [start, from, until, kind, going] =
+    row.type === "group"
+      ? [row.start, row.start, row.end, row.kind, false]
+      : [row.step.start, startOf(row.step), row.step.end ?? end, row.step.kind, row.step.end === null];
+  const look = KINDS[kind];
   const seconds = until - start;
   const writing = start - from; // the model writing the call, just before it ran
   const slow = going && seconds > SLOW;
-  const tokens = row.type === "step" && row.step.tokens ? ` · ~${Math.round(row.step.tokens / 100) / 10}k tokens` : "";
+  const failed = group ? group.failed : step?.failed ? 1 : 0;
   const text = (
     <>
-      <span className="min-w-0 flex-1 truncate" title={label}>
-        {label}
-        {tokens && <span className="text-muted-foreground">{tokens}</span>}
-      </span>
-      {writing >= WRITING_SHOWN && (
+      {group ? (
+        <>
+          <span className={cn("shrink-0 font-medium", look.text)}>
+            {look.word} · {group.calls} calls
+          </span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground" title={group.first}>
+            {group.first}
+          </span>
+        </>
+      ) : (
+        step && (
+          <span className="min-w-0 flex-1 truncate" title={step.label}>
+            {step.label}
+            {step.tokens ? <span className="text-muted-foreground"> · ~{Math.round(step.tokens / 100) / 10}k tokens</span> : null}
+          </span>
+        )
+      )}
+      {failed > 0 && (
         <span
-          className="flex shrink-0 items-center gap-0.5 text-muted-foreground tabular-nums"
-          title={`The model wrote this call for ${clockOf(writing)} before it ran`}
+          className="flex shrink-0 items-center gap-0.5 text-muted-foreground"
+          title={group ? `${failed} of these calls failed: their result was an error` : "Its result was an error"}
         >
-          <PenLine className="size-3" aria-label="Writing it" />
-          {clockOf(writing)} ·
+          <CircleX className="size-3" aria-hidden />
+          {group ? (
+            <>
+              {failed}
+              <span className="hidden @2xs:inline"> failed</span>
+            </>
+          ) : (
+            "failed"
+          )}
         </span>
       )}
-      <span className={cn("flex shrink-0 items-center gap-1 tabular-nums text-muted-foreground", slow && "text-status-warning")}>
+      {writing >= WRITING_SHOWN && (
+        <span
+          className="shrink-0 text-muted-foreground tabular-nums"
+          title={`The model wrote this call for ${clockOf(writing)} before it ran`}
+        >
+          {clockOf(writing)} writing ·
+        </span>
+      )}
+      <span
+        className={cn(
+          "flex shrink-0 items-center gap-1 tabular-nums",
+          slow ? "text-status-warning" : going ? look.text : "text-muted-foreground",
+        )}
+      >
         {slow && <TriangleAlert className="size-3" aria-hidden />}
         {clockOf(seconds)}
         {going && " so far"}
@@ -196,17 +246,16 @@ function TimelineRow({
     </>
   );
   return (
-    <li style={indent} className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
-      {row.type === "quick" ? (
+    <li style={indent} className="grid grid-cols-[minmax(0,1fr)] gap-1 py-1">
+      {row.type === "group" ? (
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-sm text-left text-xs hover:bg-muted/60"
+          className="-mx-1 flex items-center gap-1.5 rounded-sm px-1 text-left text-xs hover:bg-muted"
           aria-expanded={open}
-          title={open ? "Hide these steps" : "Show these steps"}
+          title={open ? "Hide these calls" : "Show these calls"}
           onClick={() => toggle(row.key)}
         >
           <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden />
-          <look.icon className={cn("size-3.5 shrink-0", look.text)} aria-label={look.word} />
           {text}
         </button>
       ) : (
@@ -215,7 +264,7 @@ function TimelineRow({
           {text}
         </div>
       )}
-      <div className="relative h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+      <div className="relative h-0.5 overflow-hidden rounded-full bg-border/60" aria-hidden>
         {writing > 0 && <div className={cn("absolute inset-y-0 rounded-full opacity-35", look.bar)} style={place(from, start)} />}
         <div className={cn("absolute inset-y-0 rounded-full", look.bar, going && "animate-pulse")} style={place(start, until)} />
       </div>

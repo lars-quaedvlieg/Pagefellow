@@ -1,0 +1,15 @@
+# An example (deploy/README.md). Rebuilds the dev hub's frontend (~/projects/pagefellow/dev/web/dist) on every save.
+#   systemctl --user link ~/projects/pagefellow/dev/deploy/pagefellow-dev-web.service
+#   systemctl --user enable --now pagefellow-dev-web
+[Unit]
+Description=Pagefellow, the dev hub: frontend rebuilds (vite build --watch)
+
+[Service]
+WorkingDirectory=%h/projects/pagefellow/dev/web
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/npx vite build --watch --logLevel warn
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

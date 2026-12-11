@@ -1,0 +1,10 @@
+# Math
+
+Inline $e^{i\pi} + 1 = 0$ and display:
+
+$$\int_0^1 x\,dx = \tfrac12$$
+
+```python
+def answer() -> int:
+    return 42
+```

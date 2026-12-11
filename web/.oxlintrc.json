@@ -1,0 +1,21 @@
+{
+  // `npm run lint`: oxlint, for what Prettier and tsc don't check — React's rules (of hooks, and those
+  // its compiler checks: refs, state set in effects) and code that is surely wrong ("correctness").
+  // It runs in every deploy and takes under a second here, where ESLint with typescript-eslint and
+  // react-hooks took 15–30 s for the same findings (and a TypeScript older than ours, to parse).
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "vitest"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    // Each finding changes when an effect runs: fix it, or keep the behaviour and say why on the line.
+    "react/exhaustive-deps": "error",
+    // As tsc's noUnusedLocals: `_` marks what's unused on purpose, and leaving keys out with `...rest` is fine.
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "ignoreRestSiblings": true }],
+    // Vitest's `expect(value, message)` takes a message.
+    "vitest/valid-expect": ["error", { "maxArgs": 2 }],
+    // `vi.fn(implementation)` takes its type from the implementation.
+    "vitest/require-mock-type-parameters": "off"
+  },
+  "ignorePatterns": ["src/api.gen.ts", "dist", "dist.new", "dist.old", "test-results", "playwright-report"]
+}

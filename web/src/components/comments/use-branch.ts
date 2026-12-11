@@ -1,0 +1,69 @@
+import { useMemo, useState } from "react";
+import { besideAsk } from "@/agents/thread-runs";
+import type { Comment, Thread } from "@/api";
+import { childrenOf, type Fork, forksOn, latestUnder, pathTo, tipOf } from "./branches";
+
+/** Where the branch shown splits: also when each alternative's branch was last written in, and whether another's is newer. */
+export type ShownFork = Fork & { latest: number[]; newer: boolean };
+
+export interface Branch {
+  path: Comment[]; // the branch shown: from the first comment to a last one
+  tip: string | null; // its last comment
+  forks: Map<string, ShownFork>; // comments with alternatives
+  show: (comment: string) => void; // show the branch through this comment (its newest continuation)
+  from: Comment | null; // where a reply starts a new branch (null: it goes on at the tip)
+  branchFrom: (comment: string | null) => void;
+  // An ask above still waits for its answer: another one starts a branch beside it, after this comment
+  // (null: none waits, or the reply's place was chosen). `atEnd`: at the end of this branch after all.
+  beside: { after: Comment; atEnd: (() => void) | null } | null;
+  parentOf: (asks: boolean) => string | null; // what a reply follows; asks: it asks @agent
+  followed: (comment: string) => void; // a reply was posted: show its branch
+}
+
+/**
+ * Which branch of a thread shows, and where a reply goes. Until the person picks a branch (or
+ * replies), the one with the latest comment; once they have, that one, as it grows. A reply goes at
+ * its end, unless they chose an answer to branch from, or it asks @agent while an ask there still
+ * waits for its answer.
+ */
+export function useBranch(thread: Thread): Branch {
+  const [through, setThrough] = useState<string | null>(null);
+  const [fromId, setFromId] = useState<string | null>(null);
+  const [below, setBelow] = useState<string | null>(null); // the waiting ask the person wants the next one under
+  const children = useMemo(() => childrenOf(thread), [thread]);
+  const has = (id: string | null) => !!id && thread.comments.some((c) => c.id === id);
+  const tip = has(through) ? tipOf(thread, through!, children) : (thread.comments.at(-1)?.id ?? null);
+  const path = useMemo(() => (tip ? pathTo(thread, tip) : []), [thread, tip]);
+  const forks = useMemo(() => {
+    const found = new Map<string, ShownFork>();
+    for (const fork of forksOn(thread, path, children)) {
+      const latest = fork.siblings.map((s) => latestUnder(thread, s.id, children));
+      const newer = latest.some((at, i) => i !== fork.index && at > latest[fork.index]);
+      found.set(path[fork.at].id, { ...fork, latest, newer });
+    }
+    return found;
+  }, [thread, path, children]);
+  const from = has(fromId) && fromId !== tip ? thread.comments.find((c) => c.id === fromId)! : null;
+  const waiting = from ? null : besideAsk(thread, path);
+  const beside = waiting && waiting.ask.id !== below ? waiting : null;
+  return {
+    path,
+    tip,
+    forks,
+    show: (comment) => {
+      setThrough(comment);
+      setFromId(null);
+    },
+    from,
+    branchFrom: setFromId,
+    beside: beside && {
+      after: beside.after,
+      atEnd: beside.after === beside.ask ? null : () => setBelow(beside.ask.id), // the thread's first: beside it is all there is
+    },
+    parentOf: (asks) => from?.id ?? (asks && beside ? beside.after.id : tip),
+    followed: (comment) => {
+      setThrough(comment);
+      setFromId(null);
+    },
+  };
+}

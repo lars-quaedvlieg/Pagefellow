@@ -1,0 +1,241 @@
+import { expect, test } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+// What an ask's agent did, step by step on a clock (from its log), and, while it runs, what it's
+// doing now on a clock and what its unit runs. The e2e hub runs no agents: a finished run's log is
+// written here, and a running one is Pagefellow's answer with what a following hub would add to it.
+const content = process.env.E2E_CONTENT!;
+const logs = process.env.E2E_AGENT_LOGS!;
+
+// The page may ask for the comments once more just as a test ends: an answer a test was still changing
+// then (`route.fetch`) would fail the whole run.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString().replace(/\.\d+Z$/, "+00:00");
+const person = { name: "Ada", agent: false, guest: false };
+const agent = { name: "Agent", agent: true, guest: false };
+const at = (base: number, seconds: number) => new Date(base + seconds * 1000).toISOString();
+
+function setUp(name: string, run: string, { running = false, later = [] as object[] } = {}) {
+  mkdirSync(join(content, "notes", "steps"), { recursive: true });
+  mkdirSync(join(content, ".comments", "notes", "steps"), { recursive: true });
+  writeFileSync(join(content, "notes", "steps", `${name}.md`), "# Steps\n\nHow long does it take?\n");
+  const thread = {
+    id: `th-${run}`,
+    anchor: null,
+    resolved: false,
+    comments: [
+      { id: `ask-${run}`, author: person, created: ago(20), body: "@agent how long does the install take?" },
+      ...(running ? [] : [{ id: `ans-${run}`, author: agent, created: ago(8), body: "About ten minutes.", parent: `ask-${run}`, run }]),
+      ...later,
+    ],
+  };
+  writeFileSync(join(content, ".comments", "notes", "steps", `${name}.json`), JSON.stringify({ threads: [thread] }));
+  const insert =
+    "import sqlite3, sys; db = sqlite3.connect(sys.argv[1], timeout=10); " +
+    "db.execute('INSERT INTO agent_runs (id, path, thread, comment, asker, guest, status, activity, session, created, started, finished, fresh, model, effort)" +
+    ' VALUES (?, ?, ?, ?, "Ada", 0, ?, "", "sess", ?, ?, NULLIF(?, ""), 0, "claude-opus-5-5", "high")\', sys.argv[2:]); db.commit()';
+  const db = join(content, ".pagefellow", "state.sqlite");
+  const ask = [run, `notes/steps/${name}`, `th-${run}`, `ask-${run}`, running ? "running" : "answered"];
+  execFileSync("python3", ["-c", insert, db, ...ask, ago(20), ago(19), running ? "" : ago(8)]);
+  const base = Date.now() - 19 * 60_000;
+  const call = (s: number, id: string, name: string, input: object) => ({
+    type: "assistant",
+    timestamp: at(base, s),
+    message: { content: [{ type: "tool_use", id, name, input }] },
+  });
+  const done = (s: number, id: string) => ({
+    type: "user",
+    timestamp: at(base, s),
+    message: { content: [{ type: "tool_result", tool_use_id: id }] },
+  });
+  const events = [
+    { type: "system", subtype: "init", written_at: at(base, 0) },
+    { type: "system", subtype: "thinking_tokens", estimated_tokens: 9500 },
+    { type: "assistant", timestamp: at(base, 30), thinking_duration_ms: 30_000, message: { content: [{ type: "thinking" }] } },
+    { type: "assistant", timestamp: at(base, 31), message: { content: [{ type: "text", text: "Installing it to time it." }] } },
+    call(32, "r1", "mcp__pagefellow__read_page", { path: "notes/steps/run" }),
+    done(32.5, "r1"),
+    call(32.6, "r2", "Read", { file_path: "/home/ada/setup.py" }),
+    done(32.8, "r2"),
+    call(33, "b1", "Bash", { command: "pip install x", description: "Install the package" }),
+    done(633, "b1"),
+    { type: "assistant", timestamp: at(base, 640), message: { content: [{ type: "text", text: "About ten minutes." }] } },
+    { type: "result", subtype: "success", result: "About ten minutes.", written_at: at(base, 640) },
+  ];
+  writeFileSync(join(logs, `${run}.jsonl`), events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+}
+
+test("an answered ask's steps: where its time went, each step on a clock", async ({ page }) => {
+  setUp("done", "r-done");
+  await page.goto("/notes/steps/done");
+  await page.getByRole("button", { name: /Comments/ }).click();
+  const status = page.getByLabel("Agent: Answered");
+  await expect(status).toContainText("11 min"); // from its start to its answer
+  await status.getByRole("button", { name: "Steps" }).click();
+  await expect(status).toContainText("thinking 30 s, tools 10 min");
+  await expect(status).toContainText("longest: Running: Install the package (10:00)");
+  const steps = status.getByRole("list", { name: "Steps" });
+  await expect(steps.getByRole("listitem")).toHaveCount(5); // think, note, the two quick reads, the install, the answer
+  await expect(steps).toContainText("~9.5k tokens");
+  await expect(steps).toContainText("“Installing it to time it.”");
+  await expect(steps.getByRole("listitem").filter({ hasText: "Install the package" })).toContainText("10:00");
+  await expect(steps.getByRole("listitem").filter({ hasText: "About ten minutes." })).toContainText("7 s"); // writing its answer
+  const quick = steps.getByRole("button", { name: /2 calls: Read page notes\/steps\/run, Reading setup\.py/ });
+  await quick.click(); // opened: its steps under it
+  await expect(quick).toHaveAttribute("aria-expanded", "true");
+  await expect(steps.getByRole("listitem")).toHaveCount(7);
+  await expect(steps.getByRole("listitem").filter({ hasText: /^Reading setup\.py/ })).toBeVisible();
+});
+
+test("a thinking ask: its think going on now is the newest step, on a clock", async ({ page }) => {
+  setUp("think", "r-think");
+  await page.route("**/api/comments?page=notes%2Fsteps%2Fthink", async (route) => {
+    const threads = await (await route.fetch()).json();
+    const since = new Date(Date.now() - 45_000).toISOString();
+    threads[0].runs[0] = { ...threads[0].runs[0], status: "running", finished: null, phase: "thinking", since, tokens: 4200 };
+    await route.fulfill({ json: threads });
+  });
+  await page.route("**/api/agent-runs/r-think/processes", (route) => route.fulfill({ json: { processes: [], jobs: [] } }));
+  await page.goto("/notes/steps/think");
+  await page.getByRole("button", { name: /Comments/ }).click();
+  const status = page.getByLabel("Agent: Working");
+  await expect(status.getByLabel("Now")).toContainText("Thinking");
+  await status.getByRole("button", { name: "Steps" }).click();
+  const last = status.getByRole("list", { name: "Steps" }).getByRole("listitem").last();
+  await expect(last).toContainText("~4.2k tokens");
+  await expect(last).toContainText(/\d s so far|0:\d\d so far/);
+});
+
+test("a running ask: what it does now on a clock, its note, and what its unit runs", async ({ page }) => {
+  setUp("live", "r-live");
+  const since = new Date(Date.now() - 150_000).toISOString(); // 2.5 minutes ago: past the two
+  await page.route("**/api/comments?page=notes%2Fsteps%2Flive", async (route) => {
+    const threads = await (await route.fetch()).json();
+    threads[0].runs[0] = {
+      ...threads[0].runs[0],
+      status: "running",
+      finished: null,
+      phase: "tool",
+      since,
+      activity: "Running: Install the package",
+      note: "Installing it to time it.",
+    };
+    await route.fulfill({ json: threads });
+  });
+  await page.route("**/api/agent-runs/r-live/processes", (route) =>
+    route.fulfill({
+      json: {
+        processes: [
+          { pid: 4242, command: "python bench.py base", seconds: 58, cpu: 128.4, memory: 1_200_000_000, count: 3, left: false },
+          { pid: 77, command: "python3 -m http.server 8765", seconds: 300, cpu: 0, memory: 20_000_000, count: 1, left: true },
+        ],
+        jobs: [{ label: "Deploy Pagefellow", seconds: 30, output: "Building…\nChecks pass." }],
+      },
+    }),
+  );
+  await page.goto("/notes/steps/live");
+  await page.getByRole("button", { name: /Comments/ }).click();
+  const status = page.getByLabel("Agent: Working");
+  const now = status.getByLabel("Now");
+  await expect(now).toContainText("Running: Install the package");
+  await expect(now).toContainText(/2:3\d/);
+  await expect(now).toContainText("“Installing it to time it.”");
+  await expect(now.getByTitle("This step has gone on for over two minutes")).toBeVisible();
+
+  await status.getByRole("button", { name: "Steps" }).click();
+  const running = status.getByRole("list", { name: "Processes" });
+  await expect(running).toContainText("python bench.py base");
+  await expect(running).toContainText("128% CPU · 1.2 GB · for 58 s · 3 processes"); // one program, and what it started
+  await expect(running.getByRole("listitem").filter({ hasText: "http.server" })).toContainText("left running");
+  await expect(status).toContainText("In the background: Deploy Pagefellow");
+  await expect(status).toContainText("Checks pass.");
+});
+
+test("an agent's step shows as Pagefellow tells of it, in the inbox and in the thread, with nothing loaded for it", async ({ page }) => {
+  setUp("told", "r-told", { running: true });
+  // Pagefellow's events are the test's to tell: one, and the app doesn't ask for more.
+  let tell = (_: object) => {};
+  const told = new Promise<object>((resolve) => (tell = resolve));
+  await page.route("**/api/events", async (route) => {
+    const body = `retry: 3600000\ndata: ${JSON.stringify(await told)}\n\n`;
+    await route.fulfill({ contentType: "text/event-stream", body });
+  });
+  await page.goto("/.inbox/th-r-told/notes/steps/told");
+  const status = page.getByLabel("Agent: Working");
+  await expect(status).toBeVisible();
+  const row = page.getByRole("list", { name: "Working" }).getByRole("link", { name: /@agent how long does the install take/ });
+  await expect(row).toBeVisible();
+
+  const { runs } = (await (await page.request.get("/api/comments?page=notes/steps/told")).json())[0];
+  const loaded: string[] = [];
+  page.on("request", (request) => loaded.push(new URL(request.url()).pathname));
+  const run = { ...runs[0], phase: "tool", since: new Date().toISOString(), activity: "Running: Install the package" };
+  tell({ paths: [], asks: [{ page: "notes/steps/told", thread: "th-r-told", run }] });
+  await expect(status.getByLabel("Now")).toContainText("Running: Install the package");
+  await expect(row).toContainText("Working: Running: Install the package");
+  await page.waitForTimeout(1000); // after a change, the inbox waits half a second before it loads
+  expect(loaded.filter((path) => path === "/api/comments" || path === "/api/inbox")).toEqual([]);
+});
+
+test("an ask that goes on after its answer: in the inbox at work, at the thread's end what it does now, and Stop", async ({ page }) => {
+  const later = [
+    { id: "more-r-on", author: person, created: ago(6), body: "Only for one person.", parent: "ans-r-on" },
+    { id: "noted-r-on", author: agent, created: ago(5), body: "Noted.", parent: "more-r-on" },
+  ];
+  setUp("on", "r-on", { later });
+  // As the hub that runs it tells of it: answered, and building since.
+  let going = true;
+  const building = {
+    phase: "tool",
+    since: new Date(Date.now() - 65_000).toISOString(),
+    activity: "Running: Build the app",
+    note: "Now the app.",
+  };
+  const asItIs = (thread: { runs: object[] }) => ({
+    ...thread,
+    runs: thread.runs.map((run) => ({ ...run, ...(going ? building : { activity: "then stopped" }) })),
+  });
+  await page.route("**/api/comments?page=notes%2Fsteps%2Fon", async (route) =>
+    route.fulfill({ json: (await (await route.fetch()).json()).map(asItIs) }),
+  );
+  await page.route("**/api/inbox", async (route) => {
+    const items = await (await route.fetch({ postData: { versions: [] } })).json();
+    const mine = (item: { page: string }) => item.page === "notes/steps/on";
+    const shown = items.map((item: { page: string; thread: { runs: object[] } }) =>
+      mine(item) ? { ...item, version: `going ${going}`, read: new Date().toISOString(), thread: asItIs(item.thread) } : item,
+    );
+    await route.fulfill({ json: shown });
+  });
+  await page.route("**/api/agent-runs/r-on/processes", (route) => route.fulfill({ json: { processes: [], jobs: [] } }));
+  await page.route("**/api/agent-runs/r-on/stop", async (route) => {
+    going = false;
+    await route.fulfill({ json: {} });
+  });
+
+  await page.goto("/.inbox");
+  const row = (group: string) => page.getByRole("list", { name: group, exact: true }).getByRole("link", { name: /Steps: Agent: Noted/ });
+  await expect(row("Working")).toContainText("Working: Running: Build the app");
+  await row("Working").click();
+  const now = page.getByLabel("Agent: Still working");
+  await expect(now).toContainText("on “how long does the install take?”"); // more was written since
+  await expect(now.getByLabel("Now")).toContainText("Running: Build the app");
+  await expect(now.getByLabel("Now")).toContainText(/1:0\d/);
+  await expect(now.getByLabel("Now")).toContainText("“Now the app.”");
+  const last = page.locator('[data-comment="noted-r-on"]');
+  expect((await now.boundingBox())!.y).toBeGreaterThan((await last.boundingBox())!.y); // where its next message comes
+  await now.getByRole("button", { name: "Steps" }).click();
+  await expect(now.getByRole("list", { name: "Steps" })).toContainText("Install the package");
+
+  const answered = page.getByLabel("Agent: Answered");
+  await expect(answered).toContainText("Answered, still working");
+  await expect(answered.getByRole("button", { name: /Stop|Continue in a terminal/ })).toHaveCount(0);
+
+  await now.getByRole("button", { name: "Stop" }).click();
+  await expect(now).toHaveCount(0);
+  await expect(answered).toContainText("then stopped");
+  await expect(answered).not.toContainText("still working");
+  await expect(answered.getByRole("button", { name: "Continue in a terminal" })).toHaveAttribute("title", /^cd ~ && claude --resume \S+$/);
+});

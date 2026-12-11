@@ -1,0 +1,28 @@
+# An example (deploy/README.md). The dev hub: hub-dev.example.com → cloudflared → 127.0.0.1:8791.
+# Runs the dev checkout (~/projects/pagefellow/dev) and restarts itself when the Python
+# code changes. Same pages as prod (~/projects/pagefellow/content).
+#   systemctl --user link ~/projects/pagefellow/dev/deploy/pagefellow-dev.service
+#   systemctl --user enable --now pagefellow-dev
+[Unit]
+Description=Pagefellow, the dev hub: backend
+After=network.target
+
+[Service]
+WorkingDirectory=%h/projects/pagefellow/dev
+Environment=PAGEFELLOW_ENV=dev PAGEFELLOW_PORT=8791 PAGEFELLOW_RELOAD=1 PAGEFELLOW_CONTENT=%h/projects/pagefellow/content
+# @agent in comments: noted here, run by the live hub (same pages).
+Environment=PAGEFELLOW_AGENTS=note
+# The microphone button: recordings written down here, by these speech models (README, "Recordings").
+Environment=PAGEFELLOW_SPEECH=%h/.local/share/pagefellow/speech
+# Claude gives them a title, a summary and to-dos, and corrects the text (README, "Recordings").
+Environment=PAGEFELLOW_WRITE_UP=claude-sonnet-5-5
+# The tunnel points straight at this hub's own port, under its public name: Pagefellow answers to that name
+# only if it's told to (PAGEFELLOW_HOSTS=hub-dev.example.com; SECURITY.md). Kept outside the repo, like the live
+# Pagefellow's sign-in. Whatever signs people in at the tunnel is this hub's only guard.
+EnvironmentFile=-%h/.config/pagefellow/dev.env
+ExecStart=%h/projects/pagefellow/dev/.venv/bin/pagefellow
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

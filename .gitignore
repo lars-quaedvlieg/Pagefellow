@@ -1,0 +1,32 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+web/node_modules/
+web/dist/
+web/dist.new/
+web/dist.old/
+web/test-results/
+web/playwright-report/
+
+# The pages: a hub's content folder (PAGEFELLOW_CONTENT, ./content by default) is a git repository of its own.
+/content/
+
+# Settings that may hold secrets.
+.env
+
+# Test coverage.
+.coverage
+htmlcov/
+web/coverage/
+
+# Build leftovers.
+.ruff_cache/
+*.tsbuildinfo
+
+# Editors and systems.
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store

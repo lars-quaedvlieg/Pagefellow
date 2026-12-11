@@ -1,0 +1,991 @@
+"""@agent in comments: who may ask, what the agent is started with, and its answer in the thread."""
+
+import json
+import os
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from people import ADA, signed_in, visitor
+
+from pagefellow.agents import claude, worker
+from pagefellow.agents.claude.log import ClaudeLog, doing
+from pagefellow.agents.config import AgentsConfig
+from pagefellow.agents.program import AgentProgram
+from pagefellow.agents.run import Run
+from pagefellow.agents.runs import AgentRuns, mentions_agent
+from pagefellow.agents.worker import AGENT
+from pagefellow.app import create_app
+from pagefellow.comments import CommentStore
+from pagefellow.history import Author
+from pagefellow.pages import PageStore
+from pagefellow.sharing import Shares
+from pagefellow.state import State
+
+FOURIER = "notes/fourier"
+
+
+def comments_url(page: str = FOURIER, *rest: str) -> str:
+    return "/api/comments" + "".join(f"/{part}" for part in rest) + f"?page={page}"
+
+
+# ---- Asking --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("body", "asks"),
+    [
+        ("@agent what does this mean?", True),
+        ("Could you look, @Agent?", True),
+        ("(@agent) tighten this", True),
+        ("Thanks!\n\n@agent: and the next one", True),
+        ("mail me at me@agent.example", False),
+        ("the @agents are busy", False),
+        ("@agent-pi run it", False),
+        ("write `@agent` to ask it", False),
+        ("```\n@agent in code\n```", False),
+        ("no one asked", False),
+    ],
+)
+def test_a_comment_asks_the_agent_with_at_agent_outside_code(body: str, asks: bool):
+    assert mentions_agent(body) is asks
+
+
+def test_what_a_run_is_doing_is_said_in_a_few_words():
+    assert doing("Bash", {"command": "uv run pytest -q", "description": "Run the tests"}) == "Running: Run the tests"
+    assert doing("Edit", {"file_path": "/home/someone/projects/site/src/api.py"}) == "Editing api.py"
+    assert doing("mcp__pagefellow__edit_page", {"path": "notes/fourier"}) == "Edit page notes/fourier"
+    assert doing("mcp__weather__get_forecast", {"city": "x"}) == "Get forecast (weather)"
+    assert doing("WebSearch", {"query": "stratego"}) == "Searching the web: stratego"
+    assert len(doing("Bash", {"command": "x" * 500})) <= 100
+
+
+def test_its_log_gives_its_conversation_what_it_does_and_its_answer():
+    progress = ClaudeLog()
+    progress.read(json.dumps({"type": "system", "subtype": "init", "session_id": "s-1"}))
+    assert progress.read(
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": "/a/b.md"}}]}})
+    )
+    assert progress.activity == "Reading b.md"
+    assert not progress.read("not json")
+    progress.read(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "Done.", "session_id": "s-1"}))
+    assert (progress.session, progress.results, progress.activity) == ("s-1", [("Done.", False)], "")
+    failed = ClaudeLog()
+    failed.read(json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True}))
+    assert failed.results == [("Stopped: error max turns", True)]
+
+
+def started(task: str, what: str, background: bool = True) -> dict:
+    return {"type": "system", "subtype": "task_started", "task_id": task, "description": what, "is_backgrounded": background}
+
+
+def ended(task: str) -> dict:
+    return {"type": "system", "subtype": "task_notification", "task_id": task, "status": "completed"}
+
+
+def result(text: str, turns: int = 3) -> dict:
+    return {"type": "result", "subtype": "success", "is_error": False, "result": text, "num_turns": turns, "session_id": "sess-1"}
+
+
+def test_its_log_says_which_jobs_it_left_running_and_a_turn_that_did_nothing_is_no_answer():
+    progress = ClaudeLog()
+    for event in [started("t1", "Run the tests", background=False), started("t2", "Deploy Pagefellow"), result("Deploying.")]:
+        progress.read(json.dumps(event))
+    assert progress.waiting_for() == "Still running: Deploy Pagefellow"
+    assert progress.read(json.dumps(ended("t2"))) and progress.waiting_for() == ""
+    # Resuming a conversation whose earlier run left a job running, Claude Code first closes it off: 0 turns, no text.
+    assert not progress.read(json.dumps(result("", turns=0)))
+    assert progress.results == [("Deploying.", False)]
+
+
+# ---- Running, with a launcher that writes what Claude Code would ---------------------------------------
+
+
+Script = Callable[[Run, list[str]], list[dict] | None]
+
+
+ECHO = "echo"  # the session Pagefellow named (`--session-id`), as Claude Code takes it
+
+
+def answering(text: str = "Here's the answer.", session: str = "sess-1") -> Script:
+    def script(run: Run, command: list[str]) -> list[dict]:
+        named = command[command.index("--session-id") + 1] if session == ECHO else session
+        return [
+            {"type": "system", "subtype": "init", "session_id": named},
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "tool_use", "name": "mcp__pagefellow__read_page", "input": {"path": run.path}}]},
+            },
+            {"type": "result", "subtype": "success", "is_error": False, "result": text, "session_id": named},
+        ]
+
+    return script
+
+
+class FakeLauncher:
+    def __init__(self, script: Script):
+        self.script = script
+        self.started: list[dict] = []
+        self.stopped: list[str] = []
+        self.running: set[str] = set()
+
+    def start(self, run: Run, command: list[str], cwd: Path, prompt: Path, log: Path) -> None:
+        self.started.append({"run": run, "command": command, "cwd": cwd, "prompt": prompt.read_text()})
+        events = self.script(run, command)
+        if events is None:  # keeps going until stopped
+            self.running.add(run.id)
+            log.write_text("")
+        else:
+            log.write_text("".join(json.dumps(e) + "\n" for e in events))
+
+    def stop(self, run: Run) -> None:
+        self.stopped.append(run.id)
+        self.running.discard(run.id)
+
+    def active(self, run: Run) -> bool:
+        return run.id in self.running
+
+
+def wait_for(check: Callable[[], object], seconds: float = 15.0):  # returns as soon as it holds; 15 s for a loaded machine
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if result := check():
+            return result
+        time.sleep(0.02)
+    raise AssertionError("waited in vain")
+
+
+def make_hub(content: Path, certs: str, tmp_path: Path, launcher: FakeLauncher | None, program: AgentProgram | None = None):
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True, exist_ok=True)
+    (dist / "index.html").write_text("<div id=root></div>")
+    agents = AgentsConfig(launcher, logs=tmp_path / "runs")
+    return create_app(content, dist, signin=signed_in(certs), agents_config=replace(agents, program=program) if program else agents)
+
+
+def runs_on(local: TestClient, page: str = FOURIER) -> list[dict]:
+    return [run for thread in local.get(comments_url(page)).json() for run in thread["runs"]]
+
+
+def test_the_persons_ask_runs_with_full_access_and_its_answer_is_its_reply(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(answering("It's a *Fourier* series."))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        thread = local.post(comments_url(), json={"body": "@agent what is this page about?"}).json()
+        replies = wait_for(lambda: (t := local.get(comments_url()).json()[0])["comments"][1:] and t["comments"])
+        assert replies[1]["author"] == {"name": "Agent", "agent": True, "guest": False}
+        assert replies[1]["body"] == "It's a *Fourier* series."
+        [run] = runs_on(local)
+        assert run["status"] == "answered" and run["comment"] == thread["comments"][0]["id"] and run["session"] == "sess-1"
+    [started] = launcher.started
+    command = started["command"]
+    assert "--dangerously-skip-permissions" in command and "--restricted" not in command
+    assert "--session-id" in command and "--resume" not in command
+    hub = json.loads(command[command.index("--mcp-config") + 1])["mcpServers"]["pagefellow"]
+    assert hub["url"].endswith("/api/mcp") and hub["headers"] == {"X-Pagefellow-Agent": "Agent"}
+    assert started["cwd"] == Path.home()
+    assert "what is this page about?" in started["prompt"] and FOURIER in started["prompt"]
+    asked = thread["comments"][0]["id"]
+    assert f"(comment `{asked}` in thread `{thread['id']}`;" in started["prompt"]  # to find itself in list_comments
+
+
+def test_a_later_ask_in_the_thread_forks_its_conversation_with_what_it_has_not_seen(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(answering("First answer."))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        thread = local.post(comments_url(), json={"body": "@agent first question"}).json()
+        wait_for(lambda: len(local.get(comments_url()).json()[0]["comments"]) == 2)
+        local.post(comments_url(FOURIER, thread["id"], "replies"), json={"body": "an aside, no ask"})
+        local.post(comments_url(FOURIER, thread["id"], "replies"), json={"body": "@agent and a second one"})
+        wait_for(lambda: len(local.get(comments_url()).json()[0]["comments"]) == 5)
+    _, second = launcher.started
+    command = second["command"]
+    assert command[command.index("--resume") + 1] == "sess-1" and "--fork-session" in command  # a conversation of its own
+    assert command[command.index("--session-id") + 1] != "sess-1"
+    assert "an aside, no ask" in second["prompt"] and "and a second one" in second["prompt"]
+    assert "first question" not in second["prompt"] and "First answer." not in second["prompt"]  # it has those
+
+
+def ask(local: TestClient, thread: str, body: str, parent: str | None = None) -> dict:
+    """A reply in the thread (after `parent`: a branch from there); the comment."""
+    made = local.post(comments_url(FOURIER, thread, "replies"), json={"body": body, "parent": parent}).json()
+    return made["comments"][-1]
+
+
+def comments_of(local: TestClient, thread: str) -> list[dict]:
+    return next(t for t in local.get(comments_url()).json() if t["id"] == thread)["comments"]
+
+
+def test_an_ask_can_branch_from_any_answer_and_forks_that_answers_conversation(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(answering("An answer.", ECHO))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        thread = local.post(comments_url(), json={"body": "@agent step one"}).json()
+        first = wait_for(lambda: (c := comments_of(local, thread["id"]))[1:] and c[1])
+        second_ask = ask(local, thread["id"], "@agent step two")
+        second = wait_for(lambda: (c := comments_of(local, thread["id"]))[3:] and c[3])
+        branch = ask(local, thread["id"], "@agent step two, another way", parent=first["id"])  # from step one
+        wait_for(lambda: len(comments_of(local, thread["id"])) == 6)
+        runs = {run["comment"]: run for run in runs_on(local)}
+        comments = comments_of(local, thread["id"])
+    one, two, other = launcher.started
+    session_of = lambda started: started["command"][started["command"].index("--session-id") + 1]
+    assert second["parent"] == second_ask["id"] and second["run"] == runs[second_ask["id"]]["id"]  # an answer follows its ask
+    assert first["run"] == runs[thread["comments"][0]["id"]]["id"]
+    assert two["command"][two["command"].index("--resume") + 1] == session_of(one)
+    assert other["command"][other["command"].index("--resume") + 1] == session_of(one)  # step one's, not step two's
+    assert (
+        "another way" in other["prompt"]
+        and "step two\n" not in other["prompt"]
+        and "step two" not in other["prompt"].replace("step two, another way", "")
+    )
+    assert len({session_of(one), session_of(two), session_of(other)}) == 3  # each its own
+    assert comments[-1]["parent"] == branch["id"]  # the branch's answer follows the branch's ask
+
+
+def test_a_reply_after_a_comment_not_in_the_thread_is_refused(content: Path, certs: str, tmp_path: Path):
+    app = make_hub(content, certs, tmp_path, None)
+    with TestClient(app) as local:
+        thread = local.post(comments_url(), json={"body": "Hm"}).json()
+        refused = local.post(comments_url(FOURIER, thread["id"], "replies"), json={"body": "x", "parent": "nowhere1"})
+        assert refused.status_code == 422 and len(comments_of(local, thread["id"])) == 1
+
+
+def transcript_of(tmp_path: Path, session: str, tokens: int, idle_minutes: float) -> Path:
+    """A Claude Code transcript whose last step sent `tokens`, `idle_minutes` ago."""
+    file = tmp_path / "claude-projects" / "-home-someone" / f"{session}.jsonl"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    usage = {"input_tokens": 10, "cache_read_input_tokens": tokens - 2_010, "cache_creation_input_tokens": 2_000, "output_tokens": 300}
+    step = {"type": "assistant", "message": {"model": "claude-opus-5-5", "usage": usage}}
+    file.write_text(json.dumps({"type": "user"}) + "\n" + json.dumps(step) + "\n")
+    then = time.time() - idle_minutes * 60
+    os.utime(file, (then, then))
+    return file
+
+
+@pytest.fixture
+def transcripts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(claude, "PROJECTS", tmp_path / "claude-projects")
+    return tmp_path
+
+
+def ask_twice(local: TestClient) -> str:
+    """A first ask, answered; then a follow-up: the thread."""
+    thread = local.post(comments_url(), json={"body": "@agent first question"}).json()
+    wait_for(lambda: len(local.get(comments_url()).json()[0]["comments"]) == 2)
+    local.post(comments_url(FOURIER, thread["id"], "replies"), json={"body": "@agent and a follow-up"})
+    return thread["id"]
+
+
+@pytest.mark.parametrize(("tokens", "idle", "cold"), [(400_000, 90, True), (400_000, 20, False), (20_000, 90, False)])
+def test_a_follow_up_to_a_big_conversation_idle_past_the_caches_hour_waits_for_the_person(
+    content: Path,
+    certs: str,
+    tmp_path: Path,
+    transcripts: Path,
+    tokens: int,
+    idle: int,
+    cold: bool,
+):
+    transcript_of(tmp_path, "sess-1", tokens, idle)
+    launcher = FakeLauncher(answering("First answer."))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        ask_twice(local)
+        if not cold:  # still cached, or cheap to cache again: it goes on
+            wait_for(lambda: [r["status"] for r in runs_on(local)] == ["answered", "answered"])
+            return
+        _, held = wait_for(lambda: (runs := runs_on(local))[1:] and runs[1]["status"] == "cold" and runs)
+        assert held["activity"] == (
+            "Last used 90 min ago, so its cache has expired: going on writes its 400k tokens to the cache again (about $3.20 at API prices)"
+        )
+        time.sleep(0.2)
+        assert len(launcher.started) == 1  # it waits
+        assert local.post(f"/api/agent-runs/{held['id']}/resume").json()["status"] == "queued"
+        wait_for(lambda: runs_on(local)[1]["status"] == "answered")
+    command = launcher.started[1]["command"]
+    assert command[command.index("--resume") + 1] == "sess-1"  # the same conversation, as asked
+
+
+def test_a_cold_follow_up_can_start_a_new_conversation_pointed_at_the_old_one(content: Path, certs: str, tmp_path: Path, transcripts: Path):
+    old = transcript_of(tmp_path, "sess-1", 400_000, 120)
+    sessions = iter(["sess-1", "sess-2", "sess-2"])
+    launcher = FakeLauncher(lambda run, command: answering("An answer.", next(sessions))(run, command))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        thread = ask_twice(local)
+        _, held = wait_for(lambda: (runs := runs_on(local))[1:] and runs[1]["status"] == "cold" and runs)
+        assert local.post(f"/api/agent-runs/{held['id']}/approve").status_code == 409  # not a guest's
+        moved = local.post(f"/api/agent-runs/{held['id']}/fresh").json()
+        assert (moved["status"], moved["fresh"]) == ("queued", True)
+        wait_for(lambda: runs_on(local)[1]["status"] == "answered")
+        assert runs_on(local)[1]["session"] == "sess-2"
+        transcript_of(tmp_path, "sess-2", 60_000, 0)  # the new one, just used
+        local.post(comments_url(FOURIER, thread, "replies"), json={"body": "@agent one more"})
+        wait_for(lambda: [r["status"] for r in runs_on(local)] == ["answered"] * 3)
+    _, afresh, later = launcher.started
+    command = afresh["command"]
+    assert "--resume" not in command and command[command.index("--session-id") + 1] != "sess-1"
+    prompt = afresh["prompt"]
+    assert "first question" in prompt and "and a follow-up" in prompt  # the whole thread, the agent's answer too
+    assert "An answer." in prompt and "`sess-1`" in prompt and str(old) in prompt
+    assert later["command"][later["command"].index("--resume") + 1] == "sess-2"  # later asks go on with the new one
+
+
+def test_a_cold_follow_up_can_be_cancelled(content: Path, certs: str, tmp_path: Path, transcripts: Path):
+    transcript_of(tmp_path, "sess-1", 400_000, 120)
+    launcher = FakeLauncher(answering("First answer."))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        ask_twice(local)
+        _, held = wait_for(lambda: (runs := runs_on(local))[1:] and runs[1]["status"] == "cold" and runs)
+        assert local.post(f"/api/agent-runs/{held['id']}/stop").json()["status"] == "stopped"
+        assert local.post(f"/api/agent-runs/{held['id']}/resume").status_code == 409
+    assert len(launcher.started) == 1
+
+
+def test_an_agents_own_comment_never_asks_and_a_hub_without_a_launcher_only_notes_asks(content: Path):
+    store = PageStore(content)
+    comments = CommentStore(store)
+    state = State(content)
+    runs = AgentRuns(AgentsConfig(), state, comments, store, Shares(state))  # no launcher: dev
+    comments.start(FOURIER, "@agent, as an agent, asking", AGENT, None)
+    comments.start(FOURIER, "@agent please", Author("Sam", agent=False), None)
+    [run] = runs.of(FOURIER)
+    assert (run.status, run.asker, run.guest) == ("queued", "Sam", False)  # for prod to run
+
+
+def test_a_run_that_ends_without_an_answer_failed_and_can_be_tried_again(content: Path, certs: str, tmp_path: Path):
+    attempts: list[int] = []
+
+    def script(run: Run, command: list[str]) -> list[dict]:
+        attempts.append(1)
+        if len(attempts) == 1:
+            (tmp_path / "runs" / f"{run.id}.err").write_text("Error: something broke\n")
+            return [{"type": "system", "subtype": "init", "session_id": "s"}]
+        return answering("Fine now.")(run, command)
+
+    app = make_hub(content, certs, tmp_path, FakeLauncher(script))
+    with TestClient(app) as local:
+        local.post(comments_url(), json={"body": "@agent go"})
+        [run] = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "failed"])
+        assert run["activity"] == "It stopped before answering: Error: something broke"
+        assert local.post(f"/api/agent-runs/{run['id']}/retry").json()["status"] == "queued"
+        wait_for(lambda: runs_on(local)[0]["status"] == "answered")
+        assert local.post(f"/api/agent-runs/{run['id']}/approve").status_code == 409  # not a waiting one
+
+
+def test_a_run_tried_again_says_why_it_stopped_this_time(content: Path, certs: str, tmp_path: Path):
+    """systemd writes a new error over the old one without shortening the file: what's left of the first
+    try mustn't be taken for why the second stopped."""
+
+    def script(run: Run, command: list[str]) -> list[dict]:
+        if len(launcher.started) == 1:
+            (tmp_path / "runs" / f"{run.id}.err").write_text("Error: something broke\n")
+        return [{"type": "system", "subtype": "init", "session_id": "s"}]
+
+    launcher = FakeLauncher(script)
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        local.post(comments_url(), json={"body": "@agent go"})
+        [run] = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "failed"])
+        assert run["activity"] == "It stopped before answering: Error: something broke"
+        local.post(f"/api/agent-runs/{run['id']}/retry")
+        wait_for(lambda: runs_on(local)[0]["activity"] == "It stopped before answering")
+
+
+def test_the_person_stops_a_running_agent_and_it_posts_nothing(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)  # works until stopped
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        local.post(comments_url(), json={"body": "@agent take your time"})
+        [run] = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])
+        assert local.post(f"/api/agent-runs/{run['id']}/stop").json()["status"] == "stopped"
+        # Stopped by the request, and maybe again by the run's follower if it looked in between: harmless.
+        wait_for(lambda: launcher.stopped and set(launcher.stopped) == {run["id"]})
+        time.sleep(0.1)
+        [thread] = local.get(comments_url()).json()
+        assert len(thread["comments"]) == 1 and thread["runs"][0]["status"] == "stopped"
+
+
+def test_asks_run_side_by_side_none_waits_for_another(content: Path, certs: str, tmp_path: Path):
+    first: list[str] = []
+
+    def script(run: Run, command: list[str]) -> list[dict] | None:
+        if not first:  # the first keeps going until stopped
+            first.append(run.id)
+            return None
+        return answering("Answered while the other works.")(run, command)
+
+    launcher = FakeLauncher(script)
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        local.post(comments_url(), json={"body": "@agent a long job"})
+        wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])
+        local.post(comments_url(), json={"body": "@agent a quick question"})
+        wait_for(lambda: sorted(r["status"] for r in runs_on(local)) == ["answered", "running"])
+        local.post(f"/api/agent-runs/{first[0]}/stop")
+    assert len(launcher.started) == 2
+
+
+def write(log: Path, *events: dict) -> None:
+    with log.open("a") as f:
+        f.write("".join(json.dumps(e) + "\n" for e in events))
+
+
+def test_a_turn_that_did_nothing_before_the_answer_is_not_taken_for_it(content: Path, certs: str, tmp_path: Path):
+    nothing = {"type": "system", "subtype": "task_notification", "task_id": "old", "status": "stopped", "reason": "unfinished_at_resume"}
+    launcher = FakeLauncher(lambda run, command: [nothing, result("", turns=0), result("The real answer.")])
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        local.post(comments_url(), json={"body": "@agent go on"})
+        wait_for(lambda: runs_on(local)[0]["status"] == "answered")
+        [thread] = local.get(comments_url()).json()
+    assert [c["body"] for c in thread["comments"][1:]] == ["The real answer."]
+
+
+def test_a_job_left_running_after_the_answer_is_reported_in_another_reply(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)  # its unit runs until the test ends it
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        local.post(comments_url(), json={"body": "@agent deploy it"})
+        [run] = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])
+        log = tmp_path / "runs" / f"{run['id']}.jsonl"
+        init = {"type": "system", "subtype": "init", "session_id": "sess-1"}
+        write(log, init, started("t1", "Deploy Pagefellow"), result("Deploying; I'll report back."))
+        wait_for(lambda: runs_on(local)[0]["status"] == "answered" and runs_on(local)[0]["activity"] == "Still running: Deploy Pagefellow")
+        write(log, ended("t1"), result("It's live."))
+        wait_for(lambda: len(local.get(comments_url()).json()[0]["comments"]) == 3)
+        launcher.running.discard(run["id"])  # it has nothing left to do: its unit ends
+        wait_for(lambda: runs_on(local)[0]["activity"] == "")
+        [thread] = local.get(comments_url()).json()
+    assert [c["body"] for c in thread["comments"][1:]] == ["Deploying; I'll report back.", "It's live."]
+    assert thread["runs"][0]["status"] == "answered"
+
+
+class GoingOn:
+    """A run that has answered (its job left running) and goes on: its unit, its log, its thread."""
+
+    def __init__(self, local: TestClient, launcher: FakeLauncher, tmp_path: Path):
+        self.local, self.launcher = local, launcher
+        self.thread = local.post(comments_url(), json={"body": "@agent build it"}).json()["id"]
+        self.ask = comments_of(local, self.thread)[0]["id"]
+        self.id = wait_for(lambda: self.run["status"] == "running" and self.run["id"])
+        self.log = tmp_path / "runs" / f"{self.id}.jsonl"
+        write(self.log, INIT, started("t1", "Copy the code"), result("Copying; I'll build it next."))
+        wait_for(lambda: self.run["phase"] == "waiting")
+
+    @property
+    def run(self) -> dict:
+        return next((r for r in runs_on(self.local) if r["comment"] == self.ask), {"status": None})
+
+    def next_turn(self) -> None:
+        """Its job is done: the turn that takes, in which it builds."""
+        build = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "npm run build", "description": "Build the app"}}
+        write(self.log, ended("t1"), INIT, {"type": "assistant", "timestamp": "2026-12-10T16:53:00Z", "message": {"content": [build]}})
+        wait_for(lambda: self.run["phase"] == "tool")
+
+    def ends(self) -> None:
+        self.launcher.running.discard(self.id)
+        wait_for(lambda: self.run["phase"] is None)
+
+
+INIT = {"type": "system", "subtype": "init", "session_id": "sess-1"}
+
+
+def first_goes_on(text: str = "An answer.") -> Script:
+    """The first ask's agent runs until it's stopped (its log is the test's to write); later ones answer."""
+    asked: list[str] = []
+
+    def script(run: Run, command: list[str]) -> list[dict] | None:
+        asked.append(run.id)
+        return None if len(asked) == 1 else answering(text, ECHO)(run, command)
+
+    return script
+
+
+def test_a_run_that_goes_on_after_its_answer_says_what_it_does_and_can_be_stopped(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(first_goes_on())
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        going = GoingOn(local, launcher, tmp_path)
+        going.next_turn()
+        assert (going.run["status"], going.run["activity"]) == ("answered", "Running: Build the app")
+        stopped = local.post(f"/api/agent-runs/{going.id}/stop")
+        assert stopped.status_code == 200 and launcher.stopped == [going.id]
+        assert (stopped.json()["status"], stopped.json()["phase"], stopped.json()["activity"]) == ("answered", None, "then stopped")
+        write(going.log, result("Built."))  # what it still said as it was stopped
+        time.sleep(0.1)
+        assert len(comments_of(local, going.thread)) == 2 and going.run["activity"] == "then stopped"
+        assert local.post(f"/api/agent-runs/{going.id}/stop").status_code == 409  # it's over
+        ask(local, going.thread, "@agent go on with it")
+        wait_for(lambda: len(comments_of(local, going.thread)) == 4)
+    [_, again] = launcher.started
+    assert again["command"][again["command"].index("--resume") + 1] == "sess-1"  # it did answer: that can be gone on from
+
+
+def test_a_report_comes_after_what_was_written_meanwhile_and_a_follow_up_to_it_is_told_that(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(first_goes_on("Noted."))
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        going = GoingOn(local, launcher, tmp_path)
+        going.next_turn()
+        ask(local, going.thread, "@agent only for one person")
+        wait_for(lambda: len(comments_of(local, going.thread)) == 4)
+        write(going.log, result("Built: try it."))
+        report = wait_for(lambda: (c := comments_of(local, going.thread))[4:] and c[4])
+        going.ends()
+        comments = comments_of(local, going.thread)
+        ask(local, going.thread, "@agent it doesn't work", parent=report["id"])
+        wait_for(lambda: len(comments_of(local, going.thread)) == 7)
+    assert [c["body"] for c in comments] == [
+        "@agent build it",
+        "Copying; I'll build it next.",
+        "@agent only for one person",
+        "Noted.",
+        "Built: try it.",
+    ]
+    assert [c["parent"] for c in comments[1:]] == [c["id"] for c in comments[:-1]]  # one branch
+    _, _, follow_up = launcher.started
+    assert follow_up["command"][follow_up["command"].index("--resume") + 1] == "sess-1"  # the one that built it
+    told = follow_up["prompt"]
+    assert "only for one person" in told and "Noted." in told and "it doesn't work" in told  # what that one hasn't seen
+    assert "Copying; I'll build it next." not in told and "Built: try it." not in told  # it said those itself
+
+
+def test_an_answer_comes_after_what_was_written_while_it_was_made(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        thread = local.post(comments_url(), json={"body": "@agent look into it"}).json()["id"]
+        [run] = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])
+        aside = ask(local, thread, "It was like that yesterday too")
+        write(tmp_path / "runs" / f"{run['id']}.jsonl", INIT, result("Found it."))
+        answer = wait_for(lambda: (c := comments_of(local, thread))[2:] and c[2])
+        launcher.running.clear()
+    assert (answer["body"], answer["parent"]) == ("Found it.", aside["id"])
+
+
+def finishes(launcher: FakeLauncher, tmp_path: Path, run: dict, text: str) -> None:
+    """A run that kept going answers, and its unit stops."""
+    write(
+        tmp_path / "runs" / f"{run['id']}.jsonl",
+        {"type": "system", "subtype": "init", "session_id": run["id"]},
+        {**result(text), "session_id": run["id"]},
+    )
+    launcher.running.discard(run["id"])
+
+
+def test_asks_made_while_the_threads_first_is_answered_are_branches_beside_its_answer(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        made = local.post(comments_url(), json={"body": "@agent build the page"}).json()
+        thread, first = made["id"], made["comments"][0]["id"]
+        running = lambda count: wait_for(
+            lambda: len(r := {r["comment"]: r for r in runs_on(local) if r["status"] == "running"}) == count and r
+        )
+        running(1)
+        aside = ask(local, thread, "In blue, please", parent=first)
+        second = ask(local, thread, "@agent how long will it take?", parent=first)
+        runs = running(2)
+        finishes(launcher, tmp_path, runs[second["id"]], "An hour.")  # the later one answers first
+        wait_for(lambda: len(comments_of(local, thread)) == 4)
+        finishes(launcher, tmp_path, runs[first], "Built.")
+        wait_for(lambda: len(comments_of(local, thread)) == 5)
+        follows = {c["body"]: c["parent"] for c in comments_of(local, thread)}
+        ask(local, thread, "@agent now the next page", parent=comments_of(local, thread)[-1]["id"])
+        running(1)
+        launcher.running.clear()
+    assert follows["An hour."] == second["id"] and follows["Built."] == aside["id"]  # each under its own question
+    command = launcher.started[-1]["command"]
+    assert command[command.index("--resume") + 1] == runs[first]["id"]  # and gone on from by itself
+    assert "how long will it take" not in launcher.started[-1]["prompt"]
+
+
+def test_an_ask_beside_one_at_work_is_told_of_it_and_what_it_was_asked(content: Path, certs: str, tmp_path: Path):
+    def script(run: Run, command: list[str]) -> list[dict] | None:
+        return None if "--resume" in command else answering("Step one is done.")(run, command)
+
+    launcher = FakeLauncher(script)
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        thread = local.post(comments_url(), json={"body": "@agent step one"}).json()["id"]
+        answer = wait_for(lambda: (c := comments_of(local, thread))[1:] and c[1])
+        busy = ask(local, thread, "@agent build a button", parent=answer["id"])
+        wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])
+        ask(local, thread, "@agent and make it blue", parent=answer["id"])
+        wait_for(lambda: len(launcher.started) == 3)
+        launcher.running.clear()
+    told = launcher.started[-1]["prompt"]
+    assert f"another run of yours, for comment `{busy['id']}` on another branch of this thread, “@agent build a button”" in told
+    assert told.count("build a button") == 1  # not as a part of its own branch
+
+
+@pytest.mark.parametrize(
+    ("last", "said"),
+    [
+        ([{**result("You've hit your limit"), "is_error": True}], "I couldn't finish what I was still working on: You've hit your limit"),
+        ([], "I was cut off before I finished what I was still working on."),
+    ],
+)
+def test_a_turn_after_the_answer_that_fails_or_is_cut_off_is_said_in_the_thread(
+    content: Path,
+    certs: str,
+    tmp_path: Path,
+    last: list[dict],
+    said: str,
+):
+    launcher = FakeLauncher(first_goes_on())
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        going = GoingOn(local, launcher, tmp_path)
+        going.next_turn()
+        write(going.log, *last)
+        going.ends()
+        comments = wait_for(lambda: (c := comments_of(local, going.thread))[2:] and c)
+        assert [c["body"] for c in comments[2:]] == [said] and going.run["status"] == "answered"
+
+
+def test_a_follow_up_is_told_of_the_work_that_still_goes_on_and_that_it_is_its_own(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(first_goes_on())
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        going = GoingOn(local, launcher, tmp_path)
+        going.next_turn()
+        ask(local, going.thread, "@agent how far is it?")
+        wait_for(lambda: len(comments_of(local, going.thread)) == 4)
+        going.ends()
+        wait_for(lambda: len(comments_of(local, going.thread)) == 5)  # cut off: it said so
+        ask(local, going.thread, "@agent and now?")
+        wait_for(lambda: len(comments_of(local, going.thread)) == 7)
+    _, during, after = launcher.started
+    assert f"another run of yours, for comment `{going.ask}` (now: Running: Build the app)" in during["prompt"]
+    assert "leave it to that run" in during["prompt"] and "run of yours" not in after["prompt"]
+
+
+def test_after_a_restart_pagefellow_follows_answered_runs_that_still_go_on(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        local.post(comments_url(), json={"body": "@agent deploy it"})
+        [run] = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])
+        log = tmp_path / "runs" / f"{run['id']}.jsonl"
+        write(log, {"type": "system", "subtype": "init", "session_id": "sess-1"}, started("t1", "Deploy Pagefellow"), result("Deploying."))
+        wait_for(lambda: runs_on(local)[0]["status"] == "answered")
+    # The deploy restarted Pagefellow; the agent's unit goes on.
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        wait_for(lambda: runs_on(local)[0]["activity"] == "Still running: Deploy Pagefellow")  # followed again
+        write(log, ended("t1"), result("It's live."))
+        wait_for(lambda: len(local.get(comments_url()).json()[0]["comments"]) == 3)
+        launcher.running.discard(run["id"])
+        [thread] = local.get(comments_url()).json()
+    assert [c["body"] for c in thread["comments"][1:]] == ["Deploying.", "It's live."]  # its answer not posted twice
+
+
+def test_runs_follow_their_page_when_it_moves(content: Path, certs: str, tmp_path: Path):
+    app = make_hub(content, certs, tmp_path, None)
+    with TestClient(app) as local:
+        local.post(comments_url(), json={"body": "@agent hi"})
+        assert local.patch(f"/api/pages/{FOURIER}", json={"to": "notes/fourier-series"}).status_code == 204
+        assert [r["status"] for r in runs_on(local, "notes/fourier-series")] == ["queued"]
+
+
+def test_what_a_followed_run_did_is_looked_at_between_reads_of_its_log(content: Path, tmp_path: Path):
+    """Its log is read in a thread of its own, and routes look at what it said in others: one at a time,
+    and its steps are given as they are then (a route draws them after), or a look could meet them changing."""
+    store = PageStore(content)
+    comments = CommentStore(store)
+    state = State(content)
+    runs = AgentRuns(AgentsConfig(FakeLauncher(working), logs=tmp_path), state, comments, store, Shares(state))
+    comments.start(FOURIER, "@agent please", Author("Sam", agent=False), None)
+    [run] = runs.of(FOURIER)
+    following = runs.worker._following[run.id] = worker.Following(runs.program.progress())
+    log = tmp_path / "log.jsonl"
+    write(log, *working(run, []))
+    offset, _ = runs.worker._read(log, 0, following)
+    seen = runs.steps(run.id)
+    installed = {"type": "tool_result", "tool_use_id": "t1"}
+    write(log, {"type": "user", "timestamp": "2026-12-09T10:02:00Z", "message": {"content": [installed]}})
+    runs.worker._read(log, offset, following)
+    assert seen.steps["t1"].end is None and runs.steps(run.id).steps["t1"].end is not None  # as they were
+    looked: list = []
+    with following.reading:  # a read under way
+        look = threading.Thread(target=lambda: looked.append(runs.of(FOURIER)))
+        look.start()
+        look.join(0.2)
+        assert look.is_alive() and not looked  # it waits for that
+    look.join()
+    assert looked
+
+
+# ---- Guests ----------------------------------------------------------------------------------------------
+
+
+def share_with_ada(local: TestClient, agent: str, **settings) -> None:
+    change = {"people": [ADA], "comments": True, "agent": agent, **settings}
+    assert local.put(f"/api/shares?kind=page&path={FOURIER}", json=change).status_code == 200
+
+
+def test_a_guests_ask_only_where_the_share_lets_them_and_waits_for_the_person_if_it_says_so(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(answering("From the page: it's about series."))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        ada = visitor(app, ADA)
+        share_with_ada(local, "off")
+        ada.post(comments_url(), json={"body": "@agent explain?"})
+        time.sleep(0.2)
+        assert runs_on(local) == [] and launcher.started == []
+
+        share_with_ada(local, "approve")
+        assert ada.get(f"/api/pages/{FOURIER}").json()["access"]["agent"] == "approve"
+        thread = ada.post(comments_url(), json={"body": "@agent explain, please?"}).json()
+        [run] = wait_for(lambda: runs_on(local))
+        assert (run["status"], run["asker"], run["guest"]) == ("waiting", ADA, True)
+        time.sleep(0.2)
+        assert launcher.started == []
+        assert ada.post(f"/api/agent-runs/{run['id']}/approve").status_code in (404, 405)  # no such route for guests
+        assert local.post(f"/api/agent-runs/{run['id']}/approve").json()["status"] == "queued"
+        wait_for(lambda: any(t["id"] == thread["id"] and len(t["comments"]) == 2 for t in ada.get(comments_url()).json()))
+    [started] = launcher.started
+    command, prompt = started["command"], started["prompt"]
+    # Once it runs, it runs as the person's asks do (the person's call, 2026-12-08).
+    assert "--dangerously-skip-permissions" in command and "--mcp-config" in command and "--restricted" not in command
+    assert started["cwd"] == Path.home()
+    assert "explain, please?" in prompt and f"by {ADA}" in prompt
+
+
+def test_a_guest_sees_how_far_others_runs_are_but_not_what_they_do(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        share_with_ada(local, "run", see_comments=True)
+        local.post(comments_url(), json={"body": "@agent look at ~/secret-project"})
+        wait_for(lambda: any(r["status"] == "running" and r["activity"] for r in runs_on(local)))
+        [seen] = [r for t in visitor(app, ADA).get(comments_url()).json() for r in t["runs"]]
+        assert seen["status"] == "running" and seen["activity"] == "" and seen["session"] is None
+        local.post(f"/api/agent-runs/{seen['id']}/stop")
+
+
+# ---- What it runs with: the model and effort ------------------------------------------------------
+
+
+def chosen(command: list[str]) -> tuple[str | None, str | None]:
+    """The model and effort a run was started with (None: not said, Claude Code's own setting)."""
+    model = command[command.index("--model") + 1] if "--model" in command else None
+    effort = command[command.index("--effort") + 1] if "--effort" in command else None
+    return model, effort
+
+
+def test_the_person_chooses_an_asks_model_and_effort_and_a_follow_up_keeps_them_unless_they_choose_again(
+    content: Path,
+    certs: str,
+    tmp_path: Path,
+):
+    launcher = FakeLauncher(answering("Done."))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        quick = {"model": "claude-haiku-5-5", "effort": "low"}
+        thread = local.post(comments_url(), json={"body": "@agent a quick look", "agent": quick}).json()
+        wait_for(lambda: len(local.get(comments_url()).json()[0]["comments"]) == 2)
+        local.post(comments_url(FOURIER, thread["id"], "replies"), json={"body": "@agent and this?"})
+        wait_for(lambda: len(local.get(comments_url()).json()[0]["comments"]) == 4)
+        hard = {"model": "claude-fable-5-2", "effort": "max"}
+        local.post(comments_url(FOURIER, thread["id"], "replies"), json={"body": "@agent now think hard", "agent": hard})
+        wait_for(lambda: len(local.get(comments_url()).json()[0]["comments"]) == 6)
+        runs = runs_on(local)
+    expected = [("claude-haiku-5-5", "low"), ("claude-haiku-5-5", "low"), ("claude-fable-5-2", "max")]
+    assert [chosen(started["command"]) for started in launcher.started] == expected
+    assert [(run["model"], run["effort"]) for run in runs] == expected  # the thread says what each ran with
+
+
+def test_without_a_choice_an_ask_takes_the_persons_default_which_they_set(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(answering("Done."))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        settings = local.get("/api/agent-settings").json()
+        assert settings["person"] == {"model": "claude-opus-5-5", "effort": "xhigh"}
+        assert settings["guest"] == {"model": "claude-sonnet-5-5", "effort": "low"}
+        assert [m["id"] for m in settings["models"]] == ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+        assert settings["models"][1]["label"] == "Opus 5.5" and settings["efforts"] == ["low", "medium", "high", "xhigh", "max"]
+
+        local.post(comments_url(), json={"body": "@agent go"})
+        wait_for(lambda: launcher.started)
+        defaults = {"person": {"model": "claude-sonnet-5-5", "effort": "high"}, "guest": {"model": "claude-haiku-5-5", "effort": "low"}}
+        changed = local.put("/api/agent-settings", json=defaults)
+        assert changed.status_code == 200 and changed.json()["person"] == defaults["person"]
+        assert local.get("/api/agent-settings").json()["guest"] == defaults["guest"]
+        local.post(comments_url(), json={"body": "@agent another thread"})
+        wait_for(lambda: len(launcher.started) == 2)
+    assert [chosen(started["command"]) for started in launcher.started] == [("claude-opus-5-5", "xhigh"), ("claude-sonnet-5-5", "high")]
+
+
+def test_a_model_or_effort_pagefellow_does_not_offer_is_refused_and_nothing_is_posted(content: Path, certs: str, tmp_path: Path):
+    app = make_hub(content, certs, tmp_path, None)
+    with TestClient(app) as local:
+        refused = local.post(comments_url(), json={"body": "@agent go", "agent": {"model": "gpt-9", "effort": "low"}})
+        assert refused.status_code == 422 and "gpt-9" in refused.json()["detail"]
+        huge = {"model": "claude-opus-5-5", "effort": "huge"}
+        assert local.post(comments_url(), json={"body": "@agent go", "agent": huge}).status_code == 422
+        assert local.get(comments_url()).json() == []
+        unknown = {"person": {"model": "nope", "effort": "low"}, "guest": {"model": "claude-haiku-5-5", "effort": "low"}}
+        assert local.put("/api/agent-settings", json=unknown).status_code == 422
+        assert local.get("/api/agent-settings").json()["person"]["model"] == "claude-opus-5-5"
+
+
+def test_a_guest_chooses_what_their_ask_runs_with_else_the_guests_default(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(answering("From the page.", ECHO))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        ada = visitor(app, ADA)
+        share_with_ada(local, "run")
+        local.put(
+            "/api/agent-settings",
+            json={"person": {"model": "claude-opus-5-5", "effort": "xhigh"}, "guest": {"model": "claude-haiku-5-5", "effort": "medium"}},
+        )
+        assert ada.get("/api/agent-settings").json()["guest"] == {"model": "claude-haiku-5-5", "effort": "medium"}  # to start from
+        assert ada.put("/api/agent-settings", json={}).status_code in (404, 405)  # the person's to set
+        ada.post(comments_url(), json={"body": "@agent explain?"})
+        ada.post(comments_url(), json={"body": "@agent and this?", "agent": {"model": "claude-fable-5-2", "effort": "max"}})
+        wait_for(lambda: len(launcher.started) == 2)
+    assert sorted(chosen(started["command"]) for started in launcher.started) == [
+        ("claude-fable-5-2", "max"),
+        ("claude-haiku-5-5", "medium"),
+    ]
+
+
+def test_a_guests_ask_in_the_persons_thread_forks_the_persons_conversation(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(answering("An answer.", ECHO))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        ada = visitor(app, ADA)
+        share_with_ada(local, "run", see_comments=True)
+        thread = local.post(comments_url(), json={"body": "@agent look into it"}).json()
+        wait_for(lambda: len(comments_of(local, thread["id"])) == 2)
+        ada.post(comments_url(FOURIER, thread["id"], "replies"), json={"body": "@agent and what about this?"})
+        wait_for(lambda: len(comments_of(local, thread["id"])) == 4)
+    persons, adas = launcher.started
+    assert adas["command"][adas["command"].index("--resume") + 1] == persons["command"][persons["command"].index("--session-id") + 1]
+
+
+# ---- Going on in a new thread --------------------------------------------------------------------------
+
+LAPLACE = "notes/deep/laplace"
+
+
+def session_of(started: dict) -> str:
+    return started["command"][started["command"].index("--session-id") + 1]
+
+
+def test_a_new_thread_goes_on_from_an_answer_elsewhere_and_its_ask_forks_that_answers_conversation(
+    content: Path,
+    certs: str,
+    tmp_path: Path,
+):
+    launcher = FakeLauncher(answering("An answer.", ECHO))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        quick = {"model": "claude-haiku-5-5", "effort": "low"}
+        source = local.post(comments_url(), json={"body": "@agent the first question", "agent": quick}).json()
+        answer = wait_for(lambda: (c := comments_of(local, source["id"]))[1:] and c[1])
+        origin = {"page": FOURIER, "thread": source["id"], "comment": answer["id"]}
+        moved = local.post(comments_url(LAPLACE), json={"body": "@agent the same, for Laplace", "origin": origin}).json()
+        wait_for(lambda: len(local.get(comments_url(LAPLACE)).json()[0]["comments"]) == 2)
+        [here] = local.get(comments_url(LAPLACE)).json()
+        [there] = local.get(comments_url()).json()
+    first, second = launcher.started
+    assert second["command"][second["command"].index("--resume") + 1] == session_of(first) and "--fork-session" in second["command"]
+    assert chosen(second["command"]) == ("claude-haiku-5-5", "low")  # what the answer ran with: its cache
+    assert "the same, for Laplace" in second["prompt"] and "the first question" not in second["prompt"]  # it has that
+    assert "new comment thread of its own" in second["prompt"] and '"Fourier"' in second["prompt"]
+    assert here["origin"] == {
+        **origin,
+        "run": there["runs"][0]["id"],
+        "title": "Fourier",
+        "said": "An answer.",
+        "model": "claude-haiku-5-5",
+        "effort": "low",
+    }
+    assert there["continued"] == [
+        {"comment": answer["id"], "page": LAPLACE, "title": "Laplace", "thread": moved["id"], "said": "@agent the same, for Laplace"}
+    ]
+    assert len(there["comments"]) == 2 and here["comments"][1]["body"] == "An answer."  # it went on there, not here
+
+
+def test_a_thread_goes_on_only_from_an_agents_answer(content: Path, certs: str, tmp_path: Path):
+    app = make_hub(content, certs, tmp_path, None)
+    with TestClient(app) as local:
+        note = local.post(comments_url(), json={"body": "Just a note"}).json()
+        origin = {"page": FOURIER, "thread": note["id"], "comment": note["comments"][0]["id"]}
+        refused = local.post(comments_url(LAPLACE), json={"body": "On from a note?", "origin": origin})
+        assert refused.status_code == 422 and local.get(comments_url(LAPLACE)).json() == []
+        gone = local.post(comments_url(LAPLACE), json={"body": "On from nothing?", "origin": {**origin, "thread": "nothing1"}})
+        assert gone.status_code == 404
+
+
+def test_guests_neither_see_where_a_thread_goes_on_from_nor_go_on_from_answers(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(answering("An answer.", ECHO))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        ada = visitor(app, ADA)
+        share_with_ada(local, "run", see_comments=True)
+        source = local.post(comments_url(), json={"body": "@agent a question"}).json()
+        answer = wait_for(lambda: (c := comments_of(local, source["id"]))[1:] and c[1])
+        origin = {"page": FOURIER, "thread": source["id"], "comment": answer["id"]}
+        local.post(comments_url(), json={"body": "Going on here", "origin": origin})
+        seen = ada.get(comments_url()).json()
+        assert len(seen) == 2 and all(t["origin"] is None and t["continued"] == [] for t in seen)
+        refused = ada.post(comments_url(), json={"body": "And me?", "origin": origin})
+        assert refused.status_code == 403
+
+
+# ---- What a run is doing, on a clock ---------------------------------------------------------------------
+
+
+class StillWorking(FakeLauncher):
+    """Writes the start of a run's log, and keeps it running."""
+
+    def start(self, run: Run, command: list[str], cwd: Path, prompt: Path, log: Path) -> None:
+        super().start(run, command, cwd, prompt, log)
+        self.running.add(run.id)
+
+
+def working(run: Run, command: list[str]) -> list[dict]:
+    install = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "pip install x", "description": "Install x"}}
+    return [
+        {"type": "system", "subtype": "init", "session_id": "sess-1", "written_at": "2026-12-09T10:00:00Z"},
+        {
+            "type": "assistant",
+            "timestamp": "2026-12-09T10:00:20Z",
+            "thinking_duration_ms": 18_000,
+            "message": {"content": [{"type": "thinking"}]},
+        },
+        {
+            "type": "assistant",
+            "timestamp": "2026-12-09T10:00:21Z",
+            "message": {"content": [{"type": "text", "text": "Timing the install."}]},
+        },
+        {"type": "assistant", "timestamp": "2026-12-09T10:00:22Z", "message": {"content": [install]}},
+    ]
+
+
+def test_a_running_ask_says_what_it_does_since_when_and_its_steps_and_processes_are_the_persons(
+    content: Path,
+    certs: str,
+    tmp_path: Path,
+):
+    app = make_hub(content, certs, tmp_path, StillWorking(working))
+    with TestClient(app) as local:
+        ada = visitor(app, ADA)
+        share_with_ada(local, "run", see_comments=True)
+        local.post(comments_url(), json={"body": "@agent how long does it take?"})
+        run = wait_for(lambda: (r := runs_on(local)) and r[0]["phase"] == "tool" and r[0])
+        assert (run["activity"], run["since"], run["note"]) == ("Running: Install x", "2026-12-09T10:00:22+00:00", "Timing the install.")
+        steps = local.get(f"/api/agent-runs/{run['id']}/steps").json()
+        assert [(s["kind"], s["label"], s["end"], s["writing"]) for s in steps["steps"]] == [
+            ("model", "Waiting for the model", 1796810402.0, None),  # 2 s from the ask to its first token
+            ("thinking", "Thinking", 1796810420.0, None),
+            ("shell", "Running: Install x", None, 1.0),  # and 1 s writing the call
+        ]
+        assert (steps["notes"][0]["text"], steps["notes"][0]["writing"]) == ("Timing the install.", 1.0)
+        now = local.get(f"/api/agent-runs/{run['id']}/processes").json()
+        assert now == {"processes": [], "jobs": []}  # no such unit here: nothing to list
+        [seen] = [r for t in ada.get(comments_url()).json() for r in t["runs"]]
+        assert seen["phase"] == "tool" and seen["note"] is None and seen["activity"] == ""  # how far, not what
+        assert ada.get(f"/api/agent-runs/{run['id']}/steps").status_code in (403, 404)
+        local.post(f"/api/agent-runs/{run['id']}/stop")

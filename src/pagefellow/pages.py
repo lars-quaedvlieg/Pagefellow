@@ -1,0 +1,443 @@
+"""Pages are Markdown files in a content folder; a page's path is its file path
+without the `.md` suffix (`notes/fourier` -> `<content>/notes/fourier.md`).
+
+Any page can have pages inside. Such a page lives in its folder, as `index.md`
+(`notes/fourier/index.md`, path `notes/fourier/index`, address `/notes/fourier/`); a page gets
+its folder when the first page goes inside (`_make_room`). A folder always has its page: until
+it's written, a blank one with the folder's name (`_blank`).
+
+A page's address is made from its title (`address_of`) and follows it when it changes
+(`follow_title`); its old addresses still lead to it (`forward`, kept by `pagefellow.state`)."""
+
+import hashlib
+import re
+import shutil
+import threading
+import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from pagefellow.folders import FILE as SETTINGS
+from pagefellow.folders import child, followed, updated
+from pagefellow.history import Author, History
+from pagefellow.index import SEGMENT, Index, name_of, title_of
+from pagefellow.links import retarget
+from pagefellow.properties import icon_of, is_locked, with_lock
+
+# Refusals carry a message for the person (or agent) who asked; the API passes it on.
+
+
+class PageNotFound(Exception):
+    def __init__(self, path: str):
+        super().__init__(f"Nothing at '{path}'")
+
+
+class InvalidPath(ValueError):
+    def __init__(self, path: str, why: str = "names are letters, digits, '-', '_' and '.'"):
+        super().__init__(f"Can't use '{path}': {why}")
+
+
+class AlreadyExists(Exception):
+    def __init__(self, path: str):
+        super().__init__(f"'{path}' already exists")
+
+
+class EditConflict(Exception):
+    """The page changed since the version an edit started from."""
+
+    def __init__(self, current: "Page"):
+        super().__init__(current.path)
+        self.current = current
+
+
+@dataclass(frozen=True)
+class Page:
+    path: str
+    title: str
+    content: str  # Markdown
+    version: str  # changes whenever the content does; an edit names the version it started from
+
+    @property
+    def locked(self) -> bool:
+        """Locked for agents (`locked: true` in its front matter): they may read it, not change it."""
+        return is_locked(self.content)
+
+    @property
+    def icon(self) -> str | None:
+        """Shown before its title (`icon:` in its front matter): an emoji, or an image's /.files/ address."""
+        return icon_of(self.content)
+
+
+def address_of(title: str) -> str:
+    """The last part of the address a title makes (as the web app's `slugify`): `Fourier séries`
+    → `fourier-series`. Never `index`, a page's own file."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", title) if not "\u0300" <= c <= "\u036f")
+    slug = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")[:80].rstrip("-") or "untitled"
+    return "index-page" if slug == "index" else slug
+
+
+def version_of(content: str) -> str:
+    return hashlib.sha256(content.encode()).hexdigest()[:16]
+
+
+def read_page(file: Path) -> str:
+    """A page file's text. One that isn't UTF-8 (copied in from elsewhere) is read as the index reads it, its
+    odd bytes as �: it opens, and is saved as UTF-8 if it's edited, instead of failing every request that reads it."""
+    return file.read_text(encoding="utf-8", errors="replace")
+
+
+def write_whole(file: Path, content: str | bytes) -> None:
+    """Replaces the file in one step, so nobody (the watcher, an agent) reads half a page."""
+    temp = file.with_name(f".{file.name}.saving")  # hidden: the tree and the watcher skip it
+    if isinstance(content, bytes):
+        temp.write_bytes(content)
+    else:
+        temp.write_text(content, encoding="utf-8")
+    temp.replace(file)
+
+
+def _addressable(path: str, *, own: bool = False) -> None:
+    """`index` is a page's own file, never part of an address: refused (but a folder's own page, `own`)."""
+    names = path.split("/")
+    if "index" in (names[:-1] if own else names):
+        raise InvalidPath(path, "'index' is the name of a page's own file")
+
+
+def _moving(path: str, to: str, *, folder: bool) -> Callable[[str], str]:
+    """Where each page path goes when `path` (a page, or a folder with its pages) moves to `to`."""
+
+    def moved(page: str) -> str:
+        if page == path:
+            return to
+        if folder and page.startswith(f"{path}/"):
+            return to + page[len(path) :]
+        return page
+
+    return moved
+
+
+class PageObserver(Protocol):
+    """Something kept beside pages (their comments), told about changes made through the store.
+    Each returns the files it changed, so they're in the same history entry as the change."""
+
+    def saved(self, page: str, before: str, after: str) -> list[Path]: ...
+    def moved(self, pages: list[str], moved: Callable[[str], str]) -> list[Path]: ...
+    def deleted(self, pages: list[str]) -> list[Path]: ...
+
+
+class PageStore:
+    def __init__(self, root: Path, history: History | None = None):
+        self.root = root.resolve()
+        self.history = history  # where changes made through the store are recorded, if anywhere
+        self.observers: list[PageObserver] = []
+        self.forward: Callable[[str], str | None] = lambda path: None  # where a page that moved went (`pagefellow.state`)
+        self.index = Index(self.root)  # questions about all the pages: the tree, search
+        self._writing = threading.Lock()  # routes run in threads: check-then-write must not interleave
+
+    def _location(self, path: str, suffix: str = ".md") -> Path:
+        """Where `path` lives, whether or not it exists. Every path from outside becomes a file here."""
+        segments = path.split("/")
+        if not all(SEGMENT.fullmatch(s) for s in segments):
+            raise InvalidPath(path)
+        # Not `with_suffix`: that would turn `v1.2` into `v1.md`.
+        location = self.root.joinpath(*segments[:-1], segments[-1] + suffix)
+        # Symlinks could still point outside the content folder.
+        if not location.resolve().is_relative_to(self.root):
+            raise InvalidPath(path, "it leads outside Pagefellow's pages")
+        return location
+
+    def _file(self, path: str) -> Path:
+        try:
+            file = self._location(path)
+        except InvalidPath:
+            raise PageNotFound(path) from None
+        if not file.is_file():
+            raise PageNotFound(path)
+        return file
+
+    def _directory(self, path: str) -> Path:
+        directory = self._location(path, suffix="")
+        if not directory.is_dir() or directory.is_symlink():
+            raise PageNotFound(path)
+        return directory
+
+    def _read(self, path: str, file: Path) -> Page:
+        content = read_page(file)
+        return Page(path, title_of(content, name_of(path)), content, version_of(content))
+
+    def _blank(self, path: str) -> Page | None:
+        """A folder's own page before it's written (the folder is there, its `index.md` isn't):
+        titled with the folder's name, as a new page is. Saving it writes it."""
+        folder = path.removesuffix("/index")
+        if folder == path or not self._is_folder(folder) or self._location(path).exists():
+            return None
+        content = f"# {name_of(path)}\n\n"
+        return Page(path, name_of(path), content, version_of(content))
+
+    def unwritten(self) -> list[Page]:
+        """The folders' own pages that aren't written yet, as `get` gives them. They're in no list of pages
+        (`index.pages`), but they open like any other, and can have comments."""
+        return [blank for path in self.index.unwritten() if (blank := self._blank(path))]
+
+    def _is_folder(self, path: str) -> bool:
+        try:
+            directory = self._location(path, suffix="")
+        except InvalidPath:
+            return False
+        return directory.is_dir() and not directory.is_symlink()
+
+    def _taken(self, path: str) -> bool:
+        """Whether a page has that address already: a page's file, or a folder (whose page it is)."""
+        return self._location(path).exists() or self._location(path, suffix="").exists()
+
+    def get(self, path: str) -> Page:
+        """The page at `path`; a folder's path gives its own page (`<folder>/index`)."""
+        own = path if path.endswith("/index") else f"{path}/index"
+        for candidate in (path, own):
+            try:
+                return self._read(candidate, self._file(candidate))
+            except PageNotFound:
+                pass
+        if blank := self._blank(own):
+            return blank
+        if (moved := self.forward(path) or self.forward(own)) and moved != path:
+            try:
+                return self.get(moved)  # it moved: its old address leads to it
+            except PageNotFound:
+                pass
+        raise PageNotFound(path)  # about what was asked for, not its folder's page
+
+    def create(self, path: str, content: str, *, by: Author | None = None) -> Page:
+        """A new page (and the folders it needs); inside a page without pages in it yet, that page
+        gets its folder first (`_make_room`)."""
+        file = self._location(path)
+        _addressable(path, own=True)
+        if not path.endswith("/index") and self._taken(path):
+            raise AlreadyExists(path)
+        self._make_room(path, by)
+        with self._writing:
+            if file.exists():
+                raise AlreadyExists(path)
+            self._begin(by)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            write_whole(file, content)
+        self._record(f"Create {path}", file, by=by)
+        return self._read(path, file)
+
+    def save(self, path: str, content: str, *, base: str, by: Author | None = None) -> Page:
+        """Replaces the page's content, unless it changed since version `base` (`EditConflict`)."""
+
+        def replace_if_unchanged(current: Page) -> str:
+            if current.version != base:
+                raise EditConflict(current)
+            return content
+
+        return self.update(path, replace_if_unchanged, by=by)
+
+    def update(self, path: str, change: Callable[[Page], str], *, by: Author | None = None, summary: str | None = None) -> Page:
+        """Rewrites the page as `change` says, given it as it is now — nothing can change it in
+        between (how agents edit a page someone may be typing in). `change` may refuse by raising.
+        `summary` says what happened, for the history (default: "Edit <path>"). A folder's blank
+        page (`_blank`) is written by its first change."""
+        try:
+            file = self._file(path)
+        except PageNotFound:
+            grown = f"{path}/index"  # it got pages inside meanwhile (an editor still has its old path)
+            if self._location(grown).is_file():
+                path, file = grown, self._location(grown)
+            elif self._blank(path):
+                file = self._location(path)
+            elif (moved := self.forward(path)) and moved != path:
+                return self.update(moved, change, by=by, summary=summary)  # it moved meanwhile: to where it is
+            else:
+                raise
+        with self._writing:
+            current = self._read(path, file) if file.is_file() else self._blank(path)
+            if current is None:
+                raise PageNotFound(path)  # its folder went meanwhile
+            content = change(current)
+            self._begin(by)
+            write_whole(file, content)
+            alongside = [f for observer in self.observers for f in observer.saved(path, current.content, content)]
+        self._record(summary or f"Edit {path}", file, *alongside, by=by)
+        return self._read(path, file)
+
+    def delete(self, path: str, *, by: Author | None = None) -> None:
+        file = self._file(path)
+        with self._writing:
+            self._begin(by)
+            file.unlink()
+            alongside = [f for observer in self.observers for f in observer.deleted([path])]
+            reordered = self._tidy_orders()
+        self._record(f"Delete {path}", file, *alongside, *reordered, by=by)
+
+    def delete_folder(self, path: str) -> None:
+        """The folder and everything in it."""
+        directory = self._directory(path)
+        with self._writing:
+            pages = [page.path for page in self.index.pages() if page.path.startswith(f"{path}/")]
+            self._begin(None)
+            shutil.rmtree(directory)
+            alongside = [f for observer in self.observers for f in observer.deleted(pages)]
+            reordered = self._tidy_orders()
+        self._record(f"Delete folder {path}", directory, *alongside, *reordered)
+
+    def move(self, path: str, to: str, *, by: Author | None = None) -> None:
+        """Moves (or renames) a page, and the pages inside it; links to it, and its own relative
+        links, are updated. Into a page without pages in it yet, that page gets its folder first."""
+        folder = path.removesuffix("/index")
+        if folder != path or (self._is_folder(path) and not self._location(path).exists()):
+            return self.move_folder(folder, to.removesuffix("/index"), by=by)  # a page with pages inside
+        source = self._file(path)
+        _addressable(to)
+        if self._taken(to):
+            raise AlreadyExists(to)
+        if to.startswith(f"{path}/"):
+            raise InvalidPath(to, "a page can't move inside itself")
+        self._make_room(to, by)
+        self._move(source, self._location(to), to, _moving(path, to, folder=False), f"Move {path} to {to}", by)
+
+    def move_folder(self, path: str, to: str, *, by: Author | None = None) -> None:
+        """Moves (or renames) a folder: a page with pages inside, with them. Links to its pages, and
+        theirs, are updated."""
+        source = self._directory(path)
+        _addressable(to)
+        if self._taken(to):
+            raise AlreadyExists(to)
+        if self._location(to, suffix="").is_relative_to(source):
+            raise InvalidPath(to, "a page can't move inside itself")
+        self._make_room(to, by)
+        target = self._location(to, suffix="")
+        self._move(source, target, to, _moving(path, to, folder=True), f"Move {path} to {to}", by)
+
+    def follow_title(self, path: str, *, by: Author | None = None) -> Page:
+        """Gives the page the address its title makes (`address_of`), in the same place — with the
+        pages inside it, if any; numbered if another page has it (`notes-2`). Not Home's, and not a
+        page without a title. Returns the page, where it is now."""
+        page = self.get(path)
+        at = page.path.removesuffix("/index")
+        heading = title_of(page.content, "")
+        if page.path == "index" or not heading:
+            return page
+        parent, _, current = at.rpartition("/")
+        wanted = address_of(heading)
+        for n in range(1, 1000):
+            name = wanted if n == 1 else f"{wanted}-{n}"
+            if name == current:
+                return page  # already there
+            if not self._taken(f"{parent}/{name}" if parent else name):
+                break
+        to = f"{parent}/{name}" if parent else name
+        self.move(page.path, to, by=by)
+        return self.get(to)
+
+    def _make_room(self, path: str, by: Author | None) -> None:
+        """Before `path` goes inside a page with no pages in it yet, that page gets its folder:
+        `notes/fourier.md` becomes `notes/fourier/index.md` — the same page at the same address, its
+        relative links rewritten for their new base, its comments, stars and shares along."""
+        parts = path.split("/")[:-1]
+        for depth in range(1, len(parts) + 1):
+            page = "/".join(parts[:depth])
+            own = f"{page}/index"
+            try:
+                file = self._file(page)
+            except PageNotFound:
+                continue  # a folder already, or nothing yet (the folder is made with what goes in)
+            if self._location(own).exists():
+                continue  # a page beside a folder of the same name, made outside Pagefellow: left as they are
+            self._move(file, self._location(own), own, _moving(page, own, folder=False), f"{page} gets pages inside", by)
+
+    def _move(self, source: Path, target: Path, to: str, moved: Callable[[str], str], change: str, by: Author | None) -> None:
+        with self._writing:
+            if target.exists():
+                raise AlreadyExists(to)
+            if target.is_relative_to(source):
+                raise InvalidPath(to, "a folder can't move into itself")
+            pages = [page.path for page in self.index.pages()]  # where they were
+            self._begin(by)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source.rename(target)
+            relinked = self._update_links(pages, moved)
+            alongside = [f for observer in self.observers for f in observer.moved(pages, moved)]
+            reordered = self._tidy_orders(moved)
+        self._record(change, source, target, *relinked, *alongside, *reordered, by=by)
+
+    def _update_links(self, pages: list[str], moved: Callable[[str], str]) -> list[Path]:
+        """After a move, every page's links lead where their pages went; returns the files changed."""
+        changed = []
+        for before in pages:
+            after = moved(before)
+            file = self._file(after)
+            content = read_page(file)
+            relinked = retarget(content, before, after, moved)
+            if relinked != content:
+                write_whole(file, relinked)
+                changed.append(file)
+        return changed
+
+    # ---- How folders show (`.folder.yaml`, see `pagefellow.folders`) ---------------------------------
+
+    def lock(self, path: str, locked: bool, *, by: Author | None = None) -> Page:
+        """Locks a page for agents, or unlocks it: its front matter's `locked`, as a change of its own."""
+        page = self.get(path)
+        return self.update(
+            page.path, lambda current: with_lock(current.content, locked), by=by, summary=f"{'Lock' if locked else 'Unlock'} {page.path}"
+        )
+
+    def arrange(self, folder: str, *, order: list[str] | None = None, space: bool | None = None, by: Author | None = None) -> None:
+        """Changes how a folder ("" for the top) shows: the order of what's in it (`name` for a
+        page, `name/` for a folder), and whether it's a space. None leaves a setting as it is."""
+        directory = self.root if folder == "" else self._directory(folder)
+        for name in order or []:
+            if not SEGMENT.fullmatch(name.removesuffix("/")):
+                raise InvalidPath(name)
+        where = folder or "the top folder"
+        change = "; ".join(
+            [
+                *([f"Reorder {where}"] if order is not None else []),
+                *([f"Make {where} a space" if space else f"{where} is no longer a space"] if space is not None else []),
+            ]
+        )
+        file = directory / SETTINGS
+        with self._writing:
+            current = file.read_text(encoding="utf-8") if file.exists() else None
+            text = updated(current, order=order, space=space)
+            if text == current:
+                return
+            self._begin(by)
+            self._write_settings(file, text)
+        self._record(change or f"Arrange {where}", file, by=by)
+
+    def _tidy_orders(self, moved: Callable[[str], str] = lambda path: path) -> list[Path]:
+        """Folders' orders after a move or a delete: what was renamed in place keeps its place; what
+        moved away or went leaves the list. Returns the files changed."""
+        changed = []
+        for folder, settings in self.index.folder_settings().items():
+            order = [name for name in followed(settings, folder, moved) if self._exists(child(folder, name))]
+            if tuple(order) != settings.order:
+                file = self.root / folder / SETTINGS
+                self._write_settings(file, updated(file.read_text(encoding="utf-8"), order=order))
+                changed.append(file)
+        return changed
+
+    def _exists(self, path: str) -> bool:
+        """Whether a page or (`name/`) folder is there."""
+        place = self.root / path.removesuffix("/")
+        return place.is_dir() if path.endswith("/") else place.with_name(place.name + ".md").is_file() or place.is_dir()
+
+    @staticmethod
+    def _write_settings(file: Path, text: str | None) -> None:
+        if text is None:
+            file.unlink(missing_ok=True)  # nothing left to say
+        else:
+            write_whole(file, text)
+
+    def _begin(self, by: Author | None) -> None:
+        if self.history:
+            self.history.begin(by)
+
+    def _record(self, change: str, *files: Path, by: Author | None = None) -> None:
+        if self.history:
+            self.history.record(change, *files, by=by)

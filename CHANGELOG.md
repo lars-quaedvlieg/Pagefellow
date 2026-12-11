@@ -1,0 +1,36 @@
+# Changelog
+
+What changed in each version of Pagefellow. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 0.1.0 - Unreleased
+
+The first public version.
+
+### Added
+
+- Pages as Markdown files in a folder, edited in the browser as rendered text (a live preview on
+  CodeMirror 6): math, tables, columns, code, Mermaid diagrams, pseudocode, images, Plotly figures, PDFs,
+  video, sound and other files; pages inside pages; page properties in YAML front matter; an outline of
+  each page; find in the page and search across pages.
+- Autosave that merges changes made elsewhere (an agent, another device, an editor on the files) into the
+  page while you type.
+- The history of every change in the content folder's git, one commit per editing session; a page's
+  versions, compared and restored.
+- Comments on a passage, with replies and branches; suggested changes to accept or reject; an inbox of
+  every thread.
+- Live blocks (connectors): built-in ones for the machine (`machine-status`, `machine-chart`), systemd services
+  (`services`), a git repository (`git`) and files of numbers that grow (`metrics`); new ones as Python
+  files in the content folder, each run in a process of its own.
+- Sources and citations with Pandoc's syntax, references under each page.
+- An MCP server for agents on the same machine, with their changes attributed to them; pages can be locked
+  for agents; explainers (an agent's interactive HTML page, sandboxed in the page).
+- An installable app that works offline: pages, comments and edits made offline are sent later.
+- Optional: `@agent` in comments, run by Claude Code on the machine (`PAGEFELLOW_AGENTS`), or by another program
+  through a small interface (`PAGEFELLOW_AGENT_PROGRAM`).
+- Optional: a sign-in, to open Pagefellow to other devices and share pages and folders with guests, each
+  share with its own settings (`PAGEFELLOW_SIGNIN`; Cloudflare Access ships, and the interface takes others).
+- Optional: voice recordings written down by speech models on the machine, and written up by Claude
+  (`PAGEFELLOW_SPEECH`, `PAGEFELLOW_WRITE_UP`).
+- An example of running it with systemd user services, a dev hub beside the live one, and a deploy script
+  (`deploy/`), and one script that runs every check (`deploy/check.sh`).

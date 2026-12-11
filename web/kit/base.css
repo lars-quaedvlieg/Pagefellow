@@ -1,0 +1,198 @@
+/*
+ * The kit's look (after Pagefellow's colours, src/tokens.css): plain HTML in an explainer looks like 
+ * Pagefellow — its font, text, buttons, sliders, inputs, tables — in light and dark, on the page's own
+ * background. Everything is :where(…), so an explainer's own styles always win.
+ */
+/* (The build puts the font itself here, as a data: URL.) */
+@font-face {
+  font-family: "Geist Variable";
+  src: url("geist.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:where(*, ::before, ::after) {
+  box-sizing: border-box;
+}
+
+:where(html) {
+  font-family: "Geist Variable", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--foreground);
+  background: transparent; /* the page's, around the frame */
+  -webkit-text-size-adjust: 100%;
+}
+
+:where(body) {
+  margin: 0;
+}
+
+:where(h1, h2, h3, h4) {
+  margin: 1.25em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+:where(h1) {
+  font-size: 1.5rem;
+}
+:where(h2) {
+  font-size: 1.25rem;
+}
+:where(h3) {
+  font-size: 1.05rem;
+}
+:where(:is(h1, h2, h3, h4):first-child) {
+  margin-top: 0;
+}
+
+:where(p, ul, ol, figure, table) {
+  margin: 0 0 0.75em;
+}
+
+:where(a) {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+:where(code, kbd, pre, samp) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875em;
+}
+:where(code, kbd) {
+  padding: 0.1em 0.35em;
+  border-radius: 0.3rem;
+  background: var(--muted);
+}
+:where(pre) {
+  overflow-x: auto;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+:where(pre code) {
+  padding: 0;
+  background: none;
+}
+
+:where(small, figcaption, .muted) {
+  color: var(--muted-foreground);
+}
+:where(small, figcaption) {
+  font-size: 0.875rem;
+}
+
+:where(hr) {
+  margin: 1.5em 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+:where(img, video, canvas) {
+  max-width: 100%;
+}
+
+:where(table) {
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+:where(th, td) {
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+:where(th) {
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+/* Controls, as Pagefellow's buttons and fields (shadcn's outline button; primary for the main one) */
+:where(button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+}
+:where(button:hover) {
+  background: var(--accent);
+}
+:where(button.primary, button[aria-pressed="true"]) {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+:where(button.primary:hover, button[aria-pressed="true"]:hover) {
+  background: color-mix(in oklab, var(--primary) 90%, transparent);
+}
+:where(button:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+:where(input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"]), select, textarea) {
+  height: 2.25rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--input);
+  border-radius: calc(var(--radius) - 2px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+}
+:where(textarea) {
+  height: auto;
+  padding: 0.5rem 0.75rem;
+}
+:where(select option) {
+  background: var(--popover);
+  color: var(--popover-foreground);
+}
+:where(input[type="range"], input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--primary);
+}
+:where(input[type="range"]) {
+  width: 100%;
+}
+:where(label) {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+:where(button, input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* A few helpers for laying out an explainer */
+:where(.card) {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+:where(.row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+:where(.stack) {
+  display: grid;
+  gap: 0.75rem;
+}

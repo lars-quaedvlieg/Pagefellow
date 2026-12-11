@@ -1,0 +1,29 @@
+# An example (deploy/README.md). The live hub: hub.example.com → cloudflared → 127.0.0.1:8793 (the
+# sign-in's port, Access tokens checked); 127.0.0.1:8790 for agents and tools on the machine.
+# Runs the prod checkout (~/projects/pagefellow/prod, branch main); deploy/deploy.sh
+# links and restarts it. Needs `loginctl enable-linger` to run without a login.
+[Unit]
+Description=Pagefellow, the live hub
+After=network.target
+
+[Service]
+WorkingDirectory=%h/projects/pagefellow/prod
+Environment=PAGEFELLOW_CONTENT=%h/projects/pagefellow/content
+# @agent in comments (src/pagefellow/agents/config.py): this hub runs the asks (Claude Code, each in a unit of
+# its own, pagefellow-agent-*); the dev hub only notes them.
+Environment=PAGEFELLOW_AGENTS=run
+# The microphone button: recordings written down here, by these speech models, and written up by Claude
+# (README, "Recordings").
+Environment=PAGEFELLOW_SPEECH=%h/.local/share/pagefellow/speech
+Environment=PAGEFELLOW_WRITE_UP=claude-sonnet-5-5
+# People from outside the machine come in through a sign-in (src/pagefellow/signin/config.py): Cloudflare Access.
+# What it needs is kept outside the repo: its port and the person's email (PAGEFELLOW_PUBLIC_PORT, PAGEFELLOW_OWNER),
+# and Access's own (PAGEFELLOW_ACCESS_*, PAGEFELLOW_CLOUDFLARE_TOKEN). Without that file Pagefellow doesn't start.
+Environment=PAGEFELLOW_SIGNIN=cloudflare
+EnvironmentFile=-%h/.config/pagefellow/access.env
+ExecStart=%h/projects/pagefellow/prod/.venv/bin/pagefellow
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

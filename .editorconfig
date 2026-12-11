@@ -1,0 +1,23 @@
+# What the formatters enforce (ruff for Python, Prettier for web/), for every editor.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+max_line_length = 140
+
+# ruff format: 4 spaces (pyproject.toml, line-length 140).
+[*.{py,toml}]
+indent_size = 4
+
+# Two spaces at the end of a line are a line break in Markdown.
+[*.md]
+trim_trailing_whitespace = false
+
+# Generated or kept as they come.
+[{uv.lock,web/package-lock.json,web/src/api.gen.ts,web/src/components/ui/**,testdata/figures/**}]
+max_line_length = off

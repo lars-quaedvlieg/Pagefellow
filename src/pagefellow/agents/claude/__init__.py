@@ -1,0 +1,144 @@
+"""Claude Code as the program an @agent ask runs (`PAGEFELLOW_AGENT_PROGRAM=claude`, the default): what it can
+run with, how it's started, what its log says (`pagefellow.agents.claude.log`), what going on with one of its
+conversations costs, and where it keeps what.
+
+All Pagefellow knows of Claude Code is here: the rest of `pagefellow.agents` knows it as an `AgentProgram`.
+It runs as the person's Claude Code does in a terminal (their login, their `~/.claude`), headless.
+"""
+
+import json
+import os
+import re
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import get_args
+
+from pagefellow.agents.claude.log import ClaudeLog
+from pagefellow.agents.program import AgentProgram, Asker, Choice
+from pagefellow.agents.schemas import Effort
+
+# ---- What it runs with (`--model`, `--effort`) ------------------------------------------------------
+
+MODELS = {  # most capable first
+    "claude-fable-5-2": "Fable 5.2",
+    "claude-opus-5-5": "Opus 5.5",
+    "claude-sonnet-5-5": "Sonnet 5.5",
+    "claude-haiku-5-5": "Haiku 5.5",
+}
+EFFORTS: tuple[Effort, ...] = get_args(Effort)
+# What asks run with unless the asker chooses, until the person sets their own (Settings → Agents).
+DEFAULTS: dict[Asker, Choice] = {"person": Choice("claude-opus-5-5", "xhigh"), "guest": Choice("claude-sonnet-5-5", "low")}
+
+# ---- A conversation's cache ----------------------------------------------------------------------------
+# Claude Code keeps a conversation in Anthropic's prompt cache for an hour after its last use; going on
+# after that writes all of it to the cache again.
+
+COLD_AFTER = 58 * 60  # s: the hour, a little less to be safe
+COLD_TOKENS = 50_000  # smaller conversations are cheap to cache again: they go on without asking
+INPUT_PRICES = {"claude-fable-5-2": 8.0, "claude-opus-5-5": 4.0, "claude-sonnet-5-5": 2.0}  # $ per million input tokens
+PROJECTS = Path.home() / ".claude/projects"  # its transcripts, <project>/<session>.jsonl
+
+# ---- Where it keeps what ------------------------------------------------------------------------------
+
+SHELLS = "/.claude/shell-snapshots/"  # in the command line of each shell it runs a command in
+OUTPUTS = Path("/tmp")  # noqa: S108  # only read: where background jobs' output goes (/tmp/claude-<uid>/…/tasks/<id>.output)
+
+
+@dataclass(frozen=True)
+class ClaudeCode(AgentProgram):
+    """Claude Code, headless (`claude -p`), with permission checks off: nobody is there to answer them."""
+
+    name = "Claude Code"
+    models = MODELS
+    efforts = EFFORTS
+    defaults = DEFAULTS
+    terminal = "cd ~ && claude --resume {session}"  # ~: where Pagefellow starts it (Claude Code finds conversations by folder)
+
+    def command(
+        self,
+        *,
+        name: str,
+        session: str,
+        fork: str | None,
+        choice: Choice | None,
+        servers: dict[str, dict],
+        instructions: str,
+    ) -> list[str]:
+        """Its prompt on stdin, its log (a JSON object a line) on stdout. With `fork`, it goes on from that
+        conversation as it is now, as a new one (`--fork-session`): the old one stays as it is."""
+        parts = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--name", name, "--session-id", session]
+        if fork:
+            parts += ["--resume", fork, "--fork-session"]
+        if choice:
+            parts += ["--model", choice.model, "--effort", choice.effort]
+        parts += ["--dangerously-skip-permissions", "--mcp-config", json.dumps({"mcpServers": servers})]
+        return [*parts, "--append-system-prompt", instructions]
+
+    def progress(self) -> ClaudeLog:
+        return ClaudeLog()
+
+    def gone_cold(self, session: str, now: float | None = None) -> str | None:
+        """Idle past the cache's hour, and big enough to matter."""
+        file = self.transcript(session)
+        if file is None:
+            return None
+        idle = (now or time.time()) - file.stat().st_mtime  # its last step, Pagefellow's or a terminal's
+        if idle < COLD_AFTER:
+            return None
+        tokens, model = context_of(file)
+        if tokens < COLD_TOKENS:
+            return None
+        price = next((usd for key, usd in INPUT_PRICES.items() if model.startswith(key)), None)
+        cost = f" (about ${tokens * price * 2 / 1e6:.2f} at API prices)" if price else ""  # 1-hour cache writes: twice the input price
+        again = f"going on writes its {tokens / 1000:.0f}k tokens to the cache again{cost}"
+        return f"Last used {_ago(idle)} ago, so its cache has expired: {again}"
+
+    def transcript(self, session: str) -> Path | None:
+        """Wherever it ran (Claude Code keeps a folder for each working directory)."""
+        if not re.fullmatch(r"[0-9a-zA-Z-]+", session):
+            return None
+        return next(iter(sorted(PROJECTS.glob(f"*/{session}.jsonl"))), None)
+
+    def is_shell(self, args: Sequence[str]) -> bool:
+        return SHELLS in " ".join(args)
+
+    def job_output(self, file: str) -> Path | None:
+        try:
+            resolved = Path(file).resolve()
+        except OSError:
+            return None
+        if not resolved.is_relative_to(OUTPUTS) or resolved.suffix != ".output" or not resolved.is_file():
+            return None
+        return resolved
+
+
+def context_of(file: Path) -> tuple[int, str]:
+    """How big the conversation is now (the tokens its last step sent) and its model, from the
+    transcript's end."""
+    with file.open("rb") as f:
+        f.seek(max(0, f.seek(0, os.SEEK_END) - 512 * 1024))
+        lines = f.read().decode("utf-8", "replace").splitlines()
+    for line in reversed(lines):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict) or entry.get("type") != "assistant" or entry.get("isSidechain"):
+            continue
+        message = entry.get("message")
+        usage = message.get("usage") if isinstance(message, dict) else None
+        if isinstance(message, dict) and isinstance(usage, dict):
+            parts = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+            return sum(int(usage.get(part) or 0) for part in parts), str(message.get("model") or "")
+    return 0, ""
+
+
+def _ago(seconds: float) -> str:
+    minutes = int(seconds // 60)
+    if minutes < 120:
+        return f"{minutes} min"
+    if minutes < 48 * 60:
+        return f"{minutes // 60} h"
+    return f"{minutes // (24 * 60)} days"

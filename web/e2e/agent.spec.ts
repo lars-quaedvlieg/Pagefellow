@@ -1,0 +1,148 @@
+import { expect, test, type Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+// The e2e hub notes asks but runs none (PAGEFELLOW_AGENTS=note): an ask stays queued, which is what the
+// person sees before the agent starts — and can be stopped, and tried again.
+const content = process.env.E2E_CONTENT!;
+
+// The page may ask for the comments once more just as a test ends: an answer a test was still changing
+// then (`route.fetch`) would fail the whole run.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
+// In a folder inside `notes`, not at the top: the drag tests need the top of the tree as it is.
+async function openNew(page: Page, name: string, markdown: string) {
+  mkdirSync(join(content, "notes", "asks"), { recursive: true });
+  writeFileSync(join(content, "notes", "asks", `${name}.md`), markdown);
+  await page.goto(`/notes/asks/${name}`);
+  await expect(page.locator(".cm-content")).toBeVisible();
+}
+
+test("@agent in a comment asks the agent: its status shows under the comment, and it can be stopped and tried again", async ({ page }) => {
+  await openNew(page, "a-ask", "# Ask\n\nThe proof uses Parseval's identity.\n");
+  await page
+    .locator(".cm-content")
+    .getByText("The proof")
+    .dblclick({ position: { x: 8, y: 8 } });
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  const box = page.getByLabel("Comment", { exact: true });
+  await box.fill("Why does this hold?");
+  await page.getByRole("button", { name: "@agent" }).click(); // put where the cursor is
+  await expect(box).toHaveValue("Why does this hold? @agent ");
+  await page.keyboard.type("explain");
+  await page.keyboard.press("Control+Enter");
+
+  const status = page.getByLabel("Agent: Queued");
+  await expect(status).toBeVisible();
+  await status.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByLabel("Agent: Stopped")).toBeVisible();
+  await page.getByLabel("Agent: Stopped").getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByLabel("Agent: Queued")).toBeVisible();
+});
+
+test("a comment without @agent asks nothing", async ({ page }) => {
+  await openNew(page, "a-none", "# None\n\nPlain text here.\n");
+  await page
+    .locator(".cm-content")
+    .getByText("Plain text")
+    .dblclick({ position: { x: 8, y: 8 } });
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await page.getByLabel("Comment", { exact: true }).fill("Mail me@agent.example, or write `@agent`.");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.getByRole("article", { name: "Comment by Ada" })).toBeVisible();
+  await expect(page.getByLabel(/^Agent:/)).toHaveCount(0);
+});
+
+test("a follow-up whose conversation went cold waits: the person resumes it or starts fresh", async ({ page }) => {
+  // The e2e hub runs no agents, so no conversation goes cold here: Pagefellow's answer says this one did.
+  let held = true;
+  const why = "Last used 3 h ago, so its cache has expired: going on writes its 400k tokens to the cache again";
+  const comments = (url: URL) => url.pathname === "/api/comments" && url.searchParams.get("page") === "notes/asks/a-cold";
+  await page.route(comments, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const threads = await (await route.fetch()).json();
+    const cold = (run: { status: string }) => ({ ...run, status: "cold", activity: why });
+    const shown = threads.map((t: { runs: { status: string }[] }) => ({ ...t, runs: held ? t.runs.map(cold) : t.runs }));
+    await route.fulfill({ json: shown });
+  });
+  let chosen = "";
+  await page.route("**/api/agent-runs/*/fresh", async (route) => {
+    chosen = "fresh";
+    held = false;
+    await route.fulfill({
+      json: {
+        id: "x",
+        comment: "x",
+        asker: "Ada",
+        guest: false,
+        status: "queued",
+        activity: "",
+        session: null,
+        created: "",
+        started: null,
+        finished: null,
+        fresh: true,
+      },
+    });
+  });
+
+  await openNew(page, "a-cold", "# Cold\n\nSome text to ask about.\n");
+  await page
+    .locator(".cm-content")
+    .getByText("Some text")
+    .dblclick({ position: { x: 8, y: 8 } });
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await page.getByLabel("Comment", { exact: true }).fill("@agent and a follow-up");
+  await page.keyboard.press("Control+Enter");
+
+  const status = page.getByLabel("Agent: Cache gone cold");
+  await expect(status).toBeVisible();
+  await expect(status).toContainText(why);
+  await expect(status.getByRole("button", { name: "Resume" })).toBeVisible();
+  await expect(status.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await status.getByRole("button", { name: "Start fresh" }).click();
+  await expect(page.getByLabel("Agent: Queued")).toBeVisible();
+  expect(chosen).toBe("fresh");
+});
+
+test("the person chooses an ask's model and effort; a reply starts from the thread's, and becomes the default from there", async ({
+  page,
+}) => {
+  const defaults = { person: { model: "claude-opus-5-5", effort: "xhigh" }, guest: { model: "claude-sonnet-5-5", effort: "low" } };
+  await page.request.put("/api/agent-settings", { data: defaults }); // as a fresh hub has them
+  await openNew(page, "a-choose", "# Choose\n\nThe series converges uniformly.\n");
+  await page
+    .locator(".cm-content")
+    .getByText("The series")
+    .dblclick({ position: { x: 8, y: 8 } });
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  const box = page.getByLabel("Comment", { exact: true });
+  await box.fill("Is this right?");
+  await expect(page.getByRole("button", { name: /^Model and effort/ })).toHaveCount(0); // no ask, nothing to choose
+  await box.fill("@agent is this right?");
+  await page.getByRole("button", { name: "Model and effort for this ask: Opus 5.5, xhigh" }).click();
+  await page.getByRole("radio", { name: "Haiku 5.5" }).click();
+  await page.getByRole("radio", { name: "low" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Model and effort for this ask: Haiku 5.5, low" })).toBeVisible();
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.getByLabel("Agent: Queued")).toContainText("Haiku 5.5 · low");
+
+  // A follow-up keeps the thread's model; another one warns that it reads the conversation again.
+  const reply = page.getByLabel("Reply", { exact: true });
+  await reply.fill("@agent and check the bound too");
+  await page.getByRole("button", { name: "Model and effort for this ask: Haiku 5.5, low" }).click();
+  await page.getByRole("radio", { name: "Sonnet 5.5" }).click();
+  await expect(page.getByText("Another model can't use its cache")).toBeVisible();
+  await page.getByRole("button", { name: "Make default" }).click();
+  await expect(page.getByText("Your asks now run with Sonnet 5.5 · low unless you choose")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("combobox", { name: "Your asks: model" })).toHaveText("Sonnet 5.5");
+  await expect(page.getByRole("combobox", { name: "Your asks: effort" })).toHaveText("low");
+  await page.getByRole("combobox", { name: "Guests' asks: effort" }).click();
+  await page.getByRole("option", { name: "medium" }).click();
+  await expect.poll(async () => (await (await page.request.get("/api/agent-settings")).json()).guest.effort).toBe("medium");
+  await page.request.put("/api/agent-settings", { data: defaults });
+});

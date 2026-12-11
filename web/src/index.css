@@ -1,0 +1,879 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "katex/dist/katex.min.css";
+@import "./tokens.css";
+
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-status-good: var(--status-good);
+  --color-status-warning: var(--status-warning);
+  --color-status-serious: var(--status-serious);
+  --color-status-critical: var(--status-critical);
+  --color-status-unknown: var(--status-unknown);
+  --font-heading: var(--font-sans);
+  --font-sans: "Geist Variable", sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+/* Math: wide equations scroll sideways instead of widening the page. */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+.katex {
+  font-size: 1.08em;
+}
+
+.katex-error {
+  color: var(--status-critical);
+}
+
+/* An algorithm's text is in KaTeX's own font (blocks/Algorithm.tsx): its math at the text's size. */
+.algorithm .katex {
+  font-size: 1em;
+}
+
+/* The page editor (editor/preview.ts): Markdown that looks like the page.
+   Selectors start at `.page-editor .cm-editor` to outrank CodeMirror's own theme. Lines get
+   padding, never margins: the editor measures line heights, and margins would throw it off. */
+.page-editor {
+  --list-slot: 1.5em; /* the width a list marker takes */
+}
+.page-editor .cm-editor {
+  background: transparent;
+  color: inherit;
+}
+.page-editor .cm-editor.cm-focused {
+  outline: none;
+}
+.page-editor .cm-editor .cm-scroller {
+  font-family: inherit;
+  line-height: inherit;
+  overflow: visible; /* the page scrolls, not the editor */
+}
+.page-editor .cm-editor .cm-content {
+  padding: 0;
+  caret-color: currentColor;
+  min-width: 0; /* a flex item: without this, a wide table widens the whole page instead of scrolling */
+}
+.page-editor .cm-editor .cm-line {
+  padding: 0;
+}
+/* The editor's cursor helpers are <img>s: Typography's image margins mustn't reach them. */
+.page-editor .cm-editor .cm-widgetBuffer {
+  margin: 0;
+}
+.page-editor .cm-editor .cm-placeholder {
+  color: var(--muted-foreground);
+}
+
+.page-editor .cm-editor .cm-heading {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--tw-prose-headings);
+}
+.page-editor .cm-editor .cm-h1 {
+  font-size: 2.25rem;
+  line-height: 1.2;
+  padding-bottom: 1.25rem;
+}
+.page-editor .cm-editor .cm-h2 {
+  font-size: 1.5em;
+  line-height: 1.35;
+  padding: 1.25rem 0 1rem;
+  /* the rule under it, drawn inside the padding */
+  background: linear-gradient(var(--border), var(--border)) left bottom 0.5rem / 100% 1px no-repeat;
+}
+.page-editor .cm-editor .cm-h3 {
+  font-size: 1.25em;
+  line-height: 1.6;
+  padding-top: 1rem;
+}
+.page-editor .cm-editor :is(.cm-h4, .cm-h5, .cm-h6) {
+  padding-top: 0.75rem;
+}
+
+/* Lists: a hanging indent per level (--depth); the marker sits in a slot of fixed width, so
+   bullet, checkbox, number or the raw `- ` all line the text up the same way. */
+.page-editor .cm-editor :is(.cm-list-item, .cm-list-more) {
+  padding-left: calc((var(--depth) + 1) * var(--list-slot));
+}
+.page-editor .cm-editor .cm-list-item {
+  text-indent: calc(-1 * var(--list-slot));
+}
+.cm-list-slot {
+  display: inline-block;
+  min-width: var(--list-slot);
+  text-indent: 0;
+  font-variant-numeric: tabular-nums;
+}
+.cm-bullet {
+  color: var(--muted-foreground);
+}
+.cm-task {
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.15em;
+  accent-color: var(--primary);
+}
+/* A numbered task: number and box, two slots; wrapped lines line up after both. */
+.page-editor .cm-editor :is(.cm-list-item, .cm-list-more).cm-numbered-task {
+  padding-left: calc((var(--depth) + 2) * var(--list-slot));
+}
+.page-editor .cm-editor .cm-list-item.cm-numbered-task {
+  text-indent: calc(-2 * var(--list-slot));
+}
+/* A done task reads quieter; its ticked box (not the colour) is what says it's done. */
+.page-editor .cm-editor .cm-task-done,
+.page-editor .cm-editor .cm-task-done :is(strong, .tok-strong) {
+  color: var(--muted-foreground);
+}
+
+.page-editor .cm-editor .cm-quote {
+  border-left: 0.25rem solid var(--border);
+  padding-left: 1em;
+  color: var(--muted-foreground);
+}
+.page-editor .cm-editor .cm-rule {
+  background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat;
+}
+.cm-inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background: var(--muted);
+  border-radius: 0.25rem;
+  padding: 0.125rem 0.375rem;
+}
+.cm-link {
+  color: var(--tw-prose-links);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+/* A citation, (Sokota et al., 2026): each source in it jumps to its reference, quieter than a link. */
+.cm-citation-source {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+  text-underline-offset: 4px;
+}
+.cm-citation-source:hover {
+  color: var(--tw-prose-links);
+}
+/* A key no source has: shown as it is, marked as not found. */
+.cm-citation-missing {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  text-decoration: underline wavy;
+  text-decoration-color: var(--destructive);
+  text-underline-offset: 4px;
+}
+/* A pasted URL while its title is looked up (it becomes a link when it comes). */
+.cm-link-looking-up {
+  opacity: 0.6;
+}
+/* Editing, a click on a link edits it (Ctrl/⌘ + click follows): it's text to the pointer too. */
+.page-editor .cm-content[contenteditable="true"] .cm-link {
+  cursor: text;
+}
+/* The card above a link the cursor is in: where it leads, and "Open". It is the editor's tooltip
+   element itself, so it outranks the editor's own tooltip look. */
+.page-editor .cm-editor .cm-link-card {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(28rem, 90vw);
+  padding: 0.25rem 0.25rem 0.25rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.cm-link-card-target {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.cm-link-card button {
+  flex-shrink: 0;
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+.cm-link-card button:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+/* A block (fence, table, display math) while the cursor is in it: its Markdown, as code. */
+.page-editor .cm-editor .cm-source-line {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background: color-mix(in oklab, var(--muted) 60%, transparent);
+}
+/* Block views (code, diagrams, connectors) are spaced by the widget's padding, never by
+   margins, so their whole height is inside the widget the editor measures. */
+.page-editor .cm-block {
+  padding-block: 0.75rem;
+}
+/* Takes the focus while its text is being selected (`widgets.ts`): no ring for that. */
+.page-editor .cm-selectable:focus {
+  outline: none;
+}
+.cm-math-display {
+  overflow-x: auto;
+  padding: 0.25rem 0;
+}
+.cm-table {
+  overflow-x: auto; /* too wide even so: it scrolls, the page doesn't widen */
+  /* Words wrap at spaces, not anywhere (the editor's long-line rule would split `machine-status`). */
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.cm-table table {
+  margin: 1rem 0;
+}
+
+/* Syntax while it shows, and code in fences (GitHub's colours). */
+.tok-mark,
+.tok-url,
+.tok-meta {
+  color: var(--muted-foreground);
+}
+.tok-strong {
+  font-weight: 600;
+}
+.tok-emphasis {
+  font-style: italic;
+}
+.tok-strikethrough {
+  text-decoration: line-through;
+}
+.tok-link {
+  color: var(--tw-prose-links);
+}
+.tok-keyword {
+  color: #cf222e;
+}
+.tok-string,
+.tok-string2 {
+  color: #0a3069;
+}
+.tok-comment {
+  color: #6e7781;
+  font-style: italic;
+}
+.tok-number,
+.tok-bool,
+.tok-atom,
+.tok-literal {
+  color: #0550ae;
+}
+.tok-typeName,
+.tok-className,
+.tok-namespace {
+  color: #953800;
+}
+.tok-propertyName,
+.tok-macroName {
+  color: #8250df;
+}
+.dark .tok-keyword {
+  color: #ff7b72;
+}
+.dark .tok-string,
+.dark .tok-string2 {
+  color: #a5d6ff;
+}
+.dark .tok-comment {
+  color: #8b949e;
+}
+.dark .tok-number,
+.dark .tok-bool,
+.dark .tok-atom,
+.dark .tok-literal {
+  color: #79c0ff;
+}
+.dark .tok-typeName,
+.dark .tok-className,
+.dark .tok-namespace {
+  color: #ffa657;
+}
+.dark .tok-propertyName,
+.dark .tok-macroName {
+  color: #d2a8ff;
+}
+
+/* Comments: their text highlighted (stronger for the thread being looked at), and "Comment"
+   on a selection. Amber like the warning status, and underlined too (never colour alone). */
+.page-editor .cm-editor .cm-comment {
+  background: color-mix(in oklab, var(--status-warning) 18%, transparent);
+  border-bottom: 2px solid color-mix(in oklab, var(--status-warning) 60%, transparent);
+  cursor: pointer;
+}
+.page-editor .cm-editor .cm-comment-active {
+  background: color-mix(in oklab, var(--status-warning) 38%, transparent);
+}
+/* A suggestion, like a tracked change: the text it replaces struck through, its new text after it. */
+.page-editor .cm-editor .cm-suggested {
+  background: color-mix(in oklab, var(--status-critical) 10%, transparent);
+  border-bottom: none;
+  text-decoration: line-through;
+  text-decoration-color: var(--status-critical);
+  text-decoration-thickness: 1.5px;
+}
+.page-editor .cm-editor .cm-suggested-insert {
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--status-good) 14%, transparent);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--status-good);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.page-editor .cm-editor .cm-suggested.cm-comment-active {
+  background: color-mix(in oklab, var(--status-critical) 20%, transparent);
+}
+/* Lines a suggestion adds: a block below the line, as their Markdown (padding, never margins: the editor measures it). */
+.page-editor .cm-editor .cm-suggested-lines {
+  display: block;
+  border-left: 3px solid var(--status-good);
+  border-radius: 0;
+  padding: 0.375rem 0.75rem;
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.page-editor .cm-editor .cm-suggested-insert.cm-comment-active {
+  background: color-mix(in oklab, var(--status-good) 26%, transparent);
+}
+
+.page-editor .cm-editor .cm-comment-button {
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.page-editor .cm-editor .cm-comment-button:hover {
+  background: var(--accent);
+}
+/* Bionic reading (editor/bionic.ts): the start of each word as bold as **bold** text. */
+.page-editor .cm-editor .cm-bionic {
+  font-weight: 600;
+  color: var(--tw-prose-bold);
+}
+
+/* Find in page: the bar sticks under the top bar while you scroll; matches light up. */
+.page-editor .cm-editor .cm-panels {
+  background: transparent;
+  color: inherit;
+}
+.page-editor .cm-editor .cm-panels-top {
+  position: sticky;
+  top: 3rem; /* the top bar's height */
+  z-index: 5;
+  border-bottom: none;
+}
+.page-editor .cm-editor .cm-searchMatch {
+  background: color-mix(in oklab, var(--status-warning) 30%, transparent);
+  border-radius: 0.125rem;
+}
+.page-editor .cm-editor .cm-searchMatch-selected {
+  background: color-mix(in oklab, var(--status-warning) 70%, transparent);
+}
+
+/* `#L12` addresses: the target line (or block) lights up briefly. */
+.line-target {
+  animation: line-target 2.4s ease-out;
+  border-radius: 0.375rem;
+}
+
+@keyframes line-target {
+  0%,
+  40% {
+    background-color: color-mix(in oklab, var(--status-warning) 28%, transparent);
+    box-shadow: 0 0 0 0.375rem color-mix(in oklab, var(--status-warning) 28%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 0.375rem transparent;
+  }
+}
+
+/* Version history (components/history/VersionDiff.tsx): what a change did, in both themes. Never
+   colour alone: removed text is struck through, and changed lines are marked in the gutter.
+   Selectors start at `.version-diff .cm-editor` to outrank @codemirror/merge's own (light) theme. */
+.version-diff .cm-editor {
+  background: transparent;
+  color: inherit;
+}
+.version-diff .cm-editor .cm-content {
+  padding: 0.75rem 0;
+}
+.version-diff .cm-editor .cm-gutters {
+  background: transparent;
+  border: none;
+}
+.version-diff .cm-editor .cm-changedLine {
+  background: color-mix(in oklab, var(--status-good) 12%, transparent);
+}
+.version-diff .cm-editor .cm-changedText {
+  background: color-mix(in oklab, var(--status-good) 32%, transparent);
+}
+.version-diff .cm-editor .cm-deletedChunk {
+  background: color-mix(in oklab, var(--status-critical) 10%, transparent);
+}
+.version-diff .cm-editor .cm-deletedChunk del,
+.version-diff .cm-editor .cm-deletedText {
+  background: color-mix(in oklab, var(--status-critical) 26%, transparent);
+  text-decoration: line-through;
+}
+.version-diff .cm-editor .cm-changedLineGutter {
+  background: var(--status-good);
+}
+.version-diff .cm-editor .cm-deletedLineGutter {
+  background: var(--status-critical);
+}
+.version-diff .cm-editor .cm-collapsedLines {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+/* Images in a page (editor/widgets.ts ImageWidget): never wider than the page; alone on a line, a
+   block of their own, in a box of their size. Padding, not margins (the editor measures heights;
+   Typography's image margins mustn't reach them). Reading, a click opens one full size. */
+.page-editor .cm-image img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  margin: 0;
+  border-radius: var(--radius-md);
+  vertical-align: middle;
+}
+.page-editor .cm-image-block {
+  display: block;
+  padding-block: 0.75rem;
+  text-align: center;
+}
+/* Reading: no editor here is editable. (Columns are read-only editors inside an editable page.) */
+.page-editor .cm-content[contenteditable="false"]:not([contenteditable="true"] *) .cm-image img {
+  cursor: zoom-in;
+}
+.page-editor .cm-image-box {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.page-editor .cm-image-box img {
+  display: block;
+}
+.page-editor .cm-image-box[style*="width"] img {
+  width: 100%;
+}
+
+/* Editing, the way to see a picture full size (a click on it edits it): in its corner, on hover —
+   on touch screens, while it's edited. Reading, a click on the picture itself does it. */
+.page-editor .cm-image-full-size {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in oklch, var(--background) 85%, transparent);
+  color: var(--foreground);
+  opacity: 0;
+  transition: opacity 100ms;
+}
+.page-editor .cm-image-full-size svg {
+  width: 1rem;
+  height: 1rem;
+}
+.page-editor .cm-image-box:hover .cm-image-full-size,
+.page-editor .cm-image-full-size:focus-visible {
+  opacity: 1;
+}
+.page-editor .cm-image-full-size:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+@media (hover: none) {
+  .page-editor .cm-image-block:has(.cm-image-tools) .cm-image-full-size {
+    opacity: 1;
+  }
+}
+.page-editor .cm-content[contenteditable="false"]:not([contenteditable="true"] *) .cm-image-full-size {
+  display: none;
+}
+/* Plotly figures (FigureWidget): as wide as the page unless the Markdown sizes them. Clicks are the
+   figure's own, so their full-size and edit buttons are in Plotly's toolbar, not in the corner. */
+.page-editor .cm-figure-plot {
+  max-width: 100%;
+  margin-inline: auto;
+  text-align: left;
+}
+/* A PDF's pages (components/PdfFile.tsx): each page's picture, and its text over it, invisible but
+   there to select and copy. The text layer's rules are pdf.js's own (web/pdf_viewer.css, Apache-2.0),
+   without the find bar's highlights; the page sets --total-scale-factor as it draws. */
+.pdf-page {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+}
+.pdf-page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pdf-page .textLayer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.pdf-page .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+.pdf-page .textLayer > :not(.markedContent),
+.pdf-page .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.pdf-page .textLayer .markedContent {
+  display: contents;
+}
+.pdf-page .textLayer span[role="img"] {
+  user-select: none;
+  cursor: default;
+}
+.pdf-page .textLayer ::selection {
+  background: color-mix(in srgb, AccentColor, transparent 50%);
+  color: transparent;
+}
+.pdf-page .textLayer br::selection {
+  background: transparent;
+}
+.pdf-page .textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+.pdf-page .textLayer.selecting .endOfContent {
+  top: 0;
+}
+.page-editor .cm-figure-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  padding: 0 0.375em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 0.875em;
+  cursor: pointer;
+}
+.page-editor .cm-figure-chip svg {
+  width: 1em;
+  height: 1em;
+  color: var(--muted-foreground);
+}
+.page-editor .cm-image-missing,
+.page-editor .cm-uploading {
+  color: var(--muted-foreground);
+  font-size: 0.875em;
+}
+.page-editor .cm-uploading::before {
+  content: "⏳ ";
+}
+
+/* The "/" and "\" menus (CodeMirror's autocompletion), drawn like the app's other menus. */
+.page-editor .cm-editor .cm-tooltip.cm-menu {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.25);
+  font-family: var(--font-sans);
+}
+.page-editor .cm-editor .cm-menu > ul {
+  max-height: min(22rem, 50svh);
+  min-width: 16rem;
+  padding: 0.25rem;
+  font-family: inherit;
+}
+.page-editor .cm-editor .cm-menu > ul > li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  border-radius: calc(var(--radius-md) - 2px);
+  padding: 0.375rem 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.page-editor .cm-editor .cm-menu > ul > li[aria-selected] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.page-editor .cm-editor .cm-menu .cm-completionDetail {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.page-editor .cm-editor .cm-menu .cm-completionMatchedText {
+  text-decoration: none;
+  font-weight: 600;
+}
+/* LaTeX commands: what each draws, then its name in TeX. */
+.page-editor .cm-editor .cm-menu .cm-latex-preview {
+  flex: none;
+  width: 3rem;
+  overflow: hidden;
+  text-align: center;
+  font-size: 0.9rem;
+}
+.page-editor .cm-editor .cm-menu .cm-latex-tall {
+  font-size: 0.6rem;
+}
+.page-editor .cm-editor .cm-menu > ul > li:has(> .cm-latex-preview) {
+  align-items: center;
+  padding-block: 0.25rem;
+}
+.page-editor .cm-editor .cm-menu .cm-latex-preview + .cm-completionLabel {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+.page-editor .cm-editor .cm-menu .cm-latex-preview ~ .cm-completionDetail {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.page-editor .cm-editor .cm-menu completion-section {
+  display: block;
+  padding: 0.5rem 0.5rem 0.25rem;
+  border: 0;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+/* A page's icon before its title (editor/title-icon.ts): as big as the title; editing, a button. */
+.page-editor .cm-title-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -0.1em;
+  margin-inline-end: 0.3em;
+  border: 0;
+  border-radius: 0.375rem;
+  padding: 0;
+  background: none;
+  font: inherit;
+  line-height: 1;
+}
+.page-editor button.cm-title-icon {
+  cursor: pointer;
+}
+.page-editor button.cm-title-icon:hover {
+  background: var(--accent);
+}
+.page-editor button.cm-title-icon:focus-visible {
+  outline: 2px solid var(--ring);
+}
+.page-editor .cm-title-icon img {
+  margin: 0; /* not a picture in the text (prose gives those room) */
+  width: 1em;
+  height: 1em;
+  border-radius: 0.15em;
+  object-fit: cover;
+}
+
+/* A page's front matter, drawn as a row of its properties (editor/widgets.ts PropertiesWidget). */
+.page-editor .cm-properties {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding: 0 0 0.75rem;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+.page-editor .cm-property {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.0625rem 0.5rem;
+  color: var(--foreground);
+}
+.page-editor .cm-property-key {
+  color: var(--muted-foreground);
+}
+.page-editor .cm-property svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+/* An image's caption, and its size and caption buttons while its line is edited. */
+.page-editor figure.cm-image-block {
+  margin: 0;
+}
+.page-editor .cm-image-block figcaption {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+.page-editor .cm-image-block img[style*="height"] {
+  object-fit: contain;
+}
+.page-editor .cm-image-tools {
+  display: flex;
+  justify-content: center;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+  font-family: var(--font-sans);
+}
+.page-editor .cm-image-tools button {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  color: var(--muted-foreground);
+}
+.page-editor .cm-image-tools button:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.page-editor .cm-image-tools button[aria-pressed="true"] {
+  border-color: var(--foreground);
+  color: var(--foreground);
+}
+
+/* Columns (editor/columns-syntax.ts): side by side, each a read-only page of its own; one under
+   another on narrow screens. While edited, their Markdown with a line beside it. */
+.page-editor .cm-columns {
+  display: grid;
+  gap: 1.5rem;
+  padding-block: 0.5rem;
+}
+@media (max-width: 40rem) {
+  .page-editor .cm-columns {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+.page-editor .cm-column {
+  min-width: 0;
+}
+.page-editor .cm-editor .cm-columns-source {
+  border-left: 2px solid var(--border);
+  padding-left: 0.75rem;
+}
+.page-editor .cm-editor .cm-columns-fence {
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  color: var(--muted-foreground);
+}

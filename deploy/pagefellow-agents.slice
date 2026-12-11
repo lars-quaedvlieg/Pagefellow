@@ -1,0 +1,16 @@
+# Pagefellow's @agent runs, all of them together: pagefellow.agents starts each in this slice (systemd-run
+# --slice), so they run side by side under one memory ceiling, and can't take the machine's memory from 
+# Pagefellow, the tunnel or SSH: past it, the kernel stops one of them. deploy/deploy.sh links it. The numbers
+# suit a machine with 16 GB (deploy/README.md).
+#
+# Needs the kernel's memory controller: Raspberry Pi OS boots with cgroup_disable=memory unless
+# /boot/firmware/cmdline.txt adds `cgroup_enable=memory` (then a reboot). Without it, these limits
+# are accepted and do nothing.
+[Unit]
+Description=Pagefellow's agent runs (@agent in comments)
+
+[Slice]
+MemoryHigh=9G
+MemoryMax=10G
+MemorySwapMax=1G
+CPUWeight=50

@@ -1,0 +1,5 @@
+dist
+src/components/ui
+src/api.gen.ts
+test-results
+playwright-report

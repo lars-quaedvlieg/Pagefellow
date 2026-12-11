@@ -1,0 +1,35 @@
+{
+  "_about": "Where an anchor is found again (resolve), in Python (src/pagefellow/anchors.py) and in the browser (web/src/editor/anchors.ts): both run these cases.",
+  "resolve": [
+    {
+      "name": "the quote, where it was",
+      "text": "Alpha beta gamma.",
+      "anchor": { "quote": "beta", "prefix": "Alpha ", "suffix": " gamma.", "start": 6 },
+      "found": [6, 10]
+    },
+    {
+      "name": "the text moved: found by its quote",
+      "text": "A new first line.\nAlpha beta gamma.",
+      "anchor": { "quote": "beta", "prefix": "Alpha ", "suffix": " gamma.", "start": 6 },
+      "found": [24, 28]
+    },
+    {
+      "name": "the same words twice: the context decides",
+      "text": "the cat sat. Then the cat ran.",
+      "anchor": { "quote": "the cat", "prefix": "Then ", "suffix": " ran.", "start": 0 },
+      "found": [18, 25]
+    },
+    {
+      "name": "the same words twice, same context: the nearest to where it was",
+      "text": "x the cat x the cat x",
+      "anchor": { "quote": "the cat", "prefix": "x ", "suffix": " x", "start": 14 },
+      "found": [12, 19]
+    },
+    {
+      "name": "the text is gone",
+      "text": "Alpha gamma.",
+      "anchor": { "quote": "beta", "prefix": "Alpha ", "suffix": " gamma.", "start": 6 },
+      "found": null
+    }
+  ]
+}

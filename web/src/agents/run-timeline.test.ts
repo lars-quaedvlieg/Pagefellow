@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import type { RunStep, RunSteps } from "@/api";
+import { clockOf, minutesOf, quickLabel, rowsOf, totalsOf, withNow } from "./run-timeline";
+
+const step = (
+  id: string,
+  kind: RunStep["kind"],
+  start: number,
+  end: number | null,
+  parent: string | null = null,
+  writing: number | null = null,
+): RunStep => ({ id, kind, label: id, start, end, parent, tokens: null, writing });
+
+// 0–30 thinking; three quick reads; a note; a helper (40–100) with two steps of its own; a 10-minute
+// install (100–700); a call at the same time as it (110–130); a job left in the background; still going.
+const data: RunSteps = {
+  began: 0,
+  last: 700,
+  steps: [
+    step("think", "thinking", 0, 30),
+    step("r1", "files", 30, 30.5),
+    step("r2", "pages", 31, 31.4),
+    step("r3", "files", 32, 32.1),
+    step("helper", "helper", 40, 100),
+    step("h1", "web", 41, 60, "helper"),
+    step("h2", "web", 61, 62, "helper"),
+    step("install", "shell", 100, 700),
+    step("page", "pages", 110, 130),
+    step("job", "background", 690, null),
+  ],
+  notes: [{ at: 35, text: "Reading the paper first.", parent: null }],
+};
+
+describe("an ask's steps as rows", () => {
+  it("a step a row, quick ones one after another together, notes between, a helper's steps under it", () => {
+    const rows = rowsOf(data, 720).map((r) =>
+      r.type === "note"
+        ? `note:${r.note.text}`
+        : r.type === "quick"
+          ? `quick:${r.steps.map((s) => s.id)}@${r.depth}`
+          : `${r.step.id}@${r.depth}`,
+    );
+    expect(rows).toEqual([
+      "think@0",
+      "quick:r1,r2,r3@0",
+      "note:Reading the paper first.",
+      "helper@0",
+      "h1@1",
+      "h2@1", // one quick step alone is just a step
+      "install@0",
+      "page@0",
+      "job@0",
+    ]);
+    expect(quickLabel(data.steps.slice(1, 4))).toBe("3 calls: r1, r2, …");
+  });
+
+  it("where the time went: calls at the same time count once; the longest step", () => {
+    const totals = totalsOf(data, 720);
+    expect(totals.total).toBe(720);
+    expect(totals.thinking).toBe(30);
+    expect(totals.tools).toBeCloseTo(0.5 + 0.4 + 0.1 + 60 + 600); // the page call ran during the install
+    expect(totals.longest).toEqual({ label: "install", seconds: 600 });
+  });
+
+  it("the model's writing goes with what it wrote; short steps of every kind share a row, opened on a click", () => {
+    const run: RunSteps = {
+      began: 0,
+      last: 120,
+      steps: [
+        step("wait", "model", 0, 2), // from the ask to its first token
+        step("think", "thinking", 2, 6),
+        step("read", "files", 7, 7.2, null, 1), // written in 1 s, ran 0.2 s
+        step("wait2", "model", 7.2, 8),
+        step("think2", "thinking", 8, 9),
+        step("edit", "pages", 70, 71, null, 61), // a page written for a minute, saved in a second
+        step("wait3", "model", 71, 72), // alone, short: only in the totals
+      ],
+      notes: [{ at: 110, text: "Done.", parent: null, writing: 38 }],
+    };
+    const names = (rows: ReturnType<typeof rowsOf>) =>
+      rows.map((r) => (r.type === "note" ? "note" : r.type === "quick" ? `quick:${r.steps.length}` : `${r.step.id}@${r.depth}`));
+    expect(names(rowsOf(run, 120))).toEqual(["quick:5", "edit@0", "note"]);
+    const [quick] = rowsOf(run, 120);
+    expect(quick.type === "quick" && quickLabel(quick.steps)).toBe("1 call, 2 thinks: read");
+    const key = quick.type === "quick" ? quick.key : "";
+    expect(names(rowsOf(run, 120, new Set([key])))).toEqual([
+      "quick:5",
+      "wait@1",
+      "think@1",
+      "read@1",
+      "wait2@1",
+      "think2@1",
+      "edit@0",
+      "note",
+    ]);
+
+    const totals = totalsOf(run, 120);
+    expect([totals.thinking, totals.waiting, totals.writing]).toEqual([5, 3.8, 100]); // 1 + 61 + 38 written
+    expect(totals.tools).toBeCloseTo(1.2);
+    expect(totals.idle).toBeCloseTo(10); // 110–120: after its answer
+    expect(totals.total).toBe(120);
+  });
+
+  it("a think going on now is a step of its own until its log has it", () => {
+    const run: RunSteps = { began: 0, last: 100, steps: [step("read", "files", 90, 100)], notes: [] };
+    const since = new Date(100_000).toISOString();
+    const now = withNow(run, { phase: "thinking", since, tokens: 4200 });
+    expect(now.steps.at(-1)).toMatchObject({ id: "now", kind: "thinking", start: 100, end: null, tokens: 4200 });
+    expect(totalsOf(now, 160).thinking).toBe(60);
+    expect(withNow(run, { phase: "tool", since, tokens: null })).toBe(run); // a call shows as its own step
+    const later = { ...run, steps: [...run.steps, step("think", "thinking", 100, 130)] };
+    expect(withNow(later, { phase: "thinking", since, tokens: null })).toBe(later); // its steps went past it
+  });
+
+  it("times as people read them", () => {
+    expect([clockOf(42), clockOf(460), clockOf(3725)]).toEqual(["42 s", "7:40", "1:02:05"]);
+    expect([minutesOf(40), minutesOf(372), minutesOf(5400)]).toEqual(["40 s", "6 min", "1.5 h"]);
+  });
+});

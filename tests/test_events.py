@@ -1,0 +1,175 @@
+"""What open pages hear of: files that change (the watcher), and an agent's steps."""
+
+import asyncio
+import contextlib
+import json
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from people import ADA, token, visitor
+from test_agent_runs import FOURIER, FakeLauncher, comments_url, make_hub, runs_on, share_with_ada, wait_for, write
+
+from pagefellow.events import ContentWatcher
+
+
+async def first_change(root: Path, change) -> list[str]:
+    watcher = ContentWatcher(root)
+    watcher.start()
+    try:
+        updates = watcher.subscribe()
+        waiting = asyncio.create_task(anext(updates))
+        await asyncio.sleep(0.3)  # let the watcher settle before changing files
+        change()
+        return await asyncio.wait_for(waiting, timeout=5)
+    finally:
+        await watcher.stop()
+
+
+def test_reports_changed_pages_by_path(tmp_path: Path):
+    (tmp_path / "notes").mkdir()
+    page = tmp_path / "notes" / "a.md"
+    assert asyncio.run(first_change(tmp_path, lambda: page.write_text("# A"))) == ["notes/a"]
+
+
+def test_ignores_hidden_files_like_git(tmp_path: Path):
+    (tmp_path / ".git").mkdir()
+
+    def change():
+        (tmp_path / ".git" / "index").write_text("x")  # ignored
+        (tmp_path / "b.md").write_text("# B")
+
+    assert asyncio.run(first_change(tmp_path, change)) == ["b"]
+
+
+def test_a_pages_comments_changing_is_the_page_changing(tmp_path: Path):
+    (tmp_path / ".comments" / "notes").mkdir(parents=True)
+    comments = tmp_path / ".comments" / "notes" / "a.json"
+    assert asyncio.run(first_change(tmp_path, lambda: comments.write_text("{}"))) == ["notes/a"]
+
+
+def test_folder_settings_stand_for_their_folder_and_state_for_dot_hub(tmp_path: Path):
+    (tmp_path / "notes").mkdir()
+    (tmp_path / ".pagefellow").mkdir()
+
+    def change():
+        (tmp_path / "notes" / ".folder.yaml").write_text("space: true")
+        (tmp_path / ".folder.yaml").write_text("order: [notes/]")
+        (tmp_path / ".pagefellow" / "state.sqlite").write_text("x")
+
+    seen: set[str] = set()
+
+    async def collect():
+        watcher = ContentWatcher(tmp_path)
+        watcher.start()
+        try:
+            updates = watcher.subscribe()
+            waiting = asyncio.create_task(anext(updates))
+            await asyncio.sleep(0.3)
+            change()
+            seen.update(await asyncio.wait_for(waiting, timeout=5))
+            while seen != {"notes", "", ".pagefellow"}:
+                seen.update(await asyncio.wait_for(anext(updates), timeout=5))
+        finally:
+            await watcher.stop()
+
+    asyncio.run(collect())
+    assert seen == {"notes", "", ".pagefellow"}
+
+
+# ---- Over /api/events ------------------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def open_page(local: TestClient, app, email: str | None = None) -> Iterator[list[dict]]:
+    """What a page that's open hears meanwhile: the person's, or a guest's (`email`). It's asked in
+    Pagefellow's own loop, as a server would: the test client waits for an answer to end, and this one doesn't."""
+    heard: list[dict] = []
+    connected = threading.Event()
+    headers = [(b"cf-access-jwt-assertion", token(email).encode())] if email else []
+    scope = {"type": "http", "method": "GET", "path": "/api/events", "query_string": b"", "headers": headers}
+
+    async def receive():
+        await asyncio.Event().wait()  # it doesn't leave
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            asyncio.get_running_loop().call_later(0.05, connected.set)  # it listens by then
+        lines = message.get("body", b"").decode().splitlines()
+        heard.extend(json.loads(line.removeprefix("data:")) for line in lines if line.startswith("data:"))
+
+    task = local.portal.start_task_soon(app.state.front_door if email else app, scope, receive, send)
+    assert connected.wait(5)
+    try:
+        yield heard
+    finally:
+        task.cancel()
+
+
+def asks(heard: list[dict]) -> list[dict]:
+    return [ask for change in heard for ask in change["asks"]]
+
+
+def step(tmp_path: Path, run: dict, name: str) -> None:
+    """The agent of a running ask reads a file."""
+    call = {"type": "tool_use", "id": name, "name": "Read", "input": {"file_path": f"/home/x/{name}"}}
+    write(tmp_path / "runs" / f"{run['id']}.jsonl", {"type": "assistant", "message": {"id": name, "content": [call]}})
+
+
+def test_an_agents_steps_come_as_they_are_so_nothing_is_loaded_for_them(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local, open_page(local, app) as heard:
+        thread = local.post(comments_url(), json={"body": "@agent go"}).json()
+        wait_for(lambda: [ask for ask in asks(heard) if ask["run"]["status"] == "running"])
+        step(tmp_path, asks(heard)[-1]["run"], "notes.md")
+        told = wait_for(lambda: [ask for ask in asks(heard) if ask["run"]["activity"] == "Reading notes.md"])[-1]
+        assert (told["page"], told["thread"]) == (FOURIER, thread["id"])
+        assert told["run"] == runs_on(local)[0]  # what loading the thread would say
+        step(tmp_path, told["run"], "next.md")  # right after: told too, a moment later
+        wait_for(lambda: asks(heard)[-1]["run"]["activity"] == "Reading next.md")
+        local.post(f"/api/agent-runs/{told['run']['id']}/stop")
+        wait_for(lambda: asks(heard)[-1]["run"]["status"] == "stopped")
+    assert not [name for change in heard for name in change["paths"] if name.startswith(".agent")]  # asks aren't pages
+
+
+def test_a_guest_hears_only_of_asks_in_threads_they_see_and_not_what_others_do(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(lambda run, command: None)
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        share_with_ada(local, "run")  # of the comments, only their own
+        with open_page(local, app, ADA) as heard:
+            local.post(comments_url(), json={"body": "@agent look at ~/secret-project"})
+            [persons] = wait_for(lambda: [run for run in runs_on(local) if run["status"] == "running"])
+            visitor(app, ADA).post(comments_url(), json={"body": "@agent and this?"})
+            [theirs] = wait_for(lambda: [run for run in runs_on(local) if run["asker"] == ADA and run["status"] == "running"])
+            step(tmp_path, persons, "secret.md")
+            step(tmp_path, theirs, "fourier.md")
+            wait_for(lambda: [ask for ask in asks(heard) if ask["run"]["activity"] == "Reading fourier.md"])
+            assert {ask["run"]["asker"] for ask in asks(heard)} == {ADA}
+
+            share_with_ada(local, "run", see_comments=True)  # now all of them: how far the person's is, not what it does
+            step(tmp_path, persons, "more-secret.md")
+            told = wait_for(lambda: [ask["run"] for ask in asks(heard) if ask["run"]["id"] == persons["id"]])
+            assert {run["status"] for run in told} == {"running"} and "secret" not in json.dumps(heard)
+            assert all(run["session"] is None for run in told)
+        for run in (persons, theirs):
+            local.post(f"/api/agent-runs/{run['id']}/stop")
+
+
+def test_a_page_that_links_to_a_file_elsewhere_is_still_a_page_and_the_watcher_goes_on(tmp_path: Path):
+    """Followed, the link led out of the folder, and the error ended the watcher: no page heard of a change again."""
+    pages, elsewhere = tmp_path / "pages", tmp_path / "elsewhere.md"
+    pages.mkdir()
+    elsewhere.write_text("# Elsewhere")
+    watcher = ContentWatcher(pages)
+    (pages / "linked.md").symlink_to(elsewhere)
+    assert watcher.path_of(pages / "linked.md") == "linked"
+    assert watcher.path_of(tmp_path / "outside.md") is None
+
+    def change():
+        (pages / "another.md").symlink_to(elsewhere)
+        (pages / "b.md").write_text("# B")
+
+    assert "b" in asyncio.run(first_change(pages, change))

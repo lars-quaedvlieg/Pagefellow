@@ -1,0 +1,20 @@
+[
+  {"text": "As shown [@sokota2026].", "keys": ["sokota2026"], "why": "a citation"},
+  {"text": "See [@a; @b, p. 3] and later @c.", "keys": ["a", "b", "c"], "why": "several in one; a locator; one in a sentence"},
+  {"text": "[see @x, pp. 3–5; also -@y]", "keys": ["x", "y"], "why": "a prefix, a suffix, the year only"},
+  {"text": "[@a and more @b]", "keys": ["a"], "why": "an item's key is its first"},
+  {"text": "Mail me@example.com or @@x.", "keys": [], "why": "an email; a doubled @"},
+  {"text": "`[@code]` and $@m$ and \\(@n\\)", "keys": [], "why": "not in code or math"},
+  {"text": "```\n[@fenced]\n```\n\n[@after]", "keys": ["after"], "why": "not in a fenced block"},
+  {"text": "costs $5 and @k then $x$", "keys": ["k"], "why": "a price isn't math: a `$` with a space before and text after ends it"},
+  {"text": "[@user](https://example.com/@user)", "keys": ["user"], "why": "a link, not a citation; its text can cite, its target can't"},
+  {"text": "[@a][ref] and [@b]: like that", "keys": ["a", "b"], "why": "a reference link isn't a citation (its text can cite); `[@b]:` mid-line is"},
+  {"text": "[not a citation] and [x @a]", "keys": ["a"], "why": "brackets without an @; one with a prefix"},
+  {"text": "As @key.", "keys": ["key"], "why": "a sentence's full stop isn't part of a key"},
+  {"text": "See [@doe:2020] and [@smith.2019a].", "keys": ["doe:2020", "smith.2019a"], "why": "punctuation inside a key"},
+  {"text": "\\@escaped and \\[@x\\] stays", "keys": ["x"], "why": "an escaped @ isn't a citation, nor are escaped brackets (the @ inside them is)"},
+  {"text": "[@a; not one]", "keys": ["a"], "why": "every item needs a key, or it is brackets around a citation in a sentence"},
+  {"text": "Twice [@a] and [@a; @b].", "keys": ["a", "b"], "why": "once each, in the order first cited"},
+  {"text": "---\nnote: \"@inmeta\"\n---\n# Title\n\n@body", "keys": ["body"], "why": "not in front matter"},
+  {"text": "www.example.com/@x and https://example.com/@y z", "keys": [], "why": "not in a web address"}
+]

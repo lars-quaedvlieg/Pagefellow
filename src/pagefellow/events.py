@@ -1,0 +1,79 @@
+"""Live updates: tells open pages when files in the content folder change."""
+
+import asyncio
+import contextlib
+import os
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+from watchfiles import awatch
+
+from pagefellow.comments import FOLDER as COMMENTS
+from pagefellow.folders import FILE as FOLDER_SETTINGS
+from pagefellow.sources import FOLDER as SOURCES
+from pagefellow.state import FOLDER as STATE
+
+CONNECTORS_CHANGED = ".connectors"  # what open pages are told when a connector comes, changes or goes
+SOURCES_CHANGED = SOURCES  # … and when the sources (`pagefellow.sources`) change
+
+
+class ContentWatcher:
+    """One watcher on the content folder, shared by every open page."""
+
+    def __init__(self, root: Path):
+        self.root = root.resolve()
+        self._subscribers: set[asyncio.Queue[list[str]]] = set()
+        self._task: asyncio.Task | None = None
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._watch())
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+
+    def path_of(self, file: Path) -> str | None:
+        """The page (or folder) path a changed file stands for — a page's comments stand for the
+        page, a folder's settings for the folder ("" for the top), Pagefellow's state for `.pagefellow`, the sources for `.sources`;
+        None for other hidden files, like .git/, and for anything outside the folder."""
+        # As the watcher names it, links not followed: a page that's a link to a file elsewhere is still that
+        # page (resolved, it was outside the folder, and the error ended the watcher for everyone).
+        try:
+            relative = Path(os.path.abspath(file)).relative_to(self.root)  # noqa: PTH100  # resolve() follows links
+        except ValueError:
+            return None
+        if relative.parts[:1] == (COMMENTS,) and relative.suffix == ".json":
+            return relative.relative_to(COMMENTS).with_suffix("").as_posix()
+        if relative.parts[:1] == (STATE,):
+            return STATE
+        if relative.parts[:1] == (SOURCES,):
+            return SOURCES_CHANGED
+        if relative.name == FOLDER_SETTINGS:
+            return relative.parent.as_posix().removeprefix(".")
+        if not relative.parts or any(part.startswith(".") for part in relative.parts):
+            return None
+        return relative.with_suffix("").as_posix() if relative.suffix == ".md" else relative.as_posix()
+
+    def announce(self, paths: list[str]) -> None:
+        """Tells open pages about something that isn't a file change as such (a connector loaded)."""
+        for queue in self._subscribers:
+            queue.put_nowait(paths)
+
+    async def _watch(self) -> None:
+        async for changes in awatch(self.root):
+            paths = sorted({p for _, file in changes if (p := self.path_of(Path(file))) is not None})
+            for queue in self._subscribers:
+                if paths:
+                    queue.put_nowait(paths)
+
+    async def subscribe(self) -> AsyncIterator[list[str]]:
+        """Each batch of changed paths, for as long as the caller listens."""
+        queue: asyncio.Queue[list[str]] = asyncio.Queue()
+        self._subscribers.add(queue)
+        try:
+            while True:
+                yield await queue.get()
+        finally:
+            self._subscribers.discard(queue)

@@ -1,0 +1,111 @@
+[project]
+name = "pagefellow"
+version = "0.1.0"
+description = "Markdown pages you and your AI agents write together: a self-hosted knowledge base with comments, live data blocks and an MCP server"
+readme = "README.md"
+license = "MIT"
+authors = [
+    { name = "Lars Quaedvlieg" }
+]
+keywords = ["knowledge base", "wiki", "markdown", "self-hosted", "mcp", "ai agents", "notes"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business",
+    "Topic :: Text Processing :: Markup :: Markdown",
+]
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.142.2",
+    "httpx2>=2.13.1",
+    "mcp>=2.3.0",
+    "psutil>=7.2.2",
+    "pygit2>=1.20.1",
+    "pyjwt[crypto]>=2.15.1",
+    "pyyaml>=6.0.3",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/lars-quaedvlieg/Pagefellow"
+Documentation = "https://github.com/lars-quaedvlieg/Pagefellow/blob/main/docs/SETTINGS.md"
+Issues = "https://github.com/lars-quaedvlieg/Pagefellow/issues"
+
+[project.scripts]
+pagefellow = "pagefellow:command"
+pagefellow-openapi = "pagefellow.openapi:main"
+
+[build-system]
+requires = ["uv_build>=0.12.22,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.10",
+    "ty>=1.4.0",
+]
+
+# Connectors Pagefellow finds at startup (other packages can add their own here too).
+[project.entry-points."pagefellow.connectors"]
+machine-status = "pagefellow.connectors.machine_status:machine_status"
+services = "pagefellow.connectors.services:services"
+git = "pagefellow.connectors.git:git"
+machine-chart = "pagefellow.connectors.machine_chart:machine_chart"
+metrics = "pagefellow.connectors.metrics:metrics"
+
+# The sign-ins a hub can be set up with (`PAGEFELLOW_SIGNIN`; other packages can add their own here too):
+# each takes the person's email and gives a `pagefellow.signin.SignIn`.
+[project.entry-points."pagefellow.signin"]
+cloudflare = "pagefellow.signin.cloudflare:CloudflareAccess.from_environment"
+
+# The programs an @agent ask can run (`PAGEFELLOW_AGENT_PROGRAM`, `claude` if not set; other packages can add
+# their own here too): each gives a `pagefellow.agents.program.AgentProgram`.
+[project.entry-points."pagefellow.agent_programs"]
+claude = "pagefellow.agents.claude:ClaudeCode"
+
+[tool.ruff]
+line-length = 140
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", # the basics: style, unused names, the order of imports
+    "B", "BLE", "A", "PIE", "PL", "RUF", # likely bugs: caught too much, shadowed builtins, pylint's
+    "ASYNC", "S", # blocking calls in async code; security
+    "C4", "FURB", "PERF", "PTH", "RET", "RSE", "SIM", "UP", # the simpler or newer way to say it
+    "PT", "PYI", # tests; types
+]
+ignore = [
+    "RUF012", # Pydantic copies mutable defaults per instance, so `show: list[...] = [...]` is fine in models
+    "E731", # a small helper used in the next lines reads best as `name = lambda …`
+    "PLC0415", # imports inside functions keep the optional parts unloaded until they're used
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", # no limits on counts (returns, branches, arguments): reviewers judge
+    "PLR2004", # a number that needs a name gets one; `== 2` in a check doesn't
+    "RET503", # `return await something()` is how a function with nothing to give stops early
+    "S101", # `assert` in the code says what's known by then, to the reader and the type checker; nothing is guarded by one
+    "PT018", # `assert a and b` is this repo's style
+    "S603", "S607", # programs are run from lists of arguments, never through a shell, by name from PATH
+    "S608", # SQL put together here only from the code's own column names; values always go in as parameters
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Stand-in paths and passwords; waiting until something holds; small stand-ins for a library's types.
+"tests/**" = ["S", "ASYNC110", "PT012", "PYI024", "PLW0108"]
+
+[tool.ty.environment]
+python-version = "3.13"
+
+[tool.ty.src]
+include = ["src"] # tests say what they expect by running: most of what it finds there is a None they know isn't one
+
+[tool.ty.analysis]
+# The speech program's own packages (its PEP 723 header): uv installs them for it, never in Pagefellow's environment.
+allowed-unresolved-imports = ["numpy", "sherpa_onnx", "av", "soundfile"]
+
+[tool.ty.terminal]
+error-on-warning = true

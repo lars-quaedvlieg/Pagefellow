@@ -1,0 +1,184 @@
+"""The program an @agent ask runs: what Pagefellow asks of it. A part that can be swapped.
+
+Claude Code is the one Pagefellow ships with (`pagefellow.agents.claude`). Which one a hub runs is
+`PAGEFELLOW_AGENT_PROGRAM`, by its name among the installed ones (`pagefellow.agents.config`); the rest of
+`pagefellow.agents` knows it only as an `AgentProgram`: a test sees to that.
+
+**What Pagefellow asks of it**, all of `AgentProgram`:
+
+- `models`, `efforts`, `defaults`: what a person can choose to run an ask with, and what asks run with
+  unless they choose (the person's, and guests'). A program with nothing to choose offers one of each,
+  and needn't use them: the app always offers a model and an effort (`schemas.AgentSettings`).
+- `command`: the command line that runs one ask: a new conversation, or one that goes on from an
+  earlier one (`fork`).
+- `progress`: what reads its log, a line at a time, into what the thread shows (`Progress`): its
+  conversation, what it's doing (`steps`, a `pagefellow.agents.steps.Timeline`), and each turn's last message,
+  which Pagefellow posts (the first one is the answer).
+- `gone_cold`: whether going on with a conversation would cost much now, and why. The ask then waits,
+  and the person decides: go on anyway, or start a new conversation pointed at the old one (`transcript`).
+- `terminal`: the command that goes on with a conversation in a terminal, for the person to copy.
+- `is_shell`, `job_output`: which of its processes only run a command for it (Pagefellow shows what they
+  run), and where a job it left running in the background writes its output (Pagefellow shows the end).
+
+Only `name`, the choices, `command` and `progress` are needed; the rest has a default that does without.
+
+A program that takes paths out of its log (Claude Code's does, for `transcript` and `job_output`) must
+keep them to its own folders, and say None for anything else. Its log is what the agent wrote, and text
+in a page can steer that: otherwise a page could point Pagefellow at any file of the person's.
+
+**What Pagefellow does for every program:** notes the asks and who may make them, decides what each runs
+with and goes on from, and writes its prompt with what it hasn't seen of the thread (`pagefellow.agents.runs`,
+`pagefellow.agents.prompts`); starts it where it outlives Pagefellow (`pagefellow.agents.launcher`: a systemd unit each),
+follows its log, posts its messages at the end of their branch, stops it, picks it up again after a
+restart (`pagefellow.agents.worker`); lists what its unit runs (`pagefellow.agents.processes`); prunes old logs.
+
+**What Pagefellow counts on**, from the command:
+
+- It reads its prompt on stdin, and writes its log on stdout, a line at a time (Pagefellow reads whole
+  lines); if it stops before answering, the last line it wrote on stderr says why.
+- Nobody watches it: it mustn't stop to ask anything (permissions included).
+- It may work with the MCP servers it's given (`servers`): Pagefellow's is how it changes pages.
+- Going on from a conversation (`fork`) leaves that one as it was: each answer stays a snapshot of its
+  branch, and asks side by side never write into one conversation. Pagefellow names each new conversation
+  (`session`, a UUID); a program that names its own says so in its log (`Progress.session`).
+- It may stay up after its answer (a job it left running in the background) and take another turn:
+  each turn's last message is posted. The run is over when its process is.
+
+Another one, Codex say, or a loop over a model's API, is a class and a line in a package's `pyproject.toml`:
+
+    class Codex(AgentProgram):
+        name = "Codex"
+        models = {"gpt-5.5-codex": "GPT-5.5 Codex"}
+        efforts = ("low", "medium", "high")
+        defaults = {"person": Choice("gpt-5.5-codex", "high"), "guest": Choice("gpt-5.5-codex", "low")}
+
+        def command(self, *, name, session, fork, choice, servers, instructions):
+            return ["codex", "exec", "--json", ...]  # its prompt on stdin, a JSON event a line on stdout
+
+        def progress(self):
+            return CodexLog()  # a `Progress` that reads those events
+
+    [project.entry-points."pagefellow.agent_programs"]
+    codex = "my_package:Codex"          # then: PAGEFELLOW_AGENT_PROGRAM=codex
+"""
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import ClassVar, Literal
+
+from pagefellow.agents.schemas import Effort
+from pagefellow.agents.steps import Timeline
+
+__all__ = ["AgentProgram", "Asker", "Choice", "Progress", "UnknownChoice"]
+
+Asker = Literal["person", "guest"]
+
+
+@dataclass(frozen=True)
+class Choice:
+    """What an ask runs with: one of the program's models, and one of its efforts (`AgentProgram.choice`)."""
+
+    model: str
+    effort: Effort
+
+
+class UnknownChoice(ValueError):
+    def __init__(self, model: str, effort: str, program: "AgentProgram"):
+        super().__init__(
+            f"An agent can't run with model '{model}' and effort '{effort}':"
+            f" the models are {', '.join(program.models)}; the efforts {', '.join(program.efforts)}"
+        )
+
+
+@dataclass
+class Progress:
+    """What a run's log has said so far. Pagefellow gives it each line as the log grows (`read`), and takes
+    the turns' messages from `results` as they come; for a past run, it reads the whole log for `steps`."""
+
+    session: str | None = None  # its conversation, once the log says (else the one Pagefellow named): later asks go on from it
+    activity: str = ""  # what its turn is doing now, in a few words ("" between turns; Pagefellow says "Starting" until then)
+    results: list[tuple[str, bool]] = field(default_factory=list)  # turns' last messages, not yet posted: (text, failed)
+    steps: Timeline = field(default_factory=Timeline)  # every step on a clock, and what it's doing now
+
+    def read(self, line: str) -> bool:
+        """Takes in one whole line of the log; true if what's shown changed (a turn's message, what it's doing)."""
+        raise NotImplementedError
+
+    def waiting_for(self) -> str:
+        """What it still waits for once it has answered ("Still running: the deploy"), or "": the thread says so."""
+        return ""
+
+
+class AgentProgram(ABC):
+    """What Pagefellow asks of the program an @agent ask runs."""
+
+    # The same for every instance: a subclass sets them in its body.
+    name: ClassVar[str]  # what it's called, as agents are told of an earlier conversation ("Claude Code")
+    models: ClassVar[Mapping[str, str]]  # what a person can choose to run an ask with: id → label, most capable first
+    efforts: ClassVar[Sequence[Effort]]  # … and how hard it works at it, least first
+    defaults: ClassVar[Mapping[Asker, Choice]]  # what asks run with unless the asker chooses: the person's, and guests'
+    # What goes on with a conversation in a terminal on this machine, `{session}` where its id goes (None: nothing does)
+    terminal: ClassVar[str | None] = None
+
+    @abstractmethod
+    def command(
+        self,
+        *,
+        name: str,
+        session: str,
+        fork: str | None,
+        choice: Choice | None,
+        servers: dict[str, dict],
+        instructions: str,
+    ) -> list[str]:
+        """The command line that runs one ask (its prompt comes on stdin). `name`: what to call the
+        conversation, where the program lists them. `session`: a new id for it (a UUID). `fork`: the
+        conversation it goes on from (None: a new one), which stays as it is. `choice`: what the asker
+        chose, or what an earlier answer ran with (None: asked before that could be chosen; the program's
+        own setting). `servers`: MCP servers besides the person's own (`{"pagefellow": {"type": "http", "url": …,
+        "headers": …}}`). `instructions`: how being asked in a comment works, after its own instructions."""
+
+    @abstractmethod
+    def progress(self) -> Progress:
+        """A new run's `Progress`, to read its log with."""
+
+    def gone_cold(self, session: str) -> str | None:
+        """If going on with a conversation would cost much now (a cache gone cold, say), why, in a
+        sentence for the thread: the ask then waits for the person. None: it goes on."""
+        return None
+
+    def transcript(self, session: str) -> Path | None:
+        """Where a conversation is kept, for a new one started afresh from it to look in, if it needs to.
+        `session` comes from the log: only a file in the program's own folders."""
+        return None
+
+    def is_shell(self, args: Sequence[str]) -> bool:
+        """Whether a process (its command line) is a shell the program runs one of its commands in: the
+        processes Pagefellow lists are what that shell runs."""
+        return False
+
+    def job_output(self, file: str) -> Path | None:
+        """The file a job it left running in the background writes to, as its log names it (`Step.output`),
+        if it's in the program's own folders: Pagefellow shows its end. None: not to be read (anything else,
+        since the log names what the agent wrote)."""
+        return None
+
+    # ---- What Pagefellow does with that ----------------------------------------------------------------------
+
+    def choice(self, model: str, effort: str) -> Choice:
+        """What an ask runs with, if the program offers it; UnknownChoice if not."""
+        offered = next((each for each in self.efforts if each == effort), None)
+        if model not in self.models or offered is None:
+            raise UnknownChoice(model, effort, self)
+        return Choice(model, offered)
+
+    def read_log(self, file: Path) -> Timeline:
+        """A past run's steps, from its whole log."""
+        progress = self.progress()
+        if file.exists():
+            with file.open(encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    progress.read(line)
+        return progress.steps

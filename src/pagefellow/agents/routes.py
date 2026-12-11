@@ -1,0 +1,87 @@
+"""The agents' part of the API: what asks run with, what the person decides about one, and what its
+agent did and is doing. (The asks themselves go out with their comments: `Agents.asked_on`.)"""
+
+import time
+from typing import TYPE_CHECKING, Literal
+
+from fastapi import APIRouter
+
+from pagefellow.agents import schemas
+from pagefellow.agents.processes import of_unit, tail
+from pagefellow.agents.program import AgentProgram, Asker, Choice, UnknownChoice
+from pagefellow.agents.run import CantChangeRun, RunNotFound
+from pagefellow.api import refuse
+
+if TYPE_CHECKING:
+    from pagefellow.agents.runs import AgentRuns
+
+ERROR_HANDLERS = {RunNotFound: refuse(404), CantChangeRun: refuse(409), UnknownChoice: refuse(422)}
+
+
+def settings_of(program: AgentProgram, defaults: dict[Asker, Choice]) -> schemas.AgentSettings:
+    person, guest = (schemas.AgentChoice(model=c.model, effort=c.effort) for c in (defaults["person"], defaults["guest"]))
+    models = [schemas.AgentModel(id=id_, label=label) for id_, label in program.models.items()]
+    return schemas.AgentSettings(person=person, guest=guest, models=models, efforts=list(program.efforts), terminal=program.terminal)
+
+
+def router(runs: "AgentRuns") -> APIRouter:
+    """The person's."""
+    api = APIRouter()
+
+    # What asks of @agent run with unless the asker chooses: the person's, and guests'.
+
+    @api.get("/agent-settings", response_model=schemas.AgentSettings)
+    def get_agent_settings():
+        return settings_of(runs.program, runs.defaults())
+
+    @api.put("/agent-settings", response_model=schemas.AgentSettings)
+    def set_agent_settings(new: schemas.AgentDefaults):
+        person, guest = (runs.program.choice(c.model, c.effort) for c in (new.person, new.guest))
+        return settings_of(runs.program, runs.set_defaults(person, guest))
+
+    # The person approves a guest's ask, stops one, tries one again, and says how a follow-up whose
+    # conversation went cold goes on (resume it, or afresh).
+
+    @api.post("/agent-runs/{run}/{action}", response_model=schemas.AgentRun)
+    def change_run(run: str, action: Literal["approve", "decline", "stop", "retry", "resume", "fresh"]):
+        acts = {"approve": runs.approve, "decline": runs.decline, "stop": runs.stop, "retry": runs.retry}
+        return {**acts, "resume": runs.resume, "fresh": runs.fresh}[action](run)
+
+    # What an ask's agent did and when (its steps on a clock, from its log), and what its unit is
+    # running now: the person's only (a guest sees how far a run is, `Run.seen_by`).
+
+    @api.get("/agent-runs/{run}/steps", response_model=schemas.RunSteps)
+    def run_steps(run: str):
+        steps = runs.steps(run)
+        return schemas.RunSteps(
+            began=steps.began,
+            last=steps.last,
+            steps=[schemas.RunStep.model_validate(step, from_attributes=True) for step in steps.steps.values()],
+            notes=[schemas.RunNote.model_validate(note, from_attributes=True) for note in steps.notes],
+        )
+
+    @api.get("/agent-runs/{run}/processes", response_model=schemas.RunNow)
+    def run_processes(run: str):
+        found = runs.get(run)
+        now = time.time()
+        output = lambda step: tail(file) if step.output and (file := runs.program.job_output(step.output)) else None
+        jobs = [
+            schemas.RunJob(label=step.label, seconds=now - step.start, output=output(step))
+            for step in runs.steps(run).running()
+            if step.kind == "background"
+        ]
+        running = of_unit(found.unit, runs.program.is_shell) if found.status in ("running", "answered") else []
+        return schemas.RunNow(processes=[schemas.RunProcess.model_validate(p, from_attributes=True) for p in running], jobs=jobs)
+
+    return api
+
+
+def guest_router(runs: "AgentRuns") -> APIRouter:
+    """Guests': what their asks may run with, and what those start from (the guests' default); read only."""
+    api = APIRouter()
+
+    @api.get("/agent-settings", response_model=schemas.AgentSettings)
+    def get_agent_settings():
+        return settings_of(runs.program, runs.defaults())
+
+    return api

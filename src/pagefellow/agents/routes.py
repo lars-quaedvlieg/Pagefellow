@@ -97,8 +97,7 @@ def router(runs: "AgentRuns") -> APIRouter:
         running = of_unit(found.unit, runs.program.is_shell) if found.status in ("running", "answered") else []
         return schemas.RunNow(processes=[schemas.RunProcess.model_validate(p, from_attributes=True) for p in running], jobs=jobs)
 
-    # Agent teams: the helpers a run asked; and the folders that are teams, which only the person makes
-    # (an agent can't: in one, agents ask helpers without the person's OK).
+    # The helpers a run's agent asked (@agent in its comments), each where it was asked.
     @api.get("/agent-runs/{run}/helpers", response_model=list[schemas.AgentHelper])
     def run_helpers(run: str):
         helpers = []
@@ -107,18 +106,6 @@ def router(runs: "AgentRuns") -> APIRouter:
                 title = runs.store.get(helper.path).title
                 helpers.append(schemas.AgentHelper(page=helper.path, page_title=title, thread=helper.thread, run=runs.as_sent(helper)))
         return helpers
-
-    @api.get("/agent-teams", response_model=list[str])
-    def agent_teams():
-        return runs.teams()
-
-    @api.put("/agent-teams/{page:path}", response_model=list[str])
-    def add_agent_team(page: str):
-        return runs.set_team(page, True)
-
-    @api.delete("/agent-teams/{page:path}", response_model=list[str])
-    def remove_agent_team(page: str):
-        return runs.set_team(page, False)
 
     # Scheduled tasks (`pagefellow.agents.schedules`): the person's only. Agents set them up with their own
     # tools (`pagefellow.agents.tools`).

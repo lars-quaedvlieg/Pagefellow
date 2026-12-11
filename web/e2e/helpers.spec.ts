@@ -4,8 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { STATE } from "../src/brand";
 
-// Agent teams (an agent at work asks helpers, in a folder the person made a team) and runs the plan's usage
-// limit stopped. The e2e hub runs no agents: the runs are written here as a hub running them would keep them.
+// An agent asks other agents (@agent in a comment it writes) and runs the plan's usage limit stopped. The e2e hub runs no agents: the runs are written here as a hub running them would keep them.
 const content = process.env.E2E_CONTENT!;
 
 const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString().replace(/\.\d+Z$/, "+00:00");
@@ -25,7 +24,7 @@ function setUp() {
       { id: "ans-lead", author: agent, created: at(-5), body: "Planned; a helper checked the numbers.", parent: "ask-lead", run: "r-lead" },
     ]),
     thread("th-helper", [
-      { id: "ask-helper", author: agent, created: at(-15), body: "Check the plan's numbers" },
+      { id: "ask-helper", author: agent, created: at(-15), body: "@agent check the plan's numbers" },
       { id: "ans-helper", author: agent, created: at(-10), body: "The numbers add up.", parent: "ask-helper", run: "r-helper" },
     ]),
     thread("th-limited", [{ id: "ask-limited", author: person, created: at(-10), body: "@agent write the long report" }]),
@@ -37,7 +36,6 @@ function setUp() {
     "    db.execute('INSERT OR REPLACE INTO agent_runs (id, path, thread, comment, asker, guest, status, activity, session, created, started," +
     ' finished, fresh, model, effort, lead, told, resumes, carry_on) VALUES (?, "crew/plan", ?, ?, "Ada", 0, ?, ?, "sess", ?, ?, ?, 0,' +
     " ?, ?, ?, ?, ?, ?)', r)\n" +
-    "db.execute(\"DELETE FROM agent_teams WHERE path = 'crew'\")\n" +
     "db.commit()";
   const runs = [
     ["r-lead", "th-lead", "ask-lead", "answered", "", at(-20), at(-20), at(-5), "claude-opus-5-5", "xhigh", null, null, null, 0],
@@ -105,21 +103,8 @@ test("a run the usage limit stopped says when it goes on by itself, and can go o
   await expect(page.getByLabel("Agent: Queued")).toBeVisible(); // nothing runs agents here: it stays queued
 });
 
-test("the person makes a folder an agent team from its menu, and sets what helpers run with", async ({ page }) => {
-  setUp();
+test("the person sets what helpers run with, and whether a run goes on by itself after the usage limit", async ({ page }) => {
   await page.goto("/crew/plan");
-  const tree = page.getByRole("list", { name: "Page tree" });
-  await tree.getByRole("link", { name: "Crew", exact: true }).hover();
-  await page.getByRole("button", { name: "More for Crew", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Make it an agent team" }).click();
-  await expect(page.getByText("Crew is an agent team: agents at work in it ask helpers without your OK")).toBeVisible();
-  expect(await (await page.request.get("/api/agent-teams")).json()).toContain("crew");
-  await tree.getByRole("link", { name: "Crew", exact: true }).hover();
-  await page.getByRole("button", { name: "More for Crew", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Stop being an agent team" }).click();
-  await expect(page.getByText("Crew is no longer an agent team")).toBeVisible();
-  expect(await (await page.request.get("/api/agent-teams")).json()).not.toContain("crew");
-
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("combobox", { name: "Helpers: model" })).toHaveText("Sonnet 5.5");
   const goOn = page.getByRole("switch", { name: /Go on after the usage limit/ });

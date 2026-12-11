@@ -79,7 +79,7 @@ from pagefellow.agents.steps import Timeline
 
 __all__ = ["AgentProgram", "Asker", "Choice", "Progress", "UnknownChoice"]
 
-Asker = Literal["person", "guest", "helper"]  # helper: an agent asked it (an agent team)
+Asker = Literal["person", "guest", "helper"]  # helper: another agent asked it (@agent in its comment)
 
 
 @dataclass(frozen=True)

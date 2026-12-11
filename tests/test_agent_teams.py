@@ -1,5 +1,5 @@
-"""Agent teams (an agent at work asks helpers, whose answers come back to it) and the plan's usage limit
-(a run it stops goes on by itself once it resets)."""
+"""An agent asks other agents (@agent in a comment it writes; their answers come back to it), and the plan's
+usage limit (a run it stops goes on by itself once it resets)."""
 
 import asyncio
 import json
@@ -24,12 +24,12 @@ from test_agent_runs import (
     wait_for,
     write,
 )
+from test_mcp import INITIALIZE
 from test_schedules import call
 
 from pagefellow.agents import claude, worker
 from pagefellow.agents.claude.log import ClaudeLog
-from pagefellow.agents.program import Choice, Window
-from pagefellow.agents.run import CantAskHelpers
+from pagefellow.agents.program import Window
 from pagefellow.agents.worker import AGENT
 from pagefellow.brand import RUN_HEADER, SHORT_NAME
 from pagefellow.files import FileStore
@@ -115,78 +115,98 @@ def test_with_going_on_turned_off_it_waits_until_the_person_says_go_on(content: 
     assert "--resume" not in launcher.started[1]["command"]  # it was stopped at its first step: nothing to go on from
 
 
-# ---- Agent teams --------------------------------------------------------------------------------------------
+# ---- An agent asks agents ----------------------------------------------------------------------------------
 
 
-def test_in_a_team_folder_an_agent_asks_helpers_and_answers_once_their_answers_came_back(content: Path, certs: str, tmp_path: Path):
+def mcp(local: TestClient, tool: str, arguments: dict, key: str) -> dict:
+    """Calls one of the hub's tools over HTTP, as an @agent run's Claude Code does: with its run's key."""
+    accept = {"accept": "application/json, text/event-stream", "host": "127.0.0.1:8790"}
+    started = local.post("/api/mcp", json=INITIALIZE, headers=accept)
+    headers = {**accept, "mcp-session-id": started.headers.get("mcp-session-id", ""), RUN_HEADER: key, "mcp-protocol-version": "2025-06-18"}
+    headers = {name: value for name, value in headers.items() if value}
+    local.post("/api/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=headers)
+    call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+    said = local.post("/api/mcp", json=call, headers=headers).text
+    return json.loads(said[said.index("{") :].split("\n")[0]) if not said.startswith("{") else json.loads(said)
+
+
+def test_an_agent_asks_another_with_at_agent_in_its_comment_and_answers_once_its_answer_came_back(
+    content: Path, certs: str, tmp_path: Path
+):
     launcher = FakeLauncher(lambda run, command: None)
-    app = make_hub(content, certs, tmp_path, launcher)
-    with TestClient(app) as local:
-        assert local.put(f"/api/agent-teams/{FOURIER}").json() == [FOURIER]
-        thread = local.post(comments_url(), json={"body": "@agent write it up, with helpers"}).json()["id"]
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        thread = local.post(comments_url(), json={"body": "@agent write it up, and have the proof checked"}).json()["id"]
         lead = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])[0]
         lead_log, lead_input = tmp_path / "runs" / f"{lead['id']}.jsonl", launcher.started[0]["input"]
-        helper = app.state.agents.ask_helper(key_of(launcher.started[0]), FOURIER, "Check the proof in section 2", AGENT)
+        asked = mcp(local, "add_comment", {"page": FOURIER, "body": "@agent check the proof in section 2"}, key_of(launcher.started[0]))
+        assert not asked["result"].get("isError"), asked
+        helper = wait_for(lambda: [r for r in runs_on(local) if r.get("lead") == lead["id"]])[0]
         wait_for(lambda: len(launcher.started) == 2)
         # Its turn ends while the helper works: a note on how far it is, not its answer.
-        write(lead_log, INIT, replay(json.loads(lines_of(lead_input)[0])["uuid"]), result("Asked a helper to check the proof."))
+        write(lead_log, INIT, replay(json.loads(lines_of(lead_input)[0])["uuid"]), result("Asked an agent to check the proof."))
         wait_for(lambda: len(comments_of(local, thread)) == 2)
         assert run_of(local, lead["id"])["status"] == "running"
-        write(tmp_path / "runs" / f"{helper.id}.jsonl", INIT, result("The proof holds."))
+        write(tmp_path / "runs" / f"{helper['id']}.jsonl", INIT, result("The proof holds."))
         sent = wait_for(lambda: len(lines_of(lead_input)) == 3 and json.loads(lines_of(lead_input)[1]))
-        helped = comments_of(local, helper.thread)
+        helped = comments_of(local, asked_thread(local, helper))
         write(lead_log, replay(sent["uuid"]), result("Written up; the proof holds."))
         wait_for(lambda: run_of(local, lead["id"])["status"] == "answered")
         [listed] = local.get(f"/api/agent-runs/{lead['id']}/helpers").json()
         launcher.running.clear()
-    assert "agent team folder" in launcher.started[0]["prompt"] and "ask_helper" in launcher.started[0]["prompt"]
-    assert "You're a helper" in launcher.started[1]["prompt"] and "Check the proof in section 2" in launcher.started[1]["prompt"]
+    told = launcher.started[0]["prompt"]
+    assert "a new thread is a new agent" in told and "a reply in a thread is the same agent going on" in told
+    assert "You're a helper" in launcher.started[1]["prompt"] and "check the proof in section 2" in launcher.started[1]["prompt"]
     assert launcher.started[1]["command"][launcher.started[1]["command"].index("--model") + 1] == "claude-sonnet-5-5"
-    assert [c["body"] for c in helped] == ["Check the proof in section 2", "The proof holds."]  # in a thread of its own
+    assert [c["body"] for c in helped] == ["@agent check the proof in section 2", "The proof holds."]  # a thread of its own
     assert sent["uuid"] == worker.message_id(helped[1]["id"]) and "The proof holds." in sent["message"]["content"]
-    assert [c["body"] for c in comments_of(local, thread)][1:] == ["Asked a helper to check the proof.", "Written up; the proof holds."]
+    assert [c["body"] for c in comments_of(local, thread)][1:] == ["Asked an agent to check the proof.", "Written up; the proof holds."]
     assert listed["run"]["status"] == "answered" and listed["run"]["lead"] == lead["id"] and listed["page_title"]
 
 
-def test_helpers_cant_ask_helpers_and_outside_a_team_folder_a_helper_waits_for_the_person(content: Path, certs: str, tmp_path: Path):
+def asked_thread(local: TestClient, run: dict) -> str:
+    """The thread a run was asked in."""
+    return next(t["id"] for t in local.get(comments_url()).json() if any(r["id"] == run["id"] for r in t["runs"]))
+
+
+def test_one_layer_deep_a_reply_goes_on_with_the_same_agent_and_stopping_the_lead_stops_its_helpers(
+    content: Path, certs: str, tmp_path: Path
+):
     launcher = FakeLauncher(lambda run, command: None)
     app = make_hub(content, certs, tmp_path, launcher)
     agents = app.state.agents
     with TestClient(app) as local:
         local.post(comments_url(), json={"body": "@agent plan it"})
         wait_for(lambda: launcher.started)
-        waits = agents.ask_helper(key_of(launcher.started[0]), FOURIER, "Draft section 1", AGENT)
-        assert waits.status == "waiting"  # not a team folder: the person decides
-        local.put(f"/api/agent-teams/{FOURIER}")
-        helper = agents.ask_helper(key_of(launcher.started[0]), FOURIER, "Draft section 2", AGENT, choice=Choice("claude-haiku-5-5", "low"))
-        wait_for(lambda: len(launcher.started) == 2)
-        with pytest.raises(CantAskHelpers, match="helpers can't ask helpers"):
-            agents.ask_helper(key_of(launcher.started[1]), FOURIER, "Draft section 3", AGENT)
-        with pytest.raises(CantAskHelpers, match="in a new thread"):  # not in its own thread: one thread each
-            agents.ask_helper(key_of(launcher.started[0]), FOURIER, "Draft section 3", AGENT, thread=helper.thread, reply_to=helper.comment)
-        with pytest.raises(CantAskHelpers, match="key"):
-            agents.ask_helper("not-a-key", FOURIER, "Draft section 4", AGENT)
-        refused = call(app, "ask_helper", ask="Draft section 5")  # an agent that isn't one of this hub's runs
-        assert refused.is_error and "Only an @agent run of this hub" in str(refused.content)
         lead = launcher.started[0]["run"].id
-        local.post(f"/api/agent-runs/{lead}/stop")  # its team goes with it
+        with agents.asked_by(key_of(launcher.started[0])):
+            first = agents.comments.start(FOURIER, "@agent draft section 1", AGENT, None)
+        wait_for(lambda: len(launcher.started) == 2)
+        helper = launcher.started[1]["run"]
+        write(
+            tmp_path / "runs" / f"{helper.id}.jsonl", {**INIT, "session_id": "helper-1"}, {**result("Drafted."), "session_id": "helper-1"}
+        )
+        answer = wait_for(lambda: (c := comments_of(local, first.id))[1:] and c[1])
+        with agents.asked_by(key_of(launcher.started[1])):  # a helper's @agent starts nothing
+            agents.comments.start(FOURIER, "@agent draft section 3 for me", AGENT, None)
+        agents.comments.start(FOURIER, "@agent an agent without a run's key", AGENT, None)  # nor one Pagefellow doesn't run
+        with agents.asked_by(key_of(launcher.started[0])):  # a reply under the helper's answer: the same agent goes on
+            agents.comments.reply(FOURIER, first.id, "@agent now section 2", AGENT, parent=answer["id"])
+        wait_for(lambda: len(launcher.started) == 3)
+        time.sleep(0.3)
+        assert len(launcher.started) == 3
+        local.post(f"/api/agent-runs/{lead}/stop")
         stopped = {r["id"]: r["status"] for r in runs_on(local)}
         launcher.running.clear()
-    assert stopped[waits.id] == stopped[helper.id] == stopped[lead] == "stopped"
-    assert launcher.started[1]["command"][launcher.started[1]["command"].index("--model") + 1] == "claude-haiku-5-5"
+    going_on = launcher.started[2]
+    assert going_on["run"].lead == lead and going_on["command"][going_on["command"].index("--resume") + 1] == "helper-1"
+    assert stopped[lead] == stopped[going_on["run"].id] == "stopped" and stopped[helper.id] == "answered"
 
 
-def test_only_the_person_makes_team_folders_and_they_follow_their_folder(content: Path, certs: str, tmp_path: Path):
+def test_its_tools_say_the_usage_limits_and_there_are_no_team_tools(content: Path, certs: str, tmp_path: Path):
     app = make_hub(content, certs, tmp_path, None)
-    with TestClient(app) as local:
-        assert local.put("/api/agent-teams/notes/fourier").json() == ["notes/fourier"]
-        agents = app.state.agents
-        assert agents.team_of("notes/fourier") == "notes/fourier" and agents.team_of("notes/fourier/proof") == "notes/fourier"
-        assert agents.team_of("notes/other") is None
-        assert local.delete("/api/agent-teams/notes/fourier").json() == []
-        assert local.put("/api/agent-teams/notes/nothing-here").status_code == 404
+    with TestClient(app):
         names = [tool.name for tool in asyncio.run(tools_of(app)).tools]
-    assert "ask_helper" in names and "usage_limits" in names and not any("team" in name for name in names)
+    assert "usage_limits" in names and "ask_helper" not in names
 
 
 async def tools_of(app):

@@ -18,7 +18,7 @@ const GROUPS: Group[] = ["needs-you", "working", "open", "resolved"];
 
 /** Why a thread is where it is, in a few words (with an icon where it's shown). */
 export type Reason =
-  | { kind: "asks"; asker: string; helper: boolean } // a guest's ask, or an agent's helper, waits for the person's OK
+  | { kind: "asks"; asker: string } // a guest's ask waits for the person's OK
   | { kind: "cold" } // a follow-up waits: its conversation went cold
   | { kind: "suggestion" }
   | { kind: "failed" }
@@ -89,7 +89,7 @@ export function sort(item: InboxThread): Sorted {
   if (thread.resolved) return placed("resolved", { kind: "resolved" });
 
   const waiting = runs.find((r) => r.status === "waiting");
-  if (waiting) return placed("needs-you", { kind: "asks", asker: waiting.asker, helper: !!waiting.lead });
+  if (waiting) return placed("needs-you", { kind: "asks", asker: waiting.asker });
   if (runs.some((r) => r.status === "cold")) return placed("needs-you", { kind: "cold" });
   if (thread.suggestion && !thread.suggestion.outcome) return placed("needs-you", { kind: "suggestion" });
   const running = runs.find((r) => r.status === "running");

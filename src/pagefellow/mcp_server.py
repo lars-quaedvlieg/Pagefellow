@@ -16,6 +16,7 @@ import functools
 import inspect
 import tempfile
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
@@ -26,7 +27,7 @@ from pydantic import BaseModel, Field
 
 from pagefellow import views
 from pagefellow.anchors import resolve
-from pagefellow.brand import AGENT_HEADER, NAME, SHORT_NAME
+from pagefellow.brand import AGENT_HEADER, NAME, RUN_HEADER, SHORT_NAME
 from pagefellow.citations import citations_in
 from pagefellow.comments import AmbiguousQuote, Comment, CommentStore, QuoteNotFound, Thread, ThreadNotFound, UnknownParent, parent_of
 from pagefellow.connectors import ConfigError, Connector, ConnectorError
@@ -147,6 +148,11 @@ def agent_of(ctx: Context) -> Author:
         given = params.client_info.name if params and params.client_info else ""
         name = given.replace("-", " ").replace("_", " ").strip().title()  # claude-code → Claude Code
     return Author(name or "An agent", agent=True)
+
+
+def run_key_of(ctx: Context) -> str:
+    """The key an @agent run's agent comes with (`RUN_HEADER`): what it writes is known to be its run's ("" if none)."""
+    return (ctx.headers or {}).get(RUN_HEADER.lower(), "").strip()
 
 
 def page_path(path: str) -> str:
@@ -370,6 +376,10 @@ def build(
     def tool(annotations: ToolAnnotations) -> Callable[[Callable], Callable]:
         return lambda fn: server.tool(annotations=annotations)(explained(fn))
 
+    def asking(ctx: Context) -> AbstractContextManager[None]:
+        """While an agent's comment is posted: whose run it is, so its @agent asks another agent (`Agents.asked_by`)."""
+        return agents.asked_by(run_key_of(ctx)) if agents else nullcontext()
+
     # -- Pages
 
     @tool(READS)
@@ -522,7 +532,8 @@ def build(
         first occurrence), or on the whole page without one."""
         path = page_path(page)
         author = agent_of(ctx)
-        thread = comments.start_on_quote(path, body, author, quote) if quote else comments.start(path, body, author, None)
+        with asking(ctx):  # it may ask @agent: another agent answers (`Agents.asked_by`)
+            thread = comments.start_on_quote(path, body, author, quote) if quote else comments.start(path, body, author, None)
         return thread_view(path, thread, store.get(path).content)
 
     @tool(WRITES)
@@ -540,7 +551,9 @@ def build(
         that comment's branch (a new branch, if that comment has replies already). Without it, the
         reply follows the thread's newest comment, whichever branch that's in."""
         path = page_path(page)
-        return thread_view(path, comments.reply(path, thread, body, agent_of(ctx), parent=reply_to), store.get(path).content)
+        with asking(ctx):
+            replied = comments.reply(path, thread, body, agent_of(ctx), parent=reply_to)
+        return thread_view(path, replied, store.get(path).content)
 
     @tool(WRITES)
     def resolve_comment(page: str, thread: str, ctx: Context) -> ThreadView:

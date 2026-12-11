@@ -72,15 +72,10 @@ describe("where a thread goes", () => {
       runs: [run("waiting", 1, { asker: "ada@example.com", guest: true })],
       read: at(5),
     });
-    expect(sort(held)).toMatchObject({ group: "needs-you", reason: { kind: "asks", asker: "ada@example.com", helper: false } });
+    expect(sort(held)).toMatchObject({ group: "needs-you", reason: { kind: "asks", asker: "ada@example.com" } });
   });
 
-  it("a helper an agent asked outside a team folder waits for an OK; a run the usage limit stopped is still at work", () => {
-    const asked = [comment("c1", { name: "Agent", agent: true, guest: false }, 1, "Check the proof")];
-    expect(sort(item(asked, { runs: [run("waiting", 1, { lead: "r0" })], read: at(5) }))).toMatchObject({
-      group: "needs-you",
-      reason: { kind: "asks", helper: true },
-    });
+  it("a run the usage limit stopped is still at work", () => {
     const limited = run("limited", 1, { resumes: "2026-12-08T13:50:00+00:00" });
     expect(sort(item([comment("c1", ME, 1, "@agent go")], { runs: [limited], read: at(5) }))).toMatchObject({
       group: "working",

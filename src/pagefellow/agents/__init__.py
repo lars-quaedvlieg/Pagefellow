@@ -65,6 +65,11 @@ class Agents:
         the answer it follows ran with, or the asker's default)."""
         return nullcontext()
 
+    def asked_by(self, key: str) -> AbstractContextManager[None]:
+        """While an agent's comment is posted through Pagefellow's MCP server: `key`, the key it came with
+        (its run's, if Pagefellow runs it), so a comment of one that asks @agent asks another (here nothing does)."""
+        return nullcontext()
+
     def origin_of(self, page: str, thread: str, comment: str) -> "Origin":
         """An agent's answer, for a new thread to go on from; NotAnAnswer if it isn't one (here nothing is)."""
         raise NotAnAnswer(page, thread, comment)

@@ -80,8 +80,7 @@ export function AgentRunStatus({ run, onAction, atEnd }: Props) {
   const [open, setOpen] = useState(false); // its steps, on a clock
   const look = goesOn(run) ? GOES_ON[atEnd ? "end" : "ask"] : LOOK[run.status];
   const Icon = look.icon;
-  const asking = run.lead ? "An agent asks a helper" : `${run.asker} asks the agent`;
-  const word = run.status === "waiting" ? (guest ? "Waiting for the owner's OK" : asking) : look.word;
+  const word = run.status === "waiting" ? (guest ? "Waiting for the owner's OK" : `${run.asker} asks the agent`) : look.word;
   const [helpersOpen, setHelpersOpen] = useState(false);
   const act = (action: RunAction) => (event: React.MouseEvent) => {
     event.stopPropagation();
@@ -291,7 +290,7 @@ function Limited({ run }: { run: AgentRun }) {
   return <p className="w-full pl-5 text-muted-foreground">{said}</p>;
 }
 
-/** The helpers a run's agent asked (an agent team): how far each is, and its thread. */
+/** The helpers a run's agent asked (@agent in its comments): how far each is, and its thread. */
 function Helpers({ run }: { run: AgentRun }) {
   const [helpers, setHelpers] = useState<AgentHelper[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);

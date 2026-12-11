@@ -44,7 +44,7 @@ class Run:
     model: str | None = None  # what it runs with (None: asked before that could be chosen: the program's own setting)
     effort: Effort | None = None
     schedule: str | None = None  # the scheduled task it's a run of (`pagefellow.agents.schedules`)
-    lead: str | None = None  # a helper's: the run whose agent asked it (in an agent team)
+    lead: str | None = None  # a helper's: the run whose agent asked it (@agent in its comment)
     told: str | None = None  # a helper's: when what came of it went to its lead
     resumes: str | None = None  # stopped by the plan's usage limit (`limited`): when that resets
     carry_on: bool = False  # the usage limit cut it off: it goes on from its own conversation so far
@@ -105,7 +105,3 @@ class RunNotFound(LookupError):
 class CantChangeRun(ValueError):
     def __init__(self, run: Run, wanted: str):
         super().__init__(f"This run is {run.status}: it can't be {wanted}")
-
-
-class CantAskHelpers(ValueError):
-    """An agent asked for a helper where it can't: it's a helper itself, not at work, or not one of this hub's runs."""

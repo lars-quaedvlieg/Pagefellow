@@ -123,6 +123,11 @@ MIGRATIONS: list[list[str]] = [
         "CREATE TABLE agent_teams (path TEXT PRIMARY KEY, created TEXT NOT NULL)",
         "CREATE TABLE agent_options (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
     ],
+    [
+        # Agent teams' folders taken out again the same night (the person: no hard limits for now): an agent
+        # asks another with @agent in a comment it writes, anywhere.
+        "DROP TABLE IF EXISTS agent_teams",
+    ],
 ]
 
 
@@ -263,7 +268,7 @@ class State:
         return []  # not in the history
 
     def _folders_moved(self, moved: Callable[[str], str]) -> list[tuple[str, tuple]]:
-        """Folder shares and agent teams follow their folder when it (or a folder it's in) moves: where would a path in it go?"""
+        """Folder shares follow their folder when it (or a folder it's in) moves: where would a path in it go?"""
         statements = []
         for (folder,) in self.rows("SELECT DISTINCT path FROM shares WHERE kind = 'folder' AND path != ''"):
             probe = f"{folder}/\0"
@@ -272,10 +277,6 @@ class State:
                     (f"UPDATE OR REPLACE {table} SET path = ? WHERE kind = 'folder' AND path = ?", (after[:-2], folder))
                     for table in ("shares", "share_people")
                 ]
-        for (folder,) in self.rows("SELECT path FROM agent_teams"):  # agent teams too (`pagefellow.agents.runs`)
-            probe = f"{folder}/\0"
-            if (after := moved(probe)) != probe and after.endswith("/\0"):
-                statements.append(("UPDATE OR REPLACE agent_teams SET path = ? WHERE path = ?", (after[:-2], folder)))
         return statements
 
     def deleted(self, pages: list[str]) -> list[Path]:

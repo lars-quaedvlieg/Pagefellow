@@ -444,15 +444,8 @@ export const getRunNow = (run: string) => request<RunNow>(`/api/agent-runs/${enc
 
 export type AgentHelper = Schemas["AgentHelper"];
 
-/** The helpers an ask's agent asked, in an agent team (needs a connection). */
+/** The helpers an ask's agent asked, with @agent in its comments (needs a connection). */
 export const getRunHelpers = (run: string) => request<AgentHelper[]>(`/api/agent-runs/${encodeURIComponent(run)}/helpers`);
-
-/** The folders that are agent teams, where an agent at work asks helpers without the person's OK (needs a connection). */
-export const getAgentTeams = () => request<string[]>("/api/agent-teams");
-
-/** Makes a folder an agent team, or no longer: the teams as they are then (needs a connection). */
-export const setAgentTeam = (folder: string, on: boolean) =>
-  request<string[]>(`/api/agent-teams/${encodePath(folder)}`, { method: on ? "PUT" : "DELETE" });
 
 // ---- The inbox: every thread on every page (the person's) ------------------------------------
 

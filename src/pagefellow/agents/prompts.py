@@ -47,24 +47,29 @@ STEER = (
 )
 
 
-# Agent teams (2026-12-11): in a folder the person made a team, an agent at work may ask helpers, as many
-# as it sees fit (the person's call: no caps; the plan's usage limit is what it spends, and it can look).
-# Helpers can't ask helpers of their own.
-TEAM = (
-    "This page is in an agent team folder (`{folder}`): you may ask helper agents to work on parts of this "
-    "alongside you, with the `ask_helper` tool (helpers run with {helper} unless you choose). Each answers in "
-    "a comment thread of its own, and its answer comes back to you here as a message. Your run stays open "
-    "until every helper you asked has answered: if you have nothing else to do meanwhile, end your turn (what "
-    "you write then is posted in the thread as a note on how far you are), and go on when their answers come. "
-    "There's no cap on how many you ask, but they all spend the plan's usage limit: `usage_limits` says how much "
-    "is left. Helpers can't ask helpers. Your final message, once their answers are in, is your answer here."
+# An agent asks agents (2026-12-11): @agent in a comment it writes, as many as it sees fit, anywhere (the
+# person's call: no caps, no hard limits; the plan's usage limit is what it spends, and it can look). One
+# layer deep: the agents it asks can't ask agents. Who answers is the thread's business: a new thread is a
+# new agent; a reply goes on with the agent that answered above it (the person: "make sure the agents are
+# aware that new threads are new identities and same threads are the same").
+ASKING = (
+    "You can ask other agents to work alongside you: write a comment that asks @agent (add_comment, or "
+    "reply_to_comment), as many as you see fit. Who answers follows the thread, as for the person: "
+    "**a new thread is a new agent**, which knows only what that thread says (write the ask to stand alone); "
+    "**a reply in a thread is the same agent going on**: the one that answered above it, with everything it did "
+    "and knows (reply under a helper's answer to go on with that helper). So don't ask in your own thread: that "
+    "would be a copy of you from before this ask. Helpers run with {helper}. Each one's answer comes back to you "
+    "here as a message, and your run stays open until every helper you asked has answered: if you have nothing "
+    "else to do meanwhile, end your turn (what you write then is posted as a note on how far you are), and go on "
+    "when their answers come. They all spend the plan's usage limit: `usage_limits` says how much is left. The "
+    "agents you ask can't ask agents themselves. Write @agent outside code only when you mean to ask one."
 )
 
 HELPER = (
-    "You're a helper in an agent team: an agent at work on {where} asked you this, in a thread of its own. "
-    "Your final message is posted there, and goes back to that agent as a message: make it everything it needs "
-    "from you, since it can't ask you anything mid-way (it can reply to your answer, to go on from it). "
-    "You can't ask helpers yourself."
+    "You're a helper: an agent at work on {where} asked you this. Your final message is posted in this thread, "
+    "and goes back to that agent as a message: make it everything it needs from you, since it can't ask you "
+    "anything mid-way (it can reply to your answer, to go on with you). You can't ask other agents: an @agent "
+    "you write starts nothing."
 )
 
 HELPER_ANSWERED = (
@@ -85,9 +90,9 @@ CARRY_ON = (
 )
 
 
-def team(folder: str, helper: str) -> str:
-    """What a run in an agent team folder is told of asking helpers."""
-    return TEAM.format(folder=folder, helper=helper)
+def asking(helper: str) -> str:
+    """What a run is told of asking other agents (`helper`: what they run with, in words)."""
+    return ASKING.format(helper=helper)
 
 
 def helper(where: str) -> str:
@@ -189,7 +194,7 @@ def ask_prompt(
     `new` to the conversation it forks (`unseen`), or all of them. `before`: the session of an earlier
     conversation it starts afresh from. `moved`: where the answer is that its conversation forks from, in
     another thread (in words). `at_work`: the runs still at work on what it's about. `program`: what runs it.
-    `role`: what it is in an agent team, if anything (`team`, `helper`)."""
+    `role`: what it's told of asking other agents, or of being a helper (`asking`, `helper`)."""
     still = _still_at_work(at_work or [], thread, branch) + (f"{role}\n\n" if role else "")
     if moved is not None:
         return (

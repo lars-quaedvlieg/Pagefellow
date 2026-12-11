@@ -245,7 +245,7 @@ const REASONS: Record<Reason["kind"], { icon: LucideIcon; tone?: string; spin?: 
 function reasonText(reason: Reason): string {
   switch (reason.kind) {
     case "asks":
-      return reason.helper ? "An agent asks a helper: waits for your OK" : `${reason.asker} asks the agent: waits for your OK`;
+      return `${reason.asker} asks the agent: waits for your OK`;
     case "cold":
       return "Follow-up held: its conversation went cold";
     case "suggestion":

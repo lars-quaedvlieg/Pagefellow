@@ -30,12 +30,11 @@ by default), in a systemd unit of its own — whose last message is posted as it
   conversation that is given the thread and where the old one's transcript is (`fresh`), which later
   asks in the thread then continue.
 
-- **Agent teams**: in a folder the person made a team (`agent_teams`, only from the app: an agent can't make
-  one), an agent at work may ask helpers (`ask_helper`, its MCP tool), as many as it sees fit (the person's
-  call, 2026-12-11: no caps; they spend the plan's usage limit, which it can look up: `usage`). Each is a
-  run of its own in a thread of its own, with the helpers' default unless the agent chooses; what came of
-  it goes back to the agent that asked (`_tell_lead`), which answers once all have. Outside a team folder
-  a helper waits for the person's OK. Helpers can't ask helpers. Stopping a run stops its helpers.
+- **An agent asks agents** with `@agent` in a comment it writes (`_asked_by_agent`), as many as it sees fit,
+  anywhere (the person's call, 2026-12-11: no caps, no hard limits; they spend the plan's usage limit, which
+  it can look up: `usage`). Each, a helper, is a run of its own, with the helpers' default; what came of it
+  goes back to the agent that asked (`_tell_lead`), which answers once all have. One layer deep: a helper's
+  `@agent` starts nothing. Stopping a run stops its helpers.
 - **The plan's usage limit**: a run it stops waits (`limited`) and goes on by itself once it resets
   (`go_on_after_limit`), unless the person turned that off (`after_limit`); then they choose when (`resume`).
 
@@ -45,6 +44,7 @@ the threads they see, and what it's doing only for their own (`Run.seen_by`).
 
 import asyncio
 import contextlib
+import contextvars
 import copy
 import re
 import secrets
@@ -58,12 +58,12 @@ from fastapi import FastAPI
 from pagefellow.agents import CHANGED, Agents, NotAnAnswer, routes, tools
 from pagefellow.agents.config import AgentsConfig
 from pagefellow.agents.program import Asker, Choice, UnknownChoice, Window
-from pagefellow.agents.run import AT_WORK, COLUMNS, OVER, UNFINISHED, CantAskHelpers, CantChangeRun, Run, RunNotFound, Steer, now, run_of
+from pagefellow.agents.run import AT_WORK, COLUMNS, OVER, UNFINISHED, CantChangeRun, Run, RunNotFound, Steer, now, run_of
 from pagefellow.agents.schedules import Schedules
 from pagefellow.agents.schemas import AgentAsk, AgentChoice, AgentRun, Effort, Status
 from pagefellow.agents.steps import Timeline
 from pagefellow.agents.worker import Worker, key_hash
-from pagefellow.comments import Comment, CommentStore, Origin, Thread, ThreadNotFound, new_id, parent_of, path_to
+from pagefellow.comments import Comment, CommentStore, Origin, Thread, ThreadNotFound, parent_of, path_to
 from pagefellow.history import Author
 from pagefellow.pages import PageNotFound, PageStore
 from pagefellow.sharing import Shares
@@ -74,6 +74,10 @@ THEN_STOPPED = "then stopped"  # an answered run's activity: what it went on wit
 _MENTION = re.compile(r"(?<![\w@/.-])@agent\b(?!-)", re.IGNORECASE)
 _FENCED = re.compile(r"^ {0,3}(```|~~~).*?^ {0,3}\1", re.MULTILINE | re.DOTALL)
 _INLINE_CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
+
+
+# While an agent's comment is posted through Pagefellow's MCP server: the key of the run that wrote it (`asked_by`).
+_ASKING: contextvars.ContextVar[str | None] = contextvars.ContextVar("asking", default=None)
 
 
 def mentions_agent(body: str) -> bool:
@@ -177,7 +181,10 @@ class AgentRuns(Agents):
     def noticed(self, page: str, thread: Thread, comment: Comment) -> None:
         """A new comment: if it asks @agent, and its author may, a run waits or is queued. (A scheduled
         task's comment is its run's ask whatever it says: `Schedules` makes that run.)"""
-        if comment.author.agent or comment.schedule or not mentions_agent(comment.body):
+        if comment.schedule or not mentions_agent(comment.body):
+            return
+        if comment.author.agent:
+            self._asked_by_agent(page, thread, comment)
             return
         status: Status = "queued"
         if comment.author.guest:
@@ -374,7 +381,7 @@ class AgentRuns(Agents):
         if self.worker:
             self.worker.stop(stopped)
         for helper in self.select(f"lead = ? AND status IN ({', '.join('?' * len(UNFINISHED))})", run_id, *UNFINISHED):
-            with contextlib.suppress(CantChangeRun):  # its team goes with it
+            with contextlib.suppress(CantChangeRun):  # the helpers it asked go with it
                 self.stop(helper.id)
         return stopped
 
@@ -444,74 +451,34 @@ class AgentRuns(Agents):
             return self.program.choice(model, effort) if model and effort else None
         return None
 
-    # ---- Agent teams ------------------------------------------------------------------------------------------
+    # ---- An agent asks agents --------------------------------------------------------------------------------
 
-    def teams(self) -> list[str]:
-        """The folders the person made agent teams ("" is the whole hub)."""
-        return [path for (path,) in self.state.rows("SELECT path FROM agent_teams ORDER BY path")]
-
-    def set_team(self, page: str, on: bool) -> list[str]:
-        """Makes a page's folder an agent team, or no longer: the page and every page inside it (a page
-        without pages inside yet: also those it gets)."""
+    @contextlib.contextmanager
+    def asked_by(self, key: str) -> Generator[None]:
+        token = _ASKING.set(key or None)
         try:
-            folder = self.store.get(page).path.removesuffix("index").removesuffix("/") if page else ""
-        except PageNotFound:  # a folder whose own page isn't written yet
-            if not self.store.is_folder(page):
-                raise
-            folder = page
-        if on:
-            self.state.run(("INSERT OR IGNORE INTO agent_teams (path, created) VALUES (?, ?)", (folder, now())))
-        else:
-            self.state.run(("DELETE FROM agent_teams WHERE path = ?", (folder,)))
-        return self.teams()
+            yield
+        finally:
+            _ASKING.reset(token)
 
-    def team_of(self, page: str) -> str | None:
-        """The team folder a page is in, if any (the innermost)."""
-        found = [folder for folder in self.teams() if folder in ("", page) or page.startswith(f"{folder}/")]
-        return max(found, key=len) if found else None
-
-    def by_key(self, key: str) -> Run:
-        """The run whose agent has this key to Pagefellow's MCP server (`Worker._begin`)."""
+    def by_key(self, key: str) -> Run | None:
+        """The run whose agent has this key to Pagefellow's MCP server (`Worker._begin`), if any."""
         found = self.select("key = ?", key_hash(key)) if key else []
-        if not found:
-            raise CantAskHelpers("Only an @agent run of this hub can ask helpers (its key wasn't given, or isn't known)")
-        return found[0]
+        return found[0] if found else None
 
-    def ask_helper(
-        self, key: str, page: str, ask: str, by: Author, thread: str = "", reply_to: str = "", choice: Choice | None = None
-    ) -> Run:
-        """An agent at work asks a helper: its ask goes in a comment (a new thread on `page`, or a reply in
-        `thread`, after `reply_to`), and a run of its own answers it, which comes back to the agent that asked.
-        In a team folder it's queued; elsewhere it waits for the person's OK."""
-        lead = self.by_key(key)
-        if lead.lead:
-            raise CantAskHelpers("You're a helper: helpers can't ask helpers. Say in your answer what else is needed")
-        if lead.status not in AT_WORK:
-            raise CantAskHelpers(f"This run is {lead.status}: only a run at work can ask helpers")
-        if not self.program.takes_messages:
-            raise CantAskHelpers(f"{self.program.name} can't take messages while it works: helpers' answers couldn't reach it")
-        path = self.store.get(page or lead.path).path
-        if thread and not self._helpers_answer(lead, path, thread, reply_to):
-            raise CantAskHelpers(
-                "Ask each helper in a new thread (leave `thread` empty). `thread` and `reply_to` are only to go on from"
-                " a helper's answer: its thread, and its answer's comment id"
-            )
-        comment = new_id()
-        if thread:
-            found = self.comments.reply(path, thread, ask, by, comment_id=comment, parent=reply_to or None)
-        else:
-            found = self.comments.start(path, ask, by, None, comment_id=comment)
-        status: Status = "queued" if self.team_of(path) is not None else "waiting"
-        choice = choice or self.defaults()["helper"]
-        made = Run(secrets.token_hex(6), path, found.id, comment, lead.asker, lead.guest, status, now(), lead=lead.id)
-        return self.add(replace(made, model=choice.model, effort=choice.effort))
-
-    def _helpers_answer(self, lead: Run, page: str, thread: str, comment: str) -> bool:
-        """Whether a comment is the answer of one of this run's helpers (to go on from, in its thread)."""
-        helpers = {run.id for run in self.select("lead = ? AND path = ? AND thread = ?", lead.id, page, thread)}
-        with contextlib.suppress(ThreadNotFound):
-            return any(c.id == comment and c.run in helpers for c in self.comments.thread(page, thread).comments)
-        return False
+    def _asked_by_agent(self, page: str, thread: Thread, comment: Comment) -> None:
+        """An agent's comment asks @agent: if a run of this hub at work wrote it (its key came with it, `asked_by`),
+        and it isn't a helper itself, a helper answers it, straight away, wherever it is. A reply that reaches an
+        agent at work on its branch steers it, as a person's does, unless that's the run that wrote it."""
+        lead = self.by_key(_ASKING.get() or "")
+        if lead is None or lead.lead or lead.status not in AT_WORK or not self.program.takes_messages:
+            return  # not one of this hub's runs, a helper (one layer deep), or one that couldn't take what comes back
+        at_work = self._at_work_above(page, thread, comment)
+        if at_work and at_work.id != lead.id and self._steer(at_work, comment):
+            return
+        choice = self.defaults()["helper"]
+        made = Run(secrets.token_hex(6), page, thread.id, comment.id, lead.asker, lead.guest, "queued", now(), lead=lead.id)
+        self.add(replace(made, model=choice.model, effort=choice.effort))
 
     def helpers_of(self, run_id: str) -> list[Run]:
         """The helpers a run asked, oldest first."""

@@ -21,8 +21,8 @@ export function AgentDefaults() {
       <DefaultRow label="Helpers" value={settings.helper} settings={settings} disabled={!online} onChange={save("helper")} />
       <p className="text-xs text-muted-foreground">
         What @agent runs with unless the asker chooses in the comment box; a follow-up keeps what the answer it follows used. Guests choose
-        too, starting from theirs; helpers are what an agent asks in an agent team folder, unless it chooses. Every ask uses your plan.
-        Saved on Pagefellow, for all your devices
+        too, starting from theirs; helpers are the agents an agent asks with @agent in its comments. Every ask uses your plan. Saved on
+        Pagefellow, for all your devices
         {online ? "." : ": changing them needs a connection."}
       </p>
       <label className="flex items-center justify-between gap-3 text-sm">

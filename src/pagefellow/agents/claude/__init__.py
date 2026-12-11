@@ -32,7 +32,7 @@ EFFORTS: tuple[Effort, ...] = get_args(Effort)
 DEFAULTS: dict[Asker, Choice] = {
     "person": Choice("claude-opus-5-5", "xhigh"),
     "guest": Choice("claude-sonnet-5-5", "low"),
-    "helper": Choice("claude-sonnet-5-5", "medium"),  # helpers in an agent team, unless the agent that asks chooses
+    "helper": Choice("claude-sonnet-5-5", "medium"),  # helpers: the agents an agent asks with @agent in its comments
 }
 
 # ---- A conversation's cache ----------------------------------------------------------------------------

@@ -42,15 +42,15 @@ class AgentDefaults(BaseModel):
 
 
 class AgentSettingsChange(AgentDefaults):
-    """What the person sets: the defaults, and (not given: as they are) what helpers run with unless the
-    agent that asks them chooses, and whether a run the plan's usage limit stopped goes on by itself once it resets."""
+    """What the person sets: the defaults, and (not given: as they are) what helpers run with (the agents an
+    agent asks), and whether a run the plan's usage limit stopped goes on by itself once it resets."""
 
     helper: AgentChoice | None = None
     after_limit: bool | None = None
 
 
 class AgentSettings(AgentDefaults):
-    helper: AgentChoice  # what helpers in an agent team run with, unless the agent that asks them chooses
+    helper: AgentChoice  # what helpers run with: the agents an agent asks with @agent in its comments
     after_limit: bool  # a run the plan's usage limit stopped goes on by itself once it resets
     models: list[AgentModel]  # what may be chosen, most capable first
     efforts: list[Effort]  # least first
@@ -79,7 +79,7 @@ class AgentRun(BaseModel):
     model: str | None  # what it runs with (None: asked before that could be chosen: Claude Code's own setting)
     effort: Effort | None
     schedule: str | None = None  # the scheduled task it's a run of
-    lead: str | None = None  # a helper's: the run whose agent asked it (an agent team)
+    lead: str | None = None  # a helper's: the run whose agent asked it (@agent in its comment)
     resumes: str | None = None  # limited: when the plan's usage limit resets
     session: str | None  # its conversation, as the agent program knows it (`AgentSettings.terminal` goes on with it)
     created: str
@@ -92,7 +92,7 @@ class AgentRun(BaseModel):
     note: str | None = None  # its latest progress note
     more: int | None = None  # other tool calls going on at the same time
     steers: list[AgentSteer] = []  # the replies that reached it while it worked
-    helpers: int = 0  # how many helpers its agent asked (an agent team): `/agent-runs/{run}/helpers` lists them
+    helpers: int = 0  # how many helpers its agent asked (@agent in its comments): `/agent-runs/{run}/helpers` lists them
 
 
 class UsageWindow(BaseModel):
@@ -105,7 +105,7 @@ class UsageWindow(BaseModel):
 
 
 class AgentHelper(BaseModel):
-    """A helper an agent asked, where it was asked, and how far it is (an agent team)."""
+    """A helper an agent asked (@agent in its comment), where it was asked, and how far it is."""
 
     page: str
     page_title: str

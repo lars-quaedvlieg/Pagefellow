@@ -19,10 +19,10 @@ one made on a hub without a worker (the dev hub) is run by the one that has it.
   next step. What it writes right after is posted as its reply to that comment. A turn that ends while such
   a message is still on its way isn't its answer: it's posted, and the turn that takes the message in
   follows. Once it has answered, its input ends: a later ask goes on from its answer, as a run of its own.
-- **Agent teams**: each run has a key of its own to Pagefellow's MCP server (`RUN_HEADER`), so what it asks is
-  known to be its. A run that asked helpers (`AgentRuns.ask_helper`) gets what came of each as a message on
-  its input, like a reply, and hasn't answered until every one has come (a turn that ends before is a note
-  on how far it is).
+- **An agent asks agents**: each run has a key of its own to Pagefellow's MCP server (`RUN_HEADER`), so a
+  comment it writes is known to be its, and its @agent asks a helper (`AgentRuns.asked_by`). A run that asked
+  helpers gets what came of each as a message on its input, like a reply, and hasn't answered until every one
+  has come (a turn that ends before is a note on how far it is).
 - **The plan's usage limit**: a turn that fails because it's reached doesn't fail the run: it waits
   (`limited`) until the limit resets, then goes on from its own conversation (`AgentRuns.go_on_after_limit`).
   The program's log says how much of the limit is used as it goes: the latest is kept (`limits`), for agents to see.
@@ -267,7 +267,7 @@ class Worker:
             new = unseen(branch, answer, comment)
         elif answer:
             before = answer.session
-        role = self._role(run, page.path)
+        role = self._role(run)
         if carry_on:
             prompt = prompts.carry_on(page.path, thread.id, self._when_limited(run))
         elif due:
@@ -297,9 +297,9 @@ class Worker:
         )
         return started, prompt, session
 
-    def _role(self, run: Run, page: str) -> str:
-        """What a run is told of its part in an agent team: a helper, who asked it; a run in a team folder
-        (asked by the person, or a scheduled task's) that it may ask helpers."""
+    def _role(self, run: Run) -> str:
+        """What a run is told of asking other agents: a helper, who asked it (it can't ask); any other (asked by
+        the person, or a scheduled task's), that it may, if what they say can reach it."""
         if run.lead:
             try:
                 lead = self.runs.get(run.lead)
@@ -307,10 +307,9 @@ class Worker:
             except RunNotFound:
                 where = "another comment thread"
             return prompts.helper(where)
-        if self.program.takes_messages and (folder := self.runs.team_of(page)) is not None:
+        if self.program.takes_messages:
             choice = self.runs.defaults()["helper"]
-            helper = f"{self.program.models.get(choice.model, choice.model)}, {choice.effort} effort"
-            return prompts.team(folder or "the whole hub", helper)
+            return prompts.asking(f"{self.program.models.get(choice.model, choice.model)}, {choice.effort} effort")
         return ""
 
     def _when_limited(self, run: Run) -> str:

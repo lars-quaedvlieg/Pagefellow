@@ -12,7 +12,8 @@ from pagefellow.agents.program import Choice
 from pagefellow.agents.schemas import Effort, Phase, Status
 from pagefellow.brand import SHORT_NAME
 
-UNFINISHED: tuple[Status, ...] = ("waiting", "cold", "queued", "running")
+UNFINISHED: tuple[Status, ...] = ("waiting", "cold", "limited", "queued", "running")
+OVER: tuple[Status, ...] = ("answered", "failed", "stopped", "declined")  # a helper's: what came of it goes to its lead
 AT_WORK: tuple[Status, ...] = ("queued", "running")  # until it answers: a reply asking @agent on its branch reaches it (`Steer`)
 
 
@@ -43,6 +44,10 @@ class Run:
     model: str | None = None  # what it runs with (None: asked before that could be chosen: the program's own setting)
     effort: Effort | None = None
     schedule: str | None = None  # the scheduled task it's a run of (`pagefellow.agents.schedules`)
+    lead: str | None = None  # a helper's: the run whose agent asked it (in an agent team)
+    told: str | None = None  # a helper's: when what came of it went to its lead
+    resumes: str | None = None  # stopped by the plan's usage limit (`limited`): when that resets
+    carry_on: bool = False  # the usage limit cut it off: it goes on from its own conversation so far
     # What it's doing now, while it runs or goes on after its answer (`pagefellow.agents.steps.Now`; not in the database)
     phase: Phase | None = None
     since: str | None = None  # when that began
@@ -50,6 +55,7 @@ class Run:
     note: str | None = None  # its latest progress note
     more: int = 0  # other tool calls going on at the same time
     steers: tuple[Steer, ...] = ()  # the replies that reached it while it worked (`AgentRuns.steers_of`; not in its row)
+    helpers: int = 0  # how many helpers it asked (`AgentRuns.with_steers`; not in its row)
 
     @property
     def unit(self) -> str:
@@ -75,14 +81,15 @@ class Run:
 
 COLUMNS = (
     *("id", "path", "thread", "comment", "asker", "guest", "status", "created", "activity", "session", "started", "finished"),
-    *("fresh", "model", "effort", "schedule"),
+    *("fresh", "model", "effort", "schedule", "lead", "told", "resumes", "carry_on"),
 )
 
 
 def run_of(row: tuple[Any, ...]) -> Run:
     """A row of `agent_runs` (its `COLUMNS`)."""
     kept: dict[str, Any] = dict(zip(COLUMNS, row, strict=True))
-    kept["guest"], kept["fresh"] = bool(kept["guest"]), bool(kept["fresh"])  # sqlite keeps them as 0 and 1
+    for flag in ("guest", "fresh", "carry_on"):  # sqlite keeps them as 0 and 1
+        kept[flag] = bool(kept[flag])
     return Run(**kept)
 
 
@@ -98,3 +105,7 @@ class RunNotFound(LookupError):
 class CantChangeRun(ValueError):
     def __init__(self, run: Run, wanted: str):
         super().__init__(f"This run is {run.status}: it can't be {wanted}")
+
+
+class CantAskHelpers(ValueError):
+    """An agent asked for a helper where it can't: it's a helper itself, not at work, or not one of this hub's runs."""

@@ -20,7 +20,7 @@ from pagefellow.agents.run import Run
 from pagefellow.agents.runs import AgentRuns, mentions_agent
 from pagefellow.agents.worker import AGENT
 from pagefellow.app import create_app
-from pagefellow.brand import AGENT_HEADER, SHORT_NAME
+from pagefellow.brand import AGENT_HEADER, RUN_HEADER, SHORT_NAME
 from pagefellow.comments import CommentStore
 from pagefellow.history import Author
 from pagefellow.pages import PageStore
@@ -188,7 +188,8 @@ def test_the_persons_ask_runs_with_full_access_and_its_answer_is_its_reply(conte
     assert "--dangerously-skip-permissions" in command and "--restricted" not in command
     assert "--session-id" in command and "--resume" not in command
     hub = json.loads(command[command.index("--mcp-config") + 1])["mcpServers"][SHORT_NAME]
-    assert hub["url"].endswith("/api/mcp") and hub["headers"] == {AGENT_HEADER: "Agent"}
+    key = hub["headers"].pop(RUN_HEADER)  # its own: what it writes is known to be its (agent teams)
+    assert hub["url"].endswith("/api/mcp") and hub["headers"] == {AGENT_HEADER: "Agent"} and len(key) >= 32
     assert started["cwd"] == Path.home()
     assert "what is this page about?" in started["prompt"] and FOURIER in started["prompt"]
     asked = thread["comments"][0]["id"]

@@ -12,3 +12,4 @@ NAME = "Pagefellow"  # for people: in the app's title and beside its pages, and 
 # the address on the changes agents make. `deploy/` goes by it too, for its units and folders.
 SHORT_NAME = "pagefellow"
 AGENT_HEADER = f"X-{SHORT_NAME.title()}-Agent"
+RUN_HEADER = f"X-{SHORT_NAME.title()}-Run"  # an @agent run's own key to the MCP server: what it writes is known to be its

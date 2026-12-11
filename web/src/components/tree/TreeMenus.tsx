@@ -11,6 +11,7 @@ import {
   Star,
   StarOff,
   UserPlus,
+  UsersRound,
   Trash2,
   type LucideIcon,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenuAction } from "@/components/ui/sidebar";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useAgentTeams } from "@/agents/teams";
 import { mayAddIn, useMe } from "@/me";
 import { folderOf } from "@/lib/pages";
 import { entriesOf, indexPageOf, isFolderPage, orderNameOf, ownPageOf, shareTargetOf, type Entry } from "@/lib/tree";
@@ -40,6 +42,7 @@ export type TreeAction =
   | { kind: "lock"; page: PageLink; locked: boolean } // for agents: they may read it, not change it
   | { kind: "share"; target: ShareTarget } // with people (guests): the Share dialog
   | { kind: "space"; folder: Folder; space: boolean }
+  | { kind: "team"; folder: Folder; team: boolean } // an agent team: agents at work there ask helpers without the person's OK
   | { kind: "step"; entry: Entry; parent: Folder; step: -1 | 1 }; // one place up or down in its folder
 
 /** The actions that open a dialog (the others happen at once). */
@@ -106,7 +109,7 @@ function pageItems(page: PageLink, parent: Folder | undefined, starred: boolean)
 }
 
 /** A folder is a page with pages inside: a page's items, for its own page, and its space. */
-function folderItems(folder: Folder, parent: Folder | undefined, starred: boolean): Item[] {
+function folderItems(folder: Folder, parent: Folder | undefined, starred: boolean, team: boolean | null): Item[] {
   const entry: Entry = { kind: "folder", folder };
   const page = indexPageOf(folder) ?? { path: ownPageOf(folder), title: folder.title, locked: false }; // not written yet
   return [
@@ -119,6 +122,15 @@ function folderItems(folder: Folder, parent: Folder | undefined, starred: boolea
       label: folder.space ? "Stop being a space" : "Make it a space",
       action: { kind: "space", folder, space: !folder.space },
     },
+    ...(team === null
+      ? []
+      : [
+          {
+            icon: UsersRound,
+            label: team ? "Stop being an agent team" : "Make it an agent team",
+            action: { kind: "team", folder, team: !team },
+          } satisfies Item,
+        ]),
     { icon: Pencil, label: "Rename…", action: { kind: "rename", entry }, separated: true },
     { icon: FolderInput, label: "Move to…", action: { kind: "move", entry } },
     ...stepItems(entry, parent),
@@ -224,13 +236,22 @@ interface FolderMenuProps {
   onAction: OnAction;
 }
 
+/** Whether a folder is an agent team, in its menu: null where agents aren't offered (a hub without them, a guest). */
+function useTeam(folder: Folder): boolean | null {
+  const { agents, guest } = useMe();
+  const teams = useAgentTeams(agents && !guest);
+  return teams && teams.includes(folder.path);
+}
+
 export function FolderMenu({ folder, parent, starred, onAction }: FolderMenuProps) {
-  return <ItemMenu label={`More for ${folder.title}`} items={folderItems(folder, parent, starred)} onAction={onAction} />;
+  const team = useTeam(folder);
+  return <ItemMenu label={`More for ${folder.title}`} items={folderItems(folder, parent, starred, team)} onAction={onAction} />;
 }
 
 export function FolderContextMenu({ children, ...props }: FolderMenuProps & { children: ReactNode }) {
+  const team = useTeam(props.folder);
   return (
-    <ItemContextMenu items={folderItems(props.folder, props.parent, props.starred)} onAction={props.onAction}>
+    <ItemContextMenu items={folderItems(props.folder, props.parent, props.starred, team)} onAction={props.onAction}>
       {children}
     </ItemContextMenu>
   );

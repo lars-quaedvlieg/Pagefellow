@@ -188,6 +188,10 @@ class PageStore:
             return False
         return directory.is_dir() and not directory.is_symlink()
 
+    def is_folder(self, path: str) -> bool:
+        """Whether there's a folder at `path` (pages inside it), its own page written or not."""
+        return self._is_folder(path)
+
     def _taken(self, path: str) -> bool:
         """Whether a page has that address already: a page's file, or a folder (whose page it is)."""
         return self._location(path).exists() or self._location(path, suffix="").exists()

@@ -28,6 +28,7 @@ const run = (id: string, comment: string, model: string): AgentRun => ({
   started: null,
   finished: null,
   steers: [],
+  helpers: 0,
 });
 
 // ask1 → ans1 → ask2 → ans2, and from ans1 a second branch: ask3 → ans3 (made last).

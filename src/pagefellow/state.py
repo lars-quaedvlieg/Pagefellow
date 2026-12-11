@@ -106,6 +106,23 @@ MIGRATIONS: list[list[str]] = [
         "CREATE TABLE agent_steers (comment TEXT PRIMARY KEY, run TEXT NOT NULL, created TEXT NOT NULL, sent TEXT, taken TEXT, reply TEXT)",
         "CREATE INDEX agent_steers_run ON agent_steers (run)",
     ],
+    [
+        # Agent teams (2026-12-11): in a folder the person made a team, an agent at work may ask helpers
+        # (`lead`: the run that asked; `told`: when what came of it was passed on to that run, a message
+        # on its input: `agent_steers.helper`). Each run has a key of its own to Pagefellow's MCP server
+        # (`key`: its SHA-256), so a comment it writes is known to be its. A run the plan's usage limit
+        # stopped waits for it to reset (`resumes`), then goes on from its own conversation (`carry_on`),
+        # unless the person turned that off (`agent_options`).
+        "ALTER TABLE agent_runs ADD COLUMN lead TEXT",
+        "ALTER TABLE agent_runs ADD COLUMN told TEXT",
+        "ALTER TABLE agent_runs ADD COLUMN key TEXT",
+        "ALTER TABLE agent_runs ADD COLUMN resumes TEXT",
+        "ALTER TABLE agent_runs ADD COLUMN carry_on INTEGER NOT NULL DEFAULT 0",
+        "CREATE INDEX agent_runs_lead ON agent_runs (lead)",
+        "ALTER TABLE agent_steers ADD COLUMN helper TEXT",
+        "CREATE TABLE agent_teams (path TEXT PRIMARY KEY, created TEXT NOT NULL)",
+        "CREATE TABLE agent_options (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    ],
 ]
 
 
@@ -246,7 +263,7 @@ class State:
         return []  # not in the history
 
     def _folders_moved(self, moved: Callable[[str], str]) -> list[tuple[str, tuple]]:
-        """Folder shares follow their folder when it (or a folder it's in) moves: where would a path in it go?"""
+        """Folder shares and agent teams follow their folder when it (or a folder it's in) moves: where would a path in it go?"""
         statements = []
         for (folder,) in self.rows("SELECT DISTINCT path FROM shares WHERE kind = 'folder' AND path != ''"):
             probe = f"{folder}/\0"
@@ -255,6 +272,10 @@ class State:
                     (f"UPDATE OR REPLACE {table} SET path = ? WHERE kind = 'folder' AND path = ?", (after[:-2], folder))
                     for table in ("shares", "share_people")
                 ]
+        for (folder,) in self.rows("SELECT path FROM agent_teams"):  # agent teams too (`pagefellow.agents.runs`)
+            probe = f"{folder}/\0"
+            if (after := moved(probe)) != probe and after.endswith("/\0"):
+                statements.append(("UPDATE OR REPLACE agent_teams SET path = ? WHERE path = ?", (after[:-2], folder)))
         return statements
 
     def deleted(self, pages: list[str]) -> list[Path]:

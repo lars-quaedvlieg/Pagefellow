@@ -2,6 +2,7 @@
 and is doing, and the person's scheduled tasks. (The asks themselves go out with their comments:
 `Agents.asked_on`.)"""
 
+import contextlib
 import time
 from typing import TYPE_CHECKING, Literal
 
@@ -13,6 +14,7 @@ from pagefellow.agents.program import AgentProgram, Asker, Choice, UnknownChoice
 from pagefellow.agents.run import CantChangeRun, RunNotFound
 from pagefellow.agents.schedules import BadSchedule, ScheduleNotFound
 from pagefellow.api import refuse
+from pagefellow.pages import PageNotFound
 
 if TYPE_CHECKING:
     from pagefellow.agents.runs import AgentRuns
@@ -26,11 +28,20 @@ ERROR_HANDLERS = {
 }
 
 
-def settings_of(program: AgentProgram, defaults: dict[Asker, Choice]) -> schemas.AgentSettings:
-    person, guest = (schemas.AgentChoice(model=c.model, effort=c.effort) for c in (defaults["person"], defaults["guest"]))
+def settings_of(program: AgentProgram, defaults: dict[Asker, Choice], after_limit: bool) -> schemas.AgentSettings:
+    person, guest, helper = (
+        schemas.AgentChoice(model=c.model, effort=c.effort) for c in (defaults["person"], defaults["guest"], defaults["helper"])
+    )
     models = [schemas.AgentModel(id=id_, label=label) for id_, label in program.models.items()]
     return schemas.AgentSettings(
-        person=person, guest=guest, models=models, efforts=list(program.efforts), terminal=program.terminal, steers=program.takes_messages
+        person=person,
+        guest=guest,
+        helper=helper,
+        after_limit=after_limit,
+        models=models,
+        efforts=list(program.efforts),
+        terminal=program.terminal,
+        steers=program.takes_messages,
     )
 
 
@@ -42,12 +53,15 @@ def router(runs: "AgentRuns") -> APIRouter:
 
     @api.get("/agent-settings", response_model=schemas.AgentSettings)
     def get_agent_settings():
-        return settings_of(runs.program, runs.defaults())
+        return settings_of(runs.program, runs.defaults(), runs.after_limit())
 
     @api.put("/agent-settings", response_model=schemas.AgentSettings)
-    def set_agent_settings(new: schemas.AgentDefaults):
+    def set_agent_settings(new: schemas.AgentSettingsChange):
         person, guest = (runs.program.choice(c.model, c.effort) for c in (new.person, new.guest))
-        return settings_of(runs.program, runs.set_defaults(person, guest))
+        helper = runs.program.choice(new.helper.model, new.helper.effort) if new.helper else None
+        if new.after_limit is not None:
+            runs.set_after_limit(new.after_limit)
+        return settings_of(runs.program, runs.set_defaults(person, guest, helper), runs.after_limit())
 
     # The person approves a guest's ask, stops one, tries one again, and says how a follow-up whose
     # conversation went cold goes on (resume it, or afresh).
@@ -82,6 +96,29 @@ def router(runs: "AgentRuns") -> APIRouter:
         ]
         running = of_unit(found.unit, runs.program.is_shell) if found.status in ("running", "answered") else []
         return schemas.RunNow(processes=[schemas.RunProcess.model_validate(p, from_attributes=True) for p in running], jobs=jobs)
+
+    # Agent teams: the helpers a run asked; and the folders that are teams, which only the person makes
+    # (an agent can't: in one, agents ask helpers without the person's OK).
+    @api.get("/agent-runs/{run}/helpers", response_model=list[schemas.AgentHelper])
+    def run_helpers(run: str):
+        helpers = []
+        for helper in runs.helpers_of(run):
+            with contextlib.suppress(PageNotFound):  # its page was deleted since
+                title = runs.store.get(helper.path).title
+                helpers.append(schemas.AgentHelper(page=helper.path, page_title=title, thread=helper.thread, run=runs.as_sent(helper)))
+        return helpers
+
+    @api.get("/agent-teams", response_model=list[str])
+    def agent_teams():
+        return runs.teams()
+
+    @api.put("/agent-teams/{page:path}", response_model=list[str])
+    def add_agent_team(page: str):
+        return runs.set_team(page, True)
+
+    @api.delete("/agent-teams/{page:path}", response_model=list[str])
+    def remove_agent_team(page: str):
+        return runs.set_team(page, False)
 
     # Scheduled tasks (`pagefellow.agents.schedules`): the person's only. Agents set them up with their own
     # tools (`pagefellow.agents.tools`).
@@ -123,6 +160,6 @@ def guest_router(runs: "AgentRuns") -> APIRouter:
 
     @api.get("/agent-settings", response_model=schemas.AgentSettings)
     def get_agent_settings():
-        return settings_of(runs.program, runs.defaults())
+        return settings_of(runs.program, runs.defaults(), runs.after_limit())
 
     return api

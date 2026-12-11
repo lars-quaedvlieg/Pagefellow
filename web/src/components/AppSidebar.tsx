@@ -1,6 +1,7 @@
 import { BookMarked, Clock, Search, Settings, Star, StarOff, TextSearch, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { setTeam } from "@/agents/teams";
 import { changeFolder, problemOf, setLocked, type Folder, type Info, type PageLink as PageRef, type Shared, type ShareTarget } from "@/api";
 import { NAME } from "@/brand";
 import { SharedProvider, sharedKey } from "@/components/sharing/shared-context";
@@ -90,6 +91,16 @@ export function AppSidebar({
         );
       case "space":
         return void changeFolder(action.folder.path, { space: action.space }).catch(failed);
+      case "team":
+        return void setTeam(action.folder.path, action.team).then(
+          () =>
+            toast.success(
+              action.team
+                ? `${action.folder.title} is an agent team: agents at work in it ask helpers without your OK`
+                : `${action.folder.title} is no longer an agent team: helpers asked there wait for your OK`,
+            ),
+          failed,
+        );
       case "step": {
         const order = stepped(entriesOf(action.parent).map(orderNameOf), orderNameOf(action.entry), action.step);
         return void changeFolder(action.parent.path, { order }).catch(failed);

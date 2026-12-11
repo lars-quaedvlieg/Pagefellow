@@ -6,6 +6,7 @@ import {
   CircleAlert,
   Clock,
   FilePen,
+  Gauge,
   GitBranch,
   Hourglass,
   Inbox,
@@ -236,6 +237,7 @@ const REASONS: Record<Reason["kind"], { icon: LucideIcon; tone?: string; spin?: 
   wrote: { icon: MessageSquare },
   queued: { icon: Clock },
   running: { icon: Loader2, spin: true },
+  limited: { icon: Gauge, tone: "text-status-warning" },
   open: { icon: MessageSquare },
   resolved: { icon: Check },
 };
@@ -243,7 +245,7 @@ const REASONS: Record<Reason["kind"], { icon: LucideIcon; tone?: string; spin?: 
 function reasonText(reason: Reason): string {
   switch (reason.kind) {
     case "asks":
-      return `${reason.asker} asks the agent: waits for your OK`;
+      return reason.helper ? "An agent asks a helper: waits for your OK" : `${reason.asker} asks the agent: waits for your OK`;
     case "cold":
       return "Follow-up held: its conversation went cold";
     case "suggestion":
@@ -258,6 +260,10 @@ function reasonText(reason: Reason): string {
       return "Queued";
     case "running":
       return reason.doing ? `Working: ${reason.doing}` : "Working";
+    case "limited":
+      return reason.resumes
+        ? `Usage limit reached: resets ${new Date(reason.resumes).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+        : "Usage limit reached";
     case "open":
       return "Open";
     case "resolved":

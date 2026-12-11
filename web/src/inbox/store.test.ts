@@ -21,6 +21,7 @@ const run = (activity: string): AgentRun => ({
   started: null,
   finished: null,
   steers: [],
+  helpers: 0,
 });
 /** A thread as Pagefellow has it: its version is what it says. */
 const on = (page: string, said: string, runs: AgentRun[] = []): Sent => {

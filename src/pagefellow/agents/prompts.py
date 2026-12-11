@@ -47,6 +47,69 @@ STEER = (
 )
 
 
+# Agent teams (2026-12-11): in a folder the person made a team, an agent at work may ask helpers, as many
+# as it sees fit (the person's call: no caps; the plan's usage limit is what it spends, and it can look).
+# Helpers can't ask helpers of their own.
+TEAM = (
+    "This page is in an agent team folder (`{folder}`): you may ask helper agents to work on parts of this "
+    "alongside you, with the `ask_helper` tool (helpers run with {helper} unless you choose). Each answers in "
+    "a comment thread of its own, and its answer comes back to you here as a message. Your run stays open "
+    "until every helper you asked has answered: if you have nothing else to do meanwhile, end your turn (what "
+    "you write then is posted in the thread as a note on how far you are), and go on when their answers come. "
+    "There's no cap on how many you ask, but they all spend the plan's usage limit: `usage_limits` says how much "
+    "is left. Helpers can't ask helpers. Your final message, once their answers are in, is your answer here."
+)
+
+HELPER = (
+    "You're a helper in an agent team: an agent at work on {where} asked you this, in a thread of its own. "
+    "Your final message is posted there, and goes back to that agent as a message: make it everything it needs "
+    "from you, since it can't ask you anything mid-way (it can reply to your answer, to go on from it). "
+    "You can't ask helpers yourself."
+)
+
+HELPER_ANSWERED = (
+    "{said}\n\n---\nThis is the answer of a helper you asked (its thread `{thread}` on `{page}`; its ask: comment "
+    "`{asked}`). Take it into account and go on; once every helper you asked has answered, your final message is "
+    "your answer to the thread you were asked in. Don't post this answer again in the thread: it's there already."
+)
+
+HELPER_ENDED = (
+    "The helper you asked in thread `{thread}` on `{page}` (comment `{asked}`) {ended}. Go on without it, or ask "
+    "again if you still need it."
+)
+
+CARRY_ON = (
+    "The plan's usage limit stopped you {when}, before you finished; it has reset. Go on with what you were asked, "
+    "where you left off (comments written in the thread meanwhile: list_comments on `{page}`, thread `{thread}`). "
+    "Your final message is still your answer there."
+)
+
+
+def team(folder: str, helper: str) -> str:
+    """What a run in an agent team folder is told of asking helpers."""
+    return TEAM.format(folder=folder, helper=helper)
+
+
+def helper(where: str) -> str:
+    """What a helper is told of who asked it, and where its answer goes."""
+    return HELPER.format(where=where)
+
+
+def helper_answered(page: str, thread: Thread, asked: str, answer: Comment) -> str:
+    """The message to a lead with a helper's answer."""
+    return HELPER_ANSWERED.format(said=answer.body, thread=thread.id, page=page, asked=asked)
+
+
+def helper_ended(page: str, thread: str, asked: str, ended: str) -> str:
+    """The message to a lead whose helper ended without an answer (`ended`: "failed: …", "was stopped", …)."""
+    return HELPER_ENDED.format(page=page, thread=thread, asked=asked, ended=ended)
+
+
+def carry_on(page: str, thread: str, when: str) -> str:
+    """The message to a run the usage limit stopped, going on from its own conversation once it reset."""
+    return CARRY_ON.format(page=page, thread=thread, when=when)
+
+
 def steer(thread: Thread, comment: Comment) -> str:
     """The message to an agent at work, for a reply that asks @agent on its branch."""
     return STEER.format(said=_comment_text(comment), comment=comment.id, thread=thread.id)
@@ -120,12 +183,14 @@ def ask_prompt(
     at_work: list[Run] | None = None,
     *,
     program: AgentProgram,
+    role: str = "",
 ) -> str:
     """The ask, from its branch of the thread (`branch`: the comments from the first to the ask): those
     `new` to the conversation it forks (`unseen`), or all of them. `before`: the session of an earlier
     conversation it starts afresh from. `moved`: where the answer is that its conversation forks from, in
-    another thread (in words). `at_work`: the runs still at work on what it's about. `program`: what runs it."""
-    still = _still_at_work(at_work or [], thread, branch)
+    another thread (in words). `at_work`: the runs still at work on what it's about. `program`: what runs it.
+    `role`: what it is in an agent team, if anything (`team`, `helper`)."""
+    still = _still_at_work(at_work or [], thread, branch) + (f"{role}\n\n" if role else "")
     if moved is not None:
         return (
             f'{MOVED.format(where=moved)}\n\n{still}The new thread is on Pagefellow page "{title}" (`{page}`). {_quote(thread)}\n\n'
@@ -160,7 +225,9 @@ SCHEDULED = (
 )
 
 
-def scheduled_prompt(page: str, title: str, thread: Thread, asked: Comment, due: "Due", at_work: list[Run] | None = None) -> str:
+def scheduled_prompt(
+    page: str, title: str, thread: Thread, asked: Comment, due: "Due", at_work: list[Run] | None = None, role: str = ""
+) -> str:
     """A scheduled task's run, in a new conversation: what the task is, when it came due, where its
     previous run answered (to read if it matters), and the task itself (`asked`, its thread's first comment)."""
     from pagefellow.agents.schedules import in_words, spoken  # what a schedule is: only scheduled runs need it
@@ -192,5 +259,5 @@ def scheduled_prompt(page: str, title: str, thread: Thread, asked: Comment, due:
         page=page,
         previous=previous,
     )
-    still = _still_at_work(at_work or [], thread, [asked])
+    still = _still_at_work(at_work or [], thread, [asked]) + (f"{role}\n\n" if role else "")
     return f"{about}\n\n{still}The task:\n\n{asked.body}\n\n---\nDo the task in comment `{asked.id}` in thread `{thread.id}` on `{page}`."

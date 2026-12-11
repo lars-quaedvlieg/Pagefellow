@@ -171,7 +171,7 @@ export function BranchFrom({ comment, why, onCancel }: { comment: Comment; why?:
 }
 
 /** A link to a thread: opens its page with the thread selected and its text shown. */
-function ThreadLink({ page, thread, children }: { page: string; thread: string; children: React.ReactNode }) {
+export function ThreadLink({ page, thread, children }: { page: string; thread: string; children: React.ReactNode }) {
   const navigate = useNavigate();
   return (
     <a

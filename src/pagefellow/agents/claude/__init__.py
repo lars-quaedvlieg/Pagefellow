@@ -29,7 +29,11 @@ MODELS = {  # most capable first
 }
 EFFORTS: tuple[Effort, ...] = get_args(Effort)
 # What asks run with unless the asker chooses, until the person sets their own (Settings → Agents).
-DEFAULTS: dict[Asker, Choice] = {"person": Choice("claude-opus-5-5", "xhigh"), "guest": Choice("claude-sonnet-5-5", "low")}
+DEFAULTS: dict[Asker, Choice] = {
+    "person": Choice("claude-opus-5-5", "xhigh"),
+    "guest": Choice("claude-sonnet-5-5", "low"),
+    "helper": Choice("claude-sonnet-5-5", "medium"),  # helpers in an agent team, unless the agent that asks chooses
+}
 
 # ---- A conversation's cache ----------------------------------------------------------------------------
 # Claude Code keeps a conversation in Anthropic's prompt cache for an hour after its last use; going on

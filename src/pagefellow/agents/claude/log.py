@@ -17,12 +17,18 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from pagefellow.agents.program import Progress
+from pagefellow.agents.program import Progress, Window
 from pagefellow.agents.schemas import StepKind
 from pagefellow.agents.steps import Note, Now, Step, Timeline, short
 from pagefellow.brand import SHORT_NAME
 
 NOTE_CHARS = 200
+WINDOWS = {
+    "five_hour": "5-hour",
+    "seven_day": "7-day",
+    "seven_day_opus": "7-day Opus",
+    "seven_day_sonnet": "7-day Sonnet",
+}  # its names, in words
 
 
 def doing(tool: str, given: dict) -> str:
@@ -260,6 +266,9 @@ class ClaudeLog(Progress):
         if kind == "system" and subtype == "init":
             self.session = event.get("session_id") or self.session
             return False
+        if kind == "rate_limit_event":
+            self._limits(event.get("rate_limit_info"))
+            return False
         if kind == "system" and subtype == "task_started" and event.get("is_backgrounded"):
             self.background[str(event.get("task_id"))] = short(event.get("description") or "a job", 80)
             return True
@@ -308,6 +317,26 @@ class ClaudeLog(Progress):
             self.activity = ""
             return True
         return False
+
+    def _limits(self, info: object) -> None:
+        """The plan's usage limits, which Claude Code reports as it goes: how much of each is used, and
+        whether one is reached (`rejected`, and no extra usage to go on with): a turn that then fails was
+        stopped by it, until `resetsAt`."""
+        if not isinstance(info, dict):
+            return
+        windows = info.get("unifiedWindows")
+        found = [
+            Window(WINDOWS.get(name, name.replace("_", " ")), float(used), float(resets), window.get("status") == "rejected")
+            for name, window in (windows.items() if isinstance(windows, dict) else [])
+            if isinstance(window, dict)
+            and isinstance(used := window.get("utilization"), int | float)
+            and isinstance(resets := window.get("resetsAt"), int | float)
+        ]
+        if found:
+            self.limits = tuple(found)
+        resets = info.get("resetsAt")
+        reached = info.get("status") == "rejected" and info.get("overageStatus") != "allowed"
+        self.limited = float(resets) if reached and isinstance(resets, int | float) else None
 
     def waiting_for(self) -> str:
         return f"Still running: {next(iter(self.background.values()))}" if self.background else ""

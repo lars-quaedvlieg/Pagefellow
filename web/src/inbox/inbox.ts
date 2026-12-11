@@ -8,7 +8,8 @@ import { HOME } from "@/router";
  * - **Needs you**: an agent or a guest wrote since the person last read it, an agent's ask failed,
  *   a guest's ask waits for their OK, a follow-up waits because its conversation went cold, or a
  *   suggestion waits to be accepted or rejected.
- * - **Working**: an agent is on it: queued, running, or going on after an answer the person has read.
+ * - **Working**: an agent is on it: queued, running, waiting for the plan's usage limit to reset, or going on
+ *   after an answer the person has read.
  * - **Open**: nothing new, not resolved yet.
  * - **Resolved**: done (Pagefellow sends the latest few).
  */
@@ -17,7 +18,7 @@ const GROUPS: Group[] = ["needs-you", "working", "open", "resolved"];
 
 /** Why a thread is where it is, in a few words (with an icon where it's shown). */
 export type Reason =
-  | { kind: "asks"; asker: string } // a guest's ask waits for the person's OK
+  | { kind: "asks"; asker: string; helper: boolean } // a guest's ask, or an agent's helper, waits for the person's OK
   | { kind: "cold" } // a follow-up waits: its conversation went cold
   | { kind: "suggestion" }
   | { kind: "failed" }
@@ -25,6 +26,7 @@ export type Reason =
   | { kind: "wrote"; by: string } // a guest wrote
   | { kind: "queued" }
   | { kind: "running"; doing: string }
+  | { kind: "limited"; resumes: string | null } // the plan's usage limit stopped it, until it resets
   | { kind: "open" }
   | { kind: "resolved" };
 
@@ -87,12 +89,14 @@ export function sort(item: InboxThread): Sorted {
   if (thread.resolved) return placed("resolved", { kind: "resolved" });
 
   const waiting = runs.find((r) => r.status === "waiting");
-  if (waiting) return placed("needs-you", { kind: "asks", asker: waiting.asker });
+  if (waiting) return placed("needs-you", { kind: "asks", asker: waiting.asker, helper: !!waiting.lead });
   if (runs.some((r) => r.status === "cold")) return placed("needs-you", { kind: "cold" });
   if (thread.suggestion && !thread.suggestion.outcome) return placed("needs-you", { kind: "suggestion" });
   const running = runs.find((r) => r.status === "running");
   if (running) return placed("working", { kind: "running", doing: running.activity });
   if (runs.some((r) => r.status === "queued")) return placed("working", { kind: "queued" });
+  const limited = runs.find((r) => r.status === "limited");
+  if (limited) return placed("working", { kind: "limited", resumes: limited.resumes ?? null });
   if (news.failed.length > 0) return placed("needs-you", { kind: "failed" });
   const last = news.comments.at(-1);
   const going = runs.find(goesOn);

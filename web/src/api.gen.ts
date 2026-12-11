@@ -73,6 +73,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent-runs/{run}/helpers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Helpers */
+        get: operations["run_helpers_api_agent_runs__run__helpers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent-teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent Teams */
+        get: operations["agent_teams_api_agent_teams_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent-teams/{page}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add Agent Team */
+        put: operations["add_agent_team_api_agent_teams__page__put"];
+        post?: never;
+        /** Remove Agent Team */
+        delete: operations["remove_agent_team_api_agent_teams__page__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/schedules": {
         parameters: {
             query?: never;
@@ -955,12 +1007,17 @@ export interface components {
             effort: "low" | "medium" | "high" | "xhigh" | "max";
         };
         /**
-         * AgentDefaults
-         * @description What asks run with unless the asker chooses: the person's, and guests'.
+         * AgentHelper
+         * @description A helper an agent asked, where it was asked, and how far it is (an agent team).
          */
-        AgentDefaults: {
-            person: components["schemas"]["AgentChoice"];
-            guest: components["schemas"]["AgentChoice"];
+        AgentHelper: {
+            /** Page */
+            page: string;
+            /** Page Title */
+            page_title: string;
+            /** Thread */
+            thread: string;
+            run: components["schemas"]["AgentRun"];
         };
         /** AgentModel */
         AgentModel: {
@@ -986,7 +1043,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "waiting" | "cold" | "queued" | "running" | "answered" | "failed" | "stopped" | "declined";
+            status: "waiting" | "cold" | "limited" | "queued" | "running" | "answered" | "failed" | "stopped" | "declined";
             /** Activity */
             activity: string;
             /** Fresh */
@@ -997,6 +1054,10 @@ export interface components {
             effort: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /** Schedule */
             schedule?: string | null;
+            /** Lead */
+            lead?: string | null;
+            /** Resumes */
+            resumes?: string | null;
             /** Session */
             session: string | null;
             /** Created */
@@ -1020,11 +1081,19 @@ export interface components {
              * @default []
              */
             steers: components["schemas"]["AgentSteer"][];
+            /**
+             * Helpers
+             * @default 0
+             */
+            helpers: number;
         };
         /** AgentSettings */
         AgentSettings: {
             person: components["schemas"]["AgentChoice"];
             guest: components["schemas"]["AgentChoice"];
+            helper: components["schemas"]["AgentChoice"];
+            /** After Limit */
+            after_limit: boolean;
             /** Models */
             models: components["schemas"]["AgentModel"][];
             /** Efforts */
@@ -1036,6 +1105,18 @@ export interface components {
              * @default false
              */
             steers: boolean;
+        };
+        /**
+         * AgentSettingsChange
+         * @description What the person sets: the defaults, and (not given: as they are) what helpers run with unless the
+         *     agent that asks them chooses, and whether a run the plan's usage limit stopped goes on by itself once it resets.
+         */
+        AgentSettingsChange: {
+            person: components["schemas"]["AgentChoice"];
+            guest: components["schemas"]["AgentChoice"];
+            helper?: components["schemas"]["AgentChoice"] | null;
+            /** After Limit */
+            after_limit?: boolean | null;
         };
         /**
          * AgentSteer
@@ -1954,7 +2035,7 @@ export interface components {
             /** Last Run */
             last_run: string | null;
             /** Last Status */
-            last_status: ("waiting" | "cold" | "queued" | "running" | "answered" | "failed" | "stopped" | "declined") | null;
+            last_status: ("waiting" | "cold" | "limited" | "queued" | "running" | "answered" | "failed" | "stopped" | "declined") | null;
             /** Last Thread */
             last_thread: string | null;
             /** Note */
@@ -2603,7 +2684,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AgentDefaults"];
+                "application/json": components["schemas"]["AgentSettingsChange"];
             };
         };
         responses: {
@@ -2708,6 +2789,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunNow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_helpers_api_agent_runs__run__helpers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentHelper"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_teams_api_agent_teams_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
+    add_agent_team_api_agent_teams__page__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_agent_team_api_agent_teams__page__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
             /** @description Validation Error */

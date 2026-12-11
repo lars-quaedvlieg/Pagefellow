@@ -103,7 +103,7 @@ editor. There is exactly one renderer, so what you edit can never disagree with 
 | `claude/` | Claude Code as that program, and all Pagefellow knows of it: its models, its command line, what a conversation's cache costs to renew (`__init__.py`), and its log read into steps (`log.py`). |
 | `prompts.py`, `instructions.md` | What an agent is told: its ask, with the thread it hasn't seen; how being asked in a comment works. |
 | `schedules.py` | Scheduled tasks: asks that come by themselves, once or on a cron schedule; when each comes due, and its thread and run then. |
-| `tools.py` | The agents' own MCP tools: setting up, changing and deleting scheduled tasks. |
+| `tools.py` | The agents' own MCP tools: scheduled tasks; asking helpers (agent teams); how much of the plan's usage limits is used. |
 | `steps.py` | A run's steps on a clock (`Timeline`, which the program fills from its log: thinks, tool calls, helpers' steps, background jobs, its notes) and what it's doing now, since when. |
 | `processes.py` | What a running agent's commands run now (from its unit's control group: a row a program with what it started, CPU, memory, how long; programs left running by ended commands marked), and the end of a background job's output. |
 | `routes.py`, `schemas.py` | `/api/agent-settings`, `/api/agent-runs/…`, and what they say. |
@@ -940,6 +940,53 @@ is a prompt, when it comes due, and a page (`agents/schedules.py`, table `schedu
 - **The person's only**: guests have no routes for them and no "Scheduled". An agent of a guest's ask has
   the tools (it has every other right of the person's too: see "Guests ask only where a share lets
   them"), so the list in "Scheduled" is where the person sees every task there is.
+
+### Agent teams: an agent at work asks helpers (2026-12-11)
+
+The person's ask ("what about the multiagent thing"), and their call on the proposal: no caps anywhere (not
+on how many run at once, nor how many one agent asks); the agent that asks decides, and can look at the plan's
+usage limit to be mindful of it; helpers can't ask helpers.
+
+- **A team is a folder the person makes one** (its menu, "Make it an agent team"; table `agent_teams`, which
+  follows the folder when it moves, like a folder share). Only through the person's route: an agent can't make
+  one, since in a team its helpers start without the person's OK. A run asked in a team folder (by the person,
+  or a scheduled task's) is told it may ask helpers (`prompts.TEAM`).
+- **Asking is a tool, `ask_helper`, not `@agent` in an agent's comment**: a tool can refuse with a reason the
+  agent acts on (a helper asking, a run that isn't at work), and an agent quoting "@agent" in a comment never
+  starts anything by mistake. The helper's ask is a comment by the agent, in a new thread (on the agent's page
+  unless it names another) or a reply after a helper's answer (which goes on from that helper's conversation,
+  as any ask after an answer does). Outside a team folder the helper waits for the person's OK, as a guest's
+  ask does ("An agent asks a helper").
+- **Which run asks is known by a key of its own**: each run's MCP config carries a new random key
+  (`RUN_HEADER`; only its SHA-256 is kept, `agent_runs.key`), so `ask_helper` knows its lead, and that a helper
+  is one. Not a wall: an agent has the person's shell, as before; it keeps a page's text from making a helper
+  ask by mistake, and attributes each helper to its lead (`agent_runs.lead`).
+- **A helper's answer goes back to its lead as a message on its input**, as a reply that steers does
+  (`agent_steers.helper`, `Worker._send_helper`), or how it ended (failed, stopped, declined). Its lead hasn't
+  answered while any helper hasn't come back (`Worker._answered`: `told` is set with the message, in one
+  statement): a turn it ends meanwhile is posted as a note on how far it is, and its program waits for the
+  messages. Stopping a lead stops its helpers. Helpers run with the helpers' default (Sonnet 5.5, medium,
+  set in Settings) unless the lead chooses. The app shows "N helpers" on a lead, each with its thread
+  (`/agent-runs/{run}/helpers`), and "helper" on a helper.
+- **The usage limit, for the lead to see**: Claude Code reports it as it goes (`rate_limit_event`: each
+  window's share used and when it resets). The worker keeps the latest any run reported (`limits.json` beside
+  the logs), and `usage_limits` says it.
+- **Alternatives:** Claude Code's own subagents (Task): they run inside one conversation and process, aren't
+  seen in the hub, and can't be stopped or asked again one by one. `@agent` in an agent's comment, decided by
+  the folder: it was the first proposal; the tool is the same thing with refusals an agent can read.
+
+### The plan's usage limit: a run it stops goes on once it resets (2026-12-11)
+
+The person asked whether a run that hits the limit goes on by itself; it didn't (it failed, "You've hit your
+limit"), and nothing tried again. Now, when a turn fails while Claude Code's last `rate_limit_event` said a
+limit is reached (and no extra usage goes on, `overageStatus`), the run isn't failed: it waits (`limited`)
+until that limit's `resetsAt` (plus a minute), and then goes on by itself (`AgentRuns.go_on_after_limit`, as
+the worker looks for asks) from its own conversation so far (`carry_on`: `--resume` it, told the limit stopped
+it and to go on where it left off; if the limit stopped it at its first step there's nothing to go on from, and
+it starts as asked). The replies it had taken in aren't sent again; the rest are. Settings → Agents, "Go on
+after the usage limit" (on unless turned off, `agent_options`): off, it waits for "Go on now". "Go on now" also
+when the limit was raised. The inbox keeps it under Working. The reset time comes from the event, not from the
+message's words ("resets 8:50am (Europe/London)"), which could change.
 
 ### Recordings: talk, and it becomes a page (2026-12-10)
 The microphone button: the words show as they're said, get better after each pause, and after Stop

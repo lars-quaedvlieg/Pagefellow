@@ -19,11 +19,21 @@ one made on a hub without a worker (the dev hub) is run by the one that has it.
   next step. What it writes right after is posted as its reply to that comment. A turn that ends while such
   a message is still on its way isn't its answer: it's posted, and the turn that takes the message in
   follows. Once it has answered, its input ends: a later ask goes on from its answer, as a run of its own.
+- **Agent teams**: each run has a key of its own to Pagefellow's MCP server (`RUN_HEADER`), so what it asks is
+  known to be its. A run that asked helpers (`AgentRuns.ask_helper`) gets what came of each as a message on
+  its input, like a reply, and hasn't answered until every one has come (a turn that ends before is a note
+  on how far it is).
+- **The plan's usage limit**: a turn that fails because it's reached doesn't fail the run: it waits
+  (`limited`) until the limit resets, then goes on from its own conversation (`AgentRuns.go_on_after_limit`).
+  The program's log says how much of the limit is used as it goes: the latest is kept (`limits`), for agents to see.
 """
 
 import asyncio
 import contextlib
+import hashlib
+import json
 import logging
+import secrets
 import threading
 import time
 import uuid
@@ -35,12 +45,12 @@ from typing import TYPE_CHECKING
 
 from pagefellow.agents import prompts
 from pagefellow.agents.launcher import Launcher
-from pagefellow.agents.program import Progress
+from pagefellow.agents.program import Progress, Window
 from pagefellow.agents.prompts import ask_prompt, instructions, scheduled_prompt, unseen
 from pagefellow.agents.run import Run, RunNotFound, now
 from pagefellow.agents.schemas import Status
 from pagefellow.agents.steps import short
-from pagefellow.brand import AGENT_HEADER, NAME, SHORT_NAME
+from pagefellow.brand import AGENT_HEADER, NAME, RUN_HEADER, SHORT_NAME
 from pagefellow.comments import Thread, ThreadNotFound, UnknownParent, latest_after, new_id, path_to
 from pagefellow.history import Author
 from pagefellow.pages import PageNotFound
@@ -59,11 +69,17 @@ ACTIVITY_EVERY = 2.0  # at most this often, tell open pages what a run is doing
 KEEP_LOGS_DAYS = 30  # a run's prompt and log (its conversation is the program's own to keep)
 STEER_SECONDS = 120.0  # how long a turn's message waits for its agent to take in a message on its way, before it's the answer
 STEERS = uuid.UUID("5e3c7c2a-0d0f-4c43-9a49-2f1f4c1e6a10")  # the ids of messages from comments: uuid5 of the comment's id
+AFTER_RESET_SECONDS = 60  # a run the usage limit stopped goes on this long after it resets
 
 
 def message_id(comment: str) -> str:
     """The id a reply passed on to an agent goes by on its input, and in its log once taken in."""
     return str(uuid.uuid5(STEERS, comment))
+
+
+def key_hash(key: str) -> str:
+    """How a run's key to Pagefellow's MCP server is kept (`agent_runs.key`)."""
+    return hashlib.sha256(key.encode()).hexdigest()
 
 
 @dataclass
@@ -90,6 +106,8 @@ class Worker:
         self._following: dict[str, Following] = {}
         self._task: asyncio.Task | None = None
         self._carrying_out: dict[str, asyncio.Task] = {}  # by run
+        self.limits: tuple[Window, ...] = ()  # the plan's usage limits, as a run's log last gave them
+        self.limits_seen: float | None = None  # when
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._work())
@@ -131,6 +149,7 @@ class Worker:
         """Takes on every ask as it comes, each in a task of its own: none waits for another."""
         await asyncio.to_thread(self.logs.mkdir, parents=True, exist_ok=True)
         await asyncio.to_thread(self._prune)
+        await asyncio.to_thread(self._load_limits)
         for run in await asyncio.to_thread(self._lingering):
             self._take_on(run)
         while True:
@@ -147,6 +166,10 @@ class Worker:
             self.runs.schedules.come_due()
         except Exception:  # a task going wrong mustn't stop the asks
             log.exception("Scheduled tasks couldn't come due")
+        try:
+            self.runs.go_on_after_limit()
+        except Exception:
+            log.exception("Runs the usage limit stopped couldn't go on")
 
     def _take_on(self, run: Run) -> None:
         self._carrying_out[run.id] = asyncio.create_task(self._handle(run))
@@ -191,11 +214,14 @@ class Worker:
 
     def _begin(self, run: Run, log_file: Path) -> tuple[list[str], Path, Run]:
         """A queued run is running from here: its command, its prompt's file, and the run as it is now."""
-        command, prompt, session = self._start_of(run)
+        key = secrets.token_urlsafe(24)
+        command, prompt, session = self._start_of(run, key)
         prompt_file = self.logs / f"{run.id}.prompt"
         if self.program.takes_messages:  # its first message; replies that reach it follow (`_pass_on`), afresh if tried again
             prompt_file.write_text(self.program.message(prompt, str(uuid.uuid4())) + "\n")
-            self.runs.state.run(("UPDATE agent_steers SET sent = NULL, taken = NULL WHERE run = ?", (run.id,)))
+            # Going on from its own conversation, it has what it took in: the rest is sent again.
+            again = "taken IS NULL" if self._carries_on(run) else "1"
+            self.runs.state.run((f"UPDATE agent_steers SET sent = NULL, taken = NULL WHERE run = ? AND {again}", (run.id,)))
         else:
             prompt_file.write_text(prompt)
         # What an earlier try left: systemd writes the new one's from the start without shortening the file
@@ -204,15 +230,22 @@ class Worker:
         log_file.with_suffix(".err").unlink(missing_ok=True)
         self.runs.state.run(
             (
-                "UPDATE agent_runs SET status = 'running', session = ?, started = ?, activity = '' WHERE id = ? AND status = 'queued'",
-                (session, now(), run.id),
+                "UPDATE agent_runs SET status = 'running', session = ?, started = ?, activity = '', key = ?"
+                " WHERE id = ? AND status = 'queued'",
+                (session, now(), key_hash(key), run.id),
             )
         )
         return command, prompt_file, self.runs.get(run.id)
 
-    def _start_of(self, run: Run) -> tuple[list[str], str, str]:
+    def _carries_on(self, run: Run) -> bool:
+        """Whether a run goes on from its own conversation so far (the usage limit cut it off): only if
+        that conversation was kept (it may have been stopped at its first step)."""
+        return bool(run.carry_on and run.session and self.program.transcript(run.session))
+
+    def _start_of(self, run: Run, key: str) -> tuple[list[str], str, str]:
         """What to start for a run: the command, its prompt, and its session (a new one, forked from the
-        answer its ask follows, if any)."""
+        answer its ask follows, if any; or from its own conversation so far, if the usage limit cut it off).
+        `key`: its own to Pagefellow's MCP server."""
         page = self.runs.store.get(run.path)
         thread = self.runs.comments.thread(page.path, run.thread)
         asked = next((c for c in thread.comments if c.id == run.comment), thread.comments[-1])
@@ -223,7 +256,10 @@ class Worker:
         at_work = self._at_work(run, thread)
         due = self.runs.schedules.due_of(run) if asked.schedule and asked.id == thread.comments[0].id else None
         new, before, moved = None, None, None
-        if due:  # a scheduled task's run: a new conversation each time
+        carry_on = self._carries_on(run)
+        if carry_on:
+            answer, fork = run, True  # its own conversation: it goes on from that
+        elif due:  # a scheduled task's run: a new conversation each time
             answer = None
         elif answer and fork and comment is None:  # from an answer in another thread: all of this one is new to it
             moved = self._where(thread)
@@ -231,23 +267,57 @@ class Worker:
             new = unseen(branch, answer, comment)
         elif answer:
             before = answer.session
-        prompt = (
-            scheduled_prompt(page.path, page.title, thread, asked, due, at_work=at_work)
-            if due
-            else ask_prompt(
-                page.path, page.title, thread, branch, asked, new=new, before=before, moved=moved, at_work=at_work, program=self.program
+        role = self._role(run, page.path)
+        if carry_on:
+            prompt = prompts.carry_on(page.path, thread.id, self._when_limited(run))
+        elif due:
+            prompt = scheduled_prompt(page.path, page.title, thread, asked, due, at_work=at_work, role=role)
+        else:
+            prompt = ask_prompt(
+                page.path,
+                page.title,
+                thread,
+                branch,
+                asked,
+                new=new,
+                before=before,
+                moved=moved,
+                at_work=at_work,
+                program=self.program,
+                role=role,
             )
-        )
         session = str(uuid.uuid4())
         started = self.program.command(
             name=f"{NAME}: {due.task.name if due else page.title}",
             session=session,
             fork=answer.session if answer and fork else None,
             choice=run.choice,
-            servers={SHORT_NAME: {"type": "http", "url": self.runs.config.hub_url, "headers": {AGENT_HEADER: AGENT.name}}},
+            servers={SHORT_NAME: {"type": "http", "url": self.runs.config.hub_url, "headers": {AGENT_HEADER: AGENT.name, RUN_HEADER: key}}},
             instructions=instructions(self.runs.store.root),
         )
         return started, prompt, session
+
+    def _role(self, run: Run, page: str) -> str:
+        """What a run is told of its part in an agent team: a helper, who asked it; a run in a team folder
+        (asked by the person, or a scheduled task's) that it may ask helpers."""
+        if run.lead:
+            try:
+                lead = self.runs.get(run.lead)
+                where = f"a comment thread on `{lead.path}` (thread `{lead.thread}`)"
+            except RunNotFound:
+                where = "another comment thread"
+            return prompts.helper(where)
+        if self.program.takes_messages and (folder := self.runs.team_of(page)) is not None:
+            choice = self.runs.defaults()["helper"]
+            helper = f"{self.program.models.get(choice.model, choice.model)}, {choice.effort} effort"
+            return prompts.team(folder or "the whole hub", helper)
+        return ""
+
+    def _when_limited(self, run: Run) -> str:
+        """When the usage limit stopped a run, in words for it (its local time)."""
+        if not run.finished:
+            return "earlier"
+        return "at " + datetime.fromisoformat(run.finished).astimezone().strftime("%H:%M on %a %d %b")
 
     def _at_work(self, run: Run, thread: Thread) -> list[Run]:
         """The runs still at work on what an ask's thread is about: those asked in it, on its branch or on
@@ -303,6 +373,8 @@ class Worker:
             start = offset
             offset, moved_on = await asyncio.to_thread(self._read, log_file, offset, following)
             following.news = following.news or moved_on
+            if following.progress.limits and following.progress.limits is not self.limits:
+                await asyncio.to_thread(self._seen_limits, following.progress.limits)
             if await asyncio.to_thread(self._pass_on, run, following):
                 following.news = True
             if await asyncio.to_thread(self._post, run, following):
@@ -341,11 +413,13 @@ class Worker:
             taken, replies = set(following.progress.taken), list(following.progress.replies)
             following.progress.replies.clear()
         changed = False
-        for comment, sent, was_taken in state.rows(
-            "SELECT comment, sent, taken FROM agent_steers WHERE run = ? ORDER BY created", (run.id,)
+        for comment, sent, was_taken, helper in state.rows(
+            "SELECT comment, sent, taken, helper FROM agent_steers WHERE run = ? ORDER BY created", (run.id,)
         ):
             if sent is None:
-                changed = self._send(run, comment) or changed
+                changed = (self._send_helper(run, comment, helper) if helper else self._send(run, comment)) or changed
+                if following.early:  # a turn's message waits to be its answer: that's for after this one
+                    following.early = time.monotonic()
             elif was_taken is None and message_id(comment) in taken:
                 state.run(("UPDATE agent_steers SET taken = ? WHERE comment = ? AND taken IS NULL", (now(), comment)))
                 changed = True
@@ -368,10 +442,38 @@ class Worker:
         self.runs.state.run(("UPDATE agent_steers SET sent = ? WHERE comment = ?", (now(), comment)))
         return True
 
+    def _send_helper(self, run: Run, comment: str, helper_id: str) -> bool:
+        """What came of a helper it asked goes on its input: the helper's answer, or how it ended."""
+        try:
+            helper = self.runs.get(helper_id)
+            thread = self.runs.comments.thread(helper.path, helper.thread)
+        except (RunNotFound, PageNotFound, ThreadNotFound):
+            helper, thread = None, None
+        found = next((c for c in thread.comments if c.id == comment), None) if thread else None
+        if helper and thread and found and found.run == helper.id:
+            text = prompts.helper_answered(helper.path, thread, helper.comment, found)
+        elif helper:
+            ended = {
+                "failed": f"failed ({helper.activity or 'no reason given'})",
+                "stopped": "was stopped by the person",
+                "declined": "wasn't let run by the person",
+            }.get(helper.status, f"ended without an answer ({helper.status})")
+            text = prompts.helper_ended(helper.path, helper.thread, helper.comment, ended)
+        else:
+            text = prompts.helper_ended("?", "?", comment, "is gone (its page or thread was deleted)")
+        with (self.logs / f"{run.id}.prompt").open("a", encoding="utf-8") as f:
+            f.write(self.program.message(text, message_id(comment)) + "\n")
+        self.runs.state.run(("UPDATE agent_steers SET sent = ? WHERE comment = ?", (now(), comment)))
+        return True
+
     def _reply_to(self, run: Run, said_to: str, text: str) -> bool:
-        """What it said right after it took a reply in: its answer to that, at the end of the branch from it."""
-        open_ = self.runs.state.rows("SELECT comment FROM agent_steers WHERE run = ? AND reply IS NULL", (run.id,))
-        comment = next((c for (c,) in open_ if message_id(c) == said_to), None)
+        """What it said right after it took a reply in: its answer to that, at the end of the branch from it.
+        (Not to a helper's answer: that's its own work going on.)"""
+        open_ = self.runs.state.rows("SELECT comment, helper FROM agent_steers WHERE run = ? AND reply IS NULL", (run.id,))
+        comment, helper = next(((c, h) for c, h in open_ if message_id(c) == said_to), (None, None))
+        if helper:
+            self.runs.state.run(("UPDATE agent_steers SET reply = '' WHERE comment = ?", (comment,)))
+            return False
         if comment is None:  # posted already (its log is read again after a restart), or not one of these
             return False
         reply = new_id()
@@ -414,7 +516,10 @@ class Worker:
                 self.runs.state.run(("UPDATE agent_runs SET session = ? WHERE id = ?", (progress.session, run.id)))
             if current.status == "running":
                 if failed:
-                    self._finish(current, "failed", short(text, 300))
+                    if progress.limited:
+                        self._hold(current, progress.limited)
+                    else:
+                        self._finish(current, "failed", short(text, 300))
                     self._end_input(current)
                     continue
                 said = text.strip() or "(I finished without anything to say.)"
@@ -442,11 +547,15 @@ class Worker:
         return posted
 
     def _answered(self, run: Run, *, waiting: bool = True) -> bool:
-        """It has answered, unless (`waiting`) a reply that asked @agent is still on its way to it: a reply
-        noted from here on starts a run of its own (one statement: a reply's note can't fall between)."""
+        """It has answered, unless (`waiting`) a reply that asked @agent is still on its way to it, or a helper
+        it asked hasn't come back: a reply noted from here on starts a run of its own (one statement: a
+        reply's note can't fall between)."""
         steers = " AND NOT EXISTS (SELECT 1 FROM agent_steers WHERE run = ? AND taken IS NULL)" if waiting else ""
-        values = (now(), run.id, run.id) if waiting else (now(), run.id)
-        update = f"UPDATE agent_runs SET status = 'answered', activity = '', finished = ? WHERE id = ? AND status = 'running'{steers}"
+        helpers = " AND NOT EXISTS (SELECT 1 FROM agent_runs WHERE lead = ? AND told IS NULL)"  # some it asked haven't come back
+        values = (now(), run.id, *((run.id,) if waiting else ()), run.id)
+        update = (
+            f"UPDATE agent_runs SET status = 'answered', activity = '', finished = ? WHERE id = ? AND status = 'running'{steers}{helpers}"
+        )
         self.runs.state.run((update, values))
         return self.runs.get(run.id).status == "answered"
 
@@ -487,11 +596,40 @@ class Worker:
         errors = log_file.with_suffix(".err")
         last = errors.read_text(errors="replace").strip().splitlines()[-1:] if errors.exists() else []
         why = f": {last[0]}" if last else ""
-        if current.status == "running":
+        if current.status == "running" and following.progress.limited:
+            self._hold(current, following.progress.limited)
+        elif current.status == "running":
             self._finish(current, "failed", short(f"It stopped before answering{why}", 300))
         elif current.status == "answered" and following.progress.steps.turn and not following.stopped:
             with contextlib.suppress(PageNotFound, ThreadNotFound):
                 self._answer(current, short(f"I was cut off before I finished what I was still working on{why or '.'}", 300))
+
+    def _hold(self, run: Run, resets: float) -> None:
+        """The plan's usage limit stopped it: it waits until that resets, then goes on from where it was."""
+        until = datetime.fromtimestamp(resets + AFTER_RESET_SECONDS, UTC).isoformat(timespec="seconds")
+        self.runs.state.run(
+            (
+                "UPDATE agent_runs SET status = 'limited', activity = ?, resumes = ?, carry_on = 1, finished = ?"
+                " WHERE id = ? AND status IN ('queued', 'running')",
+                ("The plan's usage limit stopped it", until, now(), run.id),
+            )
+        )
+        self.runs.changed(run)
+
+    # ---- The plan's usage limits ------------------------------------------------------------------------
+
+    def _seen_limits(self, limits: tuple[Window, ...]) -> None:
+        """A run's log said how much of the plan's usage limits is used: the latest, kept (also over a restart)."""
+        self.limits, self.limits_seen = limits, time.time()
+        kept = {"seen": self.limits_seen, "windows": [vars(window) for window in limits]}
+        with contextlib.suppress(OSError):
+            (self.logs / "limits.json").write_text(json.dumps(kept))
+
+    def _load_limits(self) -> None:
+        with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
+            kept = json.loads((self.logs / "limits.json").read_text())
+            self.limits = tuple(Window(**window) for window in kept["windows"])
+            self.limits_seen = float(kept["seen"])
 
     def _finish(self, run: Run, status: Status, activity: str) -> None:
         self.runs.state.run(

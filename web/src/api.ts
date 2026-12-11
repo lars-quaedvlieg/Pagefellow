@@ -277,7 +277,7 @@ export const listConnectors = () => metaOr("connectors", () => request<Connector
 export const getAgentSettings = () => metaOr("agent-settings", () => request<AgentSettings>("/api/agent-settings"));
 
 /** Changes the defaults (kept by Pagefellow, for every device): needs a connection. */
-export async function setAgentDefaults(defaults: Schemas["AgentDefaults"]): Promise<AgentSettings> {
+export async function setAgentDefaults(defaults: Schemas["AgentSettingsChange"]): Promise<AgentSettings> {
   const saved = await request<AgentSettings>("/api/agent-settings", json("PUT", defaults));
   await kept.putMeta("agent-settings", saved);
   return saved;
@@ -441,6 +441,18 @@ export const getRunSteps = (run: string) => request<RunSteps>(`/api/agent-runs/$
 
 /** What a running ask's agent runs now: its processes, its jobs in the background (needs a connection). */
 export const getRunNow = (run: string) => request<RunNow>(`/api/agent-runs/${encodeURIComponent(run)}/processes`);
+
+export type AgentHelper = Schemas["AgentHelper"];
+
+/** The helpers an ask's agent asked, in an agent team (needs a connection). */
+export const getRunHelpers = (run: string) => request<AgentHelper[]>(`/api/agent-runs/${encodeURIComponent(run)}/helpers`);
+
+/** The folders that are agent teams, where an agent at work asks helpers without the person's OK (needs a connection). */
+export const getAgentTeams = () => request<string[]>("/api/agent-teams");
+
+/** Makes a folder an agent team, or no longer: the teams as they are then (needs a connection). */
+export const setAgentTeam = (folder: string, on: boolean) =>
+  request<string[]>(`/api/agent-teams/${encodePath(folder)}`, { method: on ? "PUT" : "DELETE" });
 
 // ---- The inbox: every thread on every page (the person's) ------------------------------------
 

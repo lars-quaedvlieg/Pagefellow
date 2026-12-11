@@ -39,7 +39,7 @@ export function useAgentSettings(agents = true): AgentSettings | null {
 }
 
 /** Changes the defaults, for every box. Needs a connection: throws without one. */
-export async function saveAgentDefaults(defaults: { person: AgentChoice; guest: AgentChoice }) {
+export async function saveAgentDefaults(defaults: Schemas["AgentSettingsChange"]) {
   settings = await setAgentDefaults(defaults);
   listeners.forEach((listener) => listener());
 }

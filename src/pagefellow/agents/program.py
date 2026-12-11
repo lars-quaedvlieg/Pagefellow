@@ -79,7 +79,7 @@ from pagefellow.agents.steps import Timeline
 
 __all__ = ["AgentProgram", "Asker", "Choice", "Progress", "UnknownChoice"]
 
-Asker = Literal["person", "guest"]
+Asker = Literal["person", "guest", "helper"]  # helper: an agent asked it (an agent team)
 
 
 @dataclass(frozen=True)
@@ -98,6 +98,17 @@ class UnknownChoice(ValueError):
         )
 
 
+@dataclass(frozen=True)
+class Window:
+    """One of the plan's usage limits: how much of it is used (1.0: all), when it resets (Unix time, s), and
+    whether it's reached (then a run stops until it resets)."""
+
+    name: str  # e.g. "5-hour"
+    used: float
+    resets: float
+    reached: bool = False
+
+
 @dataclass
 class Progress:
     """What a run's log has said so far. Pagefellow gives it each line as the log grows (`read`), and takes
@@ -111,6 +122,10 @@ class Progress:
         default_factory=list
     )  # what it said to a message it took in while it worked, not yet posted: (id, text)
     steps: Timeline = field(default_factory=Timeline)  # every step on a clock, and what it's doing now
+    # The plan's usage limits as its log last gave them (empty: it doesn't say), and, while one is reached,
+    # when it resets (Unix time, s): a turn that then fails was stopped by it, and goes on once it resets.
+    limits: tuple[Window, ...] = ()
+    limited: float | None = None
 
     def read(self, line: str) -> bool:
         """Takes in one whole line of the log; true if what's shown changed (a turn's message, what it's doing)."""

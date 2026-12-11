@@ -1,25 +1,31 @@
 """The agents' own tools on Pagefellow's MCP server: scheduled tasks (`pagefellow.agents.schedules`), so the
 person can ask an agent in words ("every Monday at 9, look through the week's changes and tidy up") and it
-sets the task up. Only on a hub with agents: without, nothing would run them."""
+sets the task up; helpers, for an agent at work (agent teams, `pagefellow.agents.runs`); and how much of the
+plan's usage limits is left. Only on a hub with agents: without, nothing would run them."""
 
 import functools
+import time
 from collections.abc import Callable
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from pagefellow.agents.program import UnknownChoice
+from pagefellow.agents.run import CantAskHelpers
 from pagefellow.agents.schedules import BadSchedule, ScheduleNotFound
 from pagefellow.agents.schemas import ScheduledTask
+from pagefellow.brand import RUN_HEADER
 from pagefellow.mcp_server import READS, REPLACES, WRITES, agent_of, page_path
 
 if TYPE_CHECKING:
     from mcp_types import ToolAnnotations
 
+    from pagefellow.agents.program import Asker
     from pagefellow.agents.runs import AgentRuns
 
-REFUSALS = (BadSchedule, ScheduleNotFound, UnknownChoice)
+REFUSALS = (BadSchedule, ScheduleNotFound, UnknownChoice, CantAskHelpers)
 
 
 def refusing(tool: Callable) -> Callable:
@@ -38,10 +44,10 @@ def refusing(tool: Callable) -> Callable:
 def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]", runs: "AgentRuns") -> None:
     schedules = runs.schedules
 
-    def choice(model: str, effort: str):
+    def choice(model: str, effort: str, who: "Asker" = "person"):
         if not model and not effort:
             return None
-        default = runs.defaults()["person"]
+        default = runs.defaults()[who]
         return runs.program.choice(model or default.model, effort or default.effort)
 
     @tool(WRITES)
@@ -131,3 +137,50 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
         name = schedules.get(task).name
         schedules.remove(task)
         return f"Deleted the scheduled task '{name}'"
+
+    @tool(WRITES)
+    @refusing
+    def ask_helper(ask: str, ctx: Context, page: str = "", thread: str = "", reply_to: str = "", model: str = "", effort: str = "") -> str:
+        """Asks a helper agent to do part of your work alongside you (agent teams), when you were asked in a
+        comment and run in Pagefellow. `ask` goes in a new comment thread on `page` (your own page if not
+        given) and a new agent answers it there; its answer comes back to you as a message, and you answer
+        once every helper you asked has. Write `ask` to stand alone: the helper knows only that and its thread.
+
+        Each helper gets a thread of its own: leave `thread` empty. Only to go on from a helper's answer (it
+        keeps what it did), reply to it: `thread` (its thread) and `reply_to` (its answer's comment id).
+        `model`, `effort`: what it runs with (the helpers' default if not given).
+        In a folder the person made an agent team, it starts straight away; elsewhere it waits for the
+        person's OK. No cap on how many, but every one spends the plan's usage limit (`usage_limits`).
+        Helpers can't ask helpers."""
+        key = (ctx.headers or {}).get(RUN_HEADER.lower(), "").strip()
+        run = runs.ask_helper(
+            key,
+            page_path(page),
+            ask,
+            agent_of(ctx),
+            thread=thread,
+            reply_to=reply_to,
+            choice=choice(model, effort, "helper") or runs.defaults()["helper"],
+        )
+        waits = "It waits for the person's OK (this page isn't in an agent team folder)." if run.status == "waiting" else "It has started."
+        return (
+            f"Asked helper run `{run.id}` ({run.model}, {run.effort} effort) in thread `{run.thread}` on `{run.path}`"
+            f" (comment `{run.comment}`). {waits} Its answer comes to you as a message."
+        )
+
+    @tool(READS)
+    def usage_limits() -> str:
+        """How much of the plan's usage limits is used, and when each resets, as the latest agent run reported
+        it. Look before asking many helpers, or starting other big work: when a limit is reached, every run
+        stops until it resets (then goes on by itself, if the person lets it)."""
+        windows, seen = runs.usage()
+        if not windows or seen is None:
+            return "Not known yet: no agent run has reported the plan's usage limits."
+        at = lambda t: datetime.fromtimestamp(t).astimezone().strftime("%a %H:%M")
+        lines = [
+            f"- {w.name} limit: {w.used:.0%} used{' (reached)' if w.reached else ''}, resets {at(w.resets)}"
+            f" (in {max(0, (w.resets - time.time()) / 3600):.1f} h)"
+            for w in windows
+        ]
+        ago = max(0, (time.time() - seen) / 60)
+        return f"As of {ago:.0f} min ago (local time {at(time.time())}):\n" + "\n".join(lines)

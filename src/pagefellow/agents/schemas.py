@@ -14,8 +14,9 @@ Effort = Literal["low", "medium", "high", "xhigh", "max"]
 # waiting: for the person's OK (a guest's ask); cold: for the person to choose, its conversation's
 # cache having expired (resume it or start afresh); queued: until Pagefellow takes it on; answered: its
 # reply is in the thread (with a `phase`, its agent goes on all the same: a job it left running, or the
-# turn it takes after that); stopped: by the person; declined: the person said no
-Status = Literal["waiting", "cold", "queued", "running", "answered", "failed", "stopped", "declined"]
+# turn it takes after that); stopped: by the person; declined: the person said no; limited: the plan's
+# usage limit stopped it, until that resets (`resumes`), when it goes on by itself (unless the person turned that off)
+Status = Literal["waiting", "cold", "limited", "queued", "running", "answered", "failed", "stopped", "declined"]
 
 Phase = Literal["thinking", "writing", "tool", "waiting"]  # waiting: on a job it left running
 StepKind = Literal["thinking", "model", "writing", "shell", "web", "pages", "files", "helper", "background", "other"]
@@ -40,7 +41,17 @@ class AgentDefaults(BaseModel):
     guest: AgentChoice
 
 
+class AgentSettingsChange(AgentDefaults):
+    """What the person sets: the defaults, and (not given: as they are) what helpers run with unless the
+    agent that asks them chooses, and whether a run the plan's usage limit stopped goes on by itself once it resets."""
+
+    helper: AgentChoice | None = None
+    after_limit: bool | None = None
+
+
 class AgentSettings(AgentDefaults):
+    helper: AgentChoice  # what helpers in an agent team run with, unless the agent that asks them chooses
+    after_limit: bool  # a run the plan's usage limit stopped goes on by itself once it resets
     models: list[AgentModel]  # what may be chosen, most capable first
     efforts: list[Effort]  # least first
     terminal: str | None  # the command that goes on with a conversation in a terminal, `{session}` where its id goes
@@ -68,6 +79,8 @@ class AgentRun(BaseModel):
     model: str | None  # what it runs with (None: asked before that could be chosen: Claude Code's own setting)
     effort: Effort | None
     schedule: str | None = None  # the scheduled task it's a run of
+    lead: str | None = None  # a helper's: the run whose agent asked it (an agent team)
+    resumes: str | None = None  # limited: when the plan's usage limit resets
     session: str | None  # its conversation, as the agent program knows it (`AgentSettings.terminal` goes on with it)
     created: str
     started: str | None
@@ -79,6 +92,25 @@ class AgentRun(BaseModel):
     note: str | None = None  # its latest progress note
     more: int | None = None  # other tool calls going on at the same time
     steers: list[AgentSteer] = []  # the replies that reached it while it worked
+    helpers: int = 0  # how many helpers its agent asked (an agent team): `/agent-runs/{run}/helpers` lists them
+
+
+class UsageWindow(BaseModel):
+    """One of the plan's usage limits, as the agent program last said (`pagefellow.agents.program.Window`)."""
+
+    name: str  # e.g. "5-hour"
+    used: float  # of the limit: 1.0 is all of it
+    resets: str  # when (UTC)
+    reached: bool
+
+
+class AgentHelper(BaseModel):
+    """A helper an agent asked, where it was asked, and how far it is (an agent team)."""
+
+    page: str
+    page_title: str
+    thread: str
+    run: "AgentRun"
 
 
 class AgentAsk(BaseModel):

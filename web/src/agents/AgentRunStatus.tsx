@@ -3,6 +3,7 @@ import {
   Bot,
   Brain,
   ChartGantt,
+  Gauge,
   Check,
   CircleAlert,
   Clock,
@@ -17,13 +18,15 @@ import {
   TerminalSquare,
   Timer,
   TriangleAlert,
+  UsersRound,
   Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { AgentRun, Comment, RunAction } from "@/api";
+import { type AgentHelper, type AgentRun, type Comment, getRunHelpers, problemOf, type RunAction } from "@/api";
+import { ThreadLink } from "@/components/comments/BranchParts";
 import { NOT_A_MENU } from "@/components/comments/Clamped";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -41,6 +44,7 @@ type Look = { icon: LucideIcon; word: string; spin?: boolean; tone?: string };
 export const LOOK: Record<AgentRun["status"], Look> = {
   waiting: { icon: Hourglass, word: "Waiting for an OK" },
   cold: { icon: Snowflake, word: "Cache gone cold" },
+  limited: { icon: Gauge, word: "Usage limit reached" },
   queued: { icon: Clock, word: "Queued" },
   running: { icon: Loader2, word: "Working", spin: true },
   answered: { icon: Check, word: "Answered" },
@@ -76,14 +80,16 @@ export function AgentRunStatus({ run, onAction, atEnd }: Props) {
   const [open, setOpen] = useState(false); // its steps, on a clock
   const look = goesOn(run) ? GOES_ON[atEnd ? "end" : "ask"] : LOOK[run.status];
   const Icon = look.icon;
-  const word = run.status === "waiting" ? (guest ? "Waiting for the owner's OK" : `${run.asker} asks the agent`) : look.word;
+  const asking = run.lead ? "An agent asks a helper" : `${run.asker} asks the agent`;
+  const word = run.status === "waiting" ? (guest ? "Waiting for the owner's OK" : asking) : look.word;
+  const [helpersOpen, setHelpersOpen] = useState(false);
   const act = (action: RunAction) => (event: React.MouseEvent) => {
     event.stopPropagation();
     onAction(run.id, action);
   };
   const took = run.started && run.finished && run.status !== "running" ? (Date.parse(run.finished) - Date.parse(run.started)) / 1000 : 0;
   const asked = atEnd?.ask && excerpt(atEnd.ask.body.replace(/@agent\b[,:]?/i, ""), 80);
-  const hasSteps = !guest && ["running", "answered", "failed", "stopped"].includes(run.status);
+  const hasSteps = !guest && ["running", "answered", "failed", "stopped", "limited"].includes(run.status);
   return (
     <div
       className="ml-8 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-dashed px-2 py-1 text-xs"
@@ -105,15 +111,36 @@ export function AgentRunStatus({ run, onAction, atEnd }: Props) {
             {run.model && run.effort && ` · ${describeChoice({ model: run.model, effort: run.effort })}`}
           </span>
         ) : null}
-        {run.activity && run.status !== "cold" && !run.phase && (
+        {run.lead && (
+          <span className="shrink-0 text-muted-foreground" title="An agent at work asked this helper: its answer goes back to that agent">
+            · helper
+          </span>
+        )}
+        {run.activity && run.status !== "cold" && run.status !== "limited" && !run.phase && (
           <span className="truncate text-muted-foreground" title={run.activity}>
             · {run.activity}
           </span>
         )}
       </div>
       {run.status === "cold" && run.activity && <p className="w-full pl-5 text-muted-foreground">{run.activity}.</p>}
+      {run.status === "limited" && <Limited run={run} />}
       {!guest && (
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+          {!!run.helpers && (
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-expanded={helpersOpen}
+              title="The helpers its agent asked, each in a thread of its own"
+              className={NOT_A_MENU}
+              onClick={(event) => {
+                event.stopPropagation();
+                setHelpersOpen(!helpersOpen);
+              }}
+            >
+              <UsersRound /> {run.helpers === 1 ? "1 helper" : `${run.helpers} helpers`}
+            </Button>
+          )}
           {hasSteps && (
             <Button
               variant="ghost"
@@ -133,6 +160,7 @@ export function AgentRunStatus({ run, onAction, atEnd }: Props) {
         </div>
       )}
       {run.phase && run.since && (run.status === "running" || atEnd) && <Phase run={run} />}
+      {helpersOpen && <Helpers run={run} />}
       {open && (
         <div className="w-full">
           <RunTimeline run={run} />
@@ -218,6 +246,17 @@ function Actions({ run, act, atEnd }: { run: AgentRun; act: (action: RunAction) 
           </Button>
         </div>
       );
+    case "limited":
+      return (
+        <div className="ml-auto flex justify-end gap-1">
+          <Button variant="ghost" size="icon-xs" onClick={act("stop")} aria-label="Stop" title="Stop: it doesn't go on">
+            <X />
+          </Button>
+          <Button variant="outline" size="xs" onClick={act("resume")} title="Go on now (if the limit was raised, say)">
+            <Play /> Go on now
+          </Button>
+        </div>
+      );
     case "queued":
     case "running":
       return stop;
@@ -236,6 +275,64 @@ function Actions({ run, act, atEnd }: { run: AgentRun; act: (action: RunAction) 
     default:
       return null;
   }
+}
+
+/** A run the plan's usage limit stopped: when it goes on by itself, or that it waits for the person (Settings → Agents). */
+function Limited({ run }: { run: AgentRun }) {
+  const goesOn = useAgentSettings()?.after_limit ?? true;
+  const now = useNow(30_000);
+  const at = run.resumes ? new Date(run.resumes) : null;
+  const time = at?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const day = at && at.toDateString() !== new Date(now).toDateString() ? ` on ${at.toLocaleDateString([], { weekday: "long" })}` : "";
+  let said = "The plan's usage limit stopped it.";
+  if (at && at.getTime() > now)
+    said += goesOn ? ` It goes on by itself at ${time}${day}, when the limit resets.` : ` The limit resets at ${time}${day}.`;
+  else if (at && !goesOn) said += ` The limit reset at ${time}${day}: go on when you like.`;
+  return <p className="w-full pl-5 text-muted-foreground">{said}</p>;
+}
+
+/** The helpers a run's agent asked (an agent team): how far each is, and its thread. */
+function Helpers({ run }: { run: AgentRun }) {
+  const [helpers, setHelpers] = useState<AgentHelper[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let current = true;
+    getRunHelpers(run.id).then(
+      (found) => current && (setHelpers(found), setProblem(null)),
+      (error) => current && setProblem(problemOf(error)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [run, tick]);
+  const atWork = helpers?.some((h) => ["waiting", "cold", "limited", "queued", "running"].includes(h.run.status));
+  useEffect(() => {
+    if (!atWork) return;
+    const timer = window.setInterval(() => setTick((t) => t + 1), 5000);
+    return () => window.clearInterval(timer);
+  }, [atWork]);
+  if (problem) return <p className="w-full pl-5 text-muted-foreground">Couldn&apos;t load its helpers: {problem}</p>;
+  if (!helpers) return <p className="w-full pl-5 text-muted-foreground">Loading its helpers…</p>;
+  return (
+    <ul className="grid w-full gap-1 pl-5" aria-label="Helpers">
+      {helpers.map(({ page, page_title, thread, run: helper }) => {
+        const look = LOOK[helper.status];
+        return (
+          <li key={helper.id} className="flex min-w-0 items-center gap-1.5">
+            <look.icon className={cn("size-3.5 shrink-0", look.spin && "animate-spin", look.tone)} aria-hidden />
+            <span className={cn("shrink-0", look.tone)}>{helper.status === "waiting" ? "Waiting for your OK" : look.word}</span>
+            <ThreadLink page={page} thread={thread}>
+              <span className="truncate">
+                {page_title}
+                {helper.model && helper.effort && ` · ${describeChoice({ model: helper.model, effort: helper.effort })}`}
+              </span>
+            </ThreadLink>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** The agent's conversation goes on in a terminal on Pagefellow's computer, where the program that ran it can do that. */

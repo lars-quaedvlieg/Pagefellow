@@ -58,6 +58,7 @@ class AgentRun(BaseModel):
     fresh: bool  # a new conversation, pointed at the thread's earlier one (chosen when that went cold)
     model: str | None  # what it runs with (None: asked before that could be chosen: Claude Code's own setting)
     effort: Effort | None
+    schedule: str | None = None  # the scheduled task it's a run of
     session: str | None  # its conversation, as the agent program knows it (`AgentSettings.terminal` goes on with it)
     created: str
     started: str | None
@@ -131,3 +132,51 @@ class RunNow(BaseModel):
 
     processes: list[RunProcess]
     jobs: list[RunJob]
+
+
+class ScheduledTask(BaseModel):
+    """An ask of @agent that comes by itself, once or again and again (`pagefellow.agents.schedules`)."""
+
+    id: str
+    name: str
+    prompt: str  # what the agent is asked each time: the first comment of each run's thread
+    page: str  # where each run's thread goes
+    page_title: str
+    cron: str | None  # again and again: minute hour day-of-month month weekday
+    at: str | None  # once: a local time, e.g. 2026-12-18T15:00
+    timezone: str  # what `cron` and `at` are in (IANA)
+    when: str  # the two in words, e.g. "At 09:00 on Monday"
+    model: str | None  # what each run runs with (None: the person's default then)
+    effort: Effort | None
+    paused: bool
+    created: str
+    made_by: str  # the person's name, or an agent's
+    next: str | None  # when it comes due next (UTC; None: a one-time task that has run)
+    last: str | None  # when it last came due (UTC)
+    last_run: str | None  # that run: its status and thread
+    last_status: Status | None
+    last_thread: str | None
+    note: str  # e.g. a time it skipped, its previous run still at work
+
+
+class NewScheduledTask(BaseModel):
+    name: str
+    prompt: str
+    page: str
+    cron: str | None = None  # either this
+    at: str | None = None  # or this
+    timezone: str | None = None  # the machine's if not given
+    agent: AgentChoice | None = None  # the person's default at each run if not given
+
+
+class ScheduledTaskChange(BaseModel):
+    """What changes; what isn't given stays. A new `cron` or `at` replaces the other."""
+
+    name: str | None = None
+    prompt: str | None = None
+    page: str | None = None
+    cron: str | None = None
+    at: str | None = None
+    timezone: str | None = None
+    agent: AgentChoice | None = None
+    paused: bool | None = None

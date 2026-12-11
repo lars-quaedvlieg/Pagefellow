@@ -42,14 +42,16 @@ from datetime import UTC, datetime
 
 from fastapi import FastAPI
 
-from pagefellow.agents import CHANGED, Agents, NotAnAnswer, routes
+from pagefellow.agents import CHANGED, Agents, NotAnAnswer, routes, tools
 from pagefellow.agents.config import AgentsConfig
 from pagefellow.agents.program import Asker, Choice, UnknownChoice
 from pagefellow.agents.run import COLUMNS, UNFINISHED, CantChangeRun, Run, RunNotFound, now, run_of
-from pagefellow.agents.schemas import AgentAsk, AgentChoice, AgentRun, Status
+from pagefellow.agents.schedules import Schedules
+from pagefellow.agents.schemas import AgentAsk, AgentChoice, AgentRun, Effort, Status
 from pagefellow.agents.steps import Timeline
 from pagefellow.agents.worker import Worker
 from pagefellow.comments import Comment, CommentStore, Origin, Thread, parent_of, path_to
+from pagefellow.history import Author
 from pagefellow.pages import PageStore
 from pagefellow.sharing import Shares
 from pagefellow.state import State
@@ -79,8 +81,10 @@ class AgentRuns(Agents):
         store: PageStore,
         shares: Shares,
         announce: Callable[[list[str]], None] | None = None,
+        person: Author | None = None,
     ):
         self.config = config
+        self.person = person or Author("You", agent=False)  # whose asks scheduled tasks are
         self.program = config.program  # what an ask runs
         self.state = state
         self.comments = comments
@@ -91,6 +95,7 @@ class AgentRuns(Agents):
         self._loop: asyncio.AbstractEventLoop | None = None
         self._chosen: dict[str, Choice] = {}  # comment → what the asker chose for its ask, while it's posted
         comments.listeners.append(self.noticed)
+        self.schedules = Schedules(self)
 
     # ---- What the rest of Pagefellow asks (`Agents`) --------------------------------------------------
 
@@ -98,6 +103,9 @@ class AgentRuns(Agents):
         app.include_router(routes.guest_router(self) if guests else routes.router(self), prefix="/api")
         for refusal, answer in routes.ERROR_HANDLERS.items():
             app.add_exception_handler(refusal, answer)
+
+    def add_tools(self, tool: Callable) -> None:
+        tools.add_tools(tool, self)
 
     def start(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -151,8 +159,9 @@ class AgentRuns(Agents):
     # ---- Asks, as comments come in ------------------------------------------------------------------
 
     def noticed(self, page: str, thread: Thread, comment: Comment) -> None:
-        """A new comment: if it asks @agent, and its author may, a run waits or is queued."""
-        if comment.author.agent or not mentions_agent(comment.body):
+        """A new comment: if it asks @agent, and its author may, a run waits or is queued. (A scheduled
+        task's comment is its run's ask whatever it says: `Schedules` makes that run.)"""
+        if comment.author.agent or comment.schedule or not mentions_agent(comment.body):
             return
         status: Status = "queued"
         if comment.author.guest:
@@ -182,9 +191,14 @@ class AgentRuns(Agents):
             model=choice.model,
             effort=choice.effort,
         )
+        self.add(run)
+
+    def add(self, run: Run) -> Run:
+        """A new ask, as it's kept."""
         kept = tuple(getattr(run, column) for column in COLUMNS)
         self.state.run((f"INSERT INTO agent_runs ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})", kept))
         self.changed(run)
+        return run
 
     def _busy(self, session: str) -> bool:
         """Whether a run is going on with the conversation now: then its cache is warm."""
@@ -348,8 +362,12 @@ class AgentRuns(Agents):
 
     def _offered(self, run: Run) -> Choice | None:
         """What a run ran with, if the program still offers it."""
+        return self.offered(run.model, run.effort)
+
+    def offered(self, model: str | None, effort: Effort | None) -> Choice | None:
+        """That model and effort, if both are given and the program (still) offers them."""
         with contextlib.suppress(UnknownChoice):
-            return self.program.choice(run.model, run.effort) if run.model and run.effort else None
+            return self.program.choice(model, effort) if model and effort else None
         return None
 
     # ---- Telling others ------------------------------------------------------------------------------------------
@@ -363,7 +381,10 @@ class AgentRuns(Agents):
 
     def tell(self, run: Run) -> None:
         """Tells open pages how far a run is, from any thread (routes and the worker's file reads run in threads)."""
-        news = [f"{CHANGED}{run.id}"]
+        self.announce_soon([f"{CHANGED}{run.id}"])
+
+    def announce_soon(self, news: list[str]) -> None:
+        """Tells open pages, from any thread."""
         if self._loop is None:
             self.announce(news)
             return

@@ -17,7 +17,7 @@ import inspect
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -38,6 +38,9 @@ from pagefellow.schemas import SourceType
 from pagefellow.sources import AlreadyThere, InvalidSource, LookupFailed, SourceLookup, SourceNotFound, SourceStore, name_of, summary
 from pagefellow.versions import NOW, PageVersions, VersionNotFound
 from pagefellow.views import Panel
+
+if TYPE_CHECKING:
+    from pagefellow.agents import Agents
 
 INSTRUCTIONS = """\
 Pagefellow is the person's knowledge base: Markdown pages they and agents write together, which they
@@ -357,6 +360,7 @@ def build(
     scripts: ScriptConnectors | None = None,
     sources: SourceStore | None = None,
     lookup: SourceLookup | None = None,
+    agents: "Agents | None" = None,
 ) -> MCPServer:
     server = MCPServer(name=SHORT_NAME, title=NAME, instructions=INSTRUCTIONS)
     sources = sources or SourceStore(store)
@@ -661,5 +665,10 @@ def build(
         if not scripts:
             raise ToolError("Connector files aren't available here")
         return entry(await scripts.write(name, code, by=agent_of(ctx)))
+
+    # -- What agents add: scheduled tasks, where Pagefellow has agents (`pagefellow.agents`)
+
+    if agents:
+        agents.add_tools(tool)
 
     return server

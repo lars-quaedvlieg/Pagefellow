@@ -102,6 +102,12 @@ so it outlives a restart of Pagefellow). Pagefellow tells them [how being asked 
 works](src/pagefellow/agents/instructions.md); what you want of them goes in `~/.claude/CLAUDE.md`, which they
 read like any Claude Code session.
 
+**Scheduled tasks** are asks that come by themselves, once or again and again: "@agent every Monday at 9,
+look through the week's changes and tidy up". The agent sets the task up, and each time it comes due a new
+thread on its page asks an agent, whose answer shows in your inbox. "Scheduled", in the sidebar, lists them,
+and runs, pauses or deletes one. Only the hub with `PAGEFELLOW_AGENTS=run` makes them come due; times are in
+the machine's time zone unless a task says its own.
+
 **Another program** (Codex, say, or a loop over a model's API) is a class that gives a command line and reads
 the log it writes, and one line in a package's `pyproject.toml`. All of the interface, with an example, is
 [`src/pagefellow/agents/program.py`](src/pagefellow/agents/program.py). Claude Code is the only one so far.

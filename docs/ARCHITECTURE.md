@@ -101,6 +101,8 @@ editor. There is exactly one renderer, so what you edit can never disagree with 
 | `launcher.py` | Where they run: a systemd unit each, which outlives Pagefellow. |
 | `claude/` | Claude Code as that program, and all Pagefellow knows of it: its models, its command line, what a conversation's cache costs to renew (`__init__.py`), and its log read into steps (`log.py`). |
 | `prompts.py`, `instructions.md` | What an agent is told: its ask, with the thread it hasn't seen; how being asked in a comment works. |
+| `schedules.py` | Scheduled tasks: asks that come by themselves, once or on a cron schedule; when each comes due, and its thread and run then. |
+| `tools.py` | The agents' own MCP tools: setting up, changing and deleting scheduled tasks. |
 | `steps.py` | A run's steps on a clock (`Timeline`, which the program fills from its log: thinks, tool calls, helpers' steps, background jobs, its notes) and what it's doing now, since when. |
 | `processes.py` | What a running agent's commands run now (from its unit's control group: a row a program with what it started, CPU, memory, how long; programs left running by ended commands marked), and the end of a background job's output. |
 | `routes.py`, `schemas.py` | `/api/agent-settings`, `/api/agent-runs/…`, and what they say. |
@@ -873,6 +875,45 @@ of thumb throughout.
 - **Uses the person's Claude plan** (the machine's Claude Code login): no API key. **Alternatives:**
   the Agent SDK or Managed Agents (an API key, billed apart; Managed Agents would need Pagefellow's MCP
   reachable from Anthropic's cloud); runs as children of Pagefellow (killed by every deploy).
+
+### Scheduled tasks: an ask of @agent that comes by itself (2026-12-11)
+
+The person's ask ("Scheduled tasks!!! a routine or just one time scheduled thing like a weekly reflector
+that sees all the changes and cleans up, or a daily digest"), as Claude Duet and Cowork have them. A task
+is a prompt, when it comes due, and a page (`agents/schedules.py`, table `schedules`).
+
+- **Each time, a new thread on its page whose first comment is the prompt, asked as the person's ask**
+  (`Comment.schedule` marks it; `Run.schedule` its run). So it's what any ask is: the answer is a reply,
+  shows in the inbox as new, has its steps, Stop and Try again, and the person goes on from it with
+  `@agent`. The comment shows the task's name and "Scheduled" in place of the person's
+  (`TaskByline.tsx`). Its author is the person all the same: an agent's comment without a run would be
+  taken for an old answer (`_latest_answer`). **Alternatives:** one thread per task, each run a reply at
+  its end: a daily digest makes a thread no one can read on a phone, and a resolved one would have to
+  reopen itself; a page the agent rewrites each time: no inbox, no going on from it.
+- **A new conversation each time**, told what the task is, when it came due (late, or run by hand), and
+  when and in which thread the run before answered (`prompts.scheduled_prompt`), not given that answer:
+  it reads it if it matters. Going on from last time's conversation would grow it each time, and a day
+  later its cache has gone cold (its follow-up would wait for the person, `cold`).
+- **Set up by asking an agent, in words**, as in Duet: Pagefellow's MCP server has `schedule_task`,
+  `list_scheduled_tasks`, `change_scheduled_task` and `delete_scheduled_task` where Pagefellow has agents
+  (`Agents.add_tools`; `agents/tools.py`). The app lists them ("Scheduled", under the inbox) with Run now,
+  Pause or Resume, and Delete, and says how to ask for one. Tried with a real agent: asked for "a one-line
+  digest every weekday at 8am", it wrote a cron expression, a prompt that stands alone and the page.
+  **Alternative:** a form in the app (name, prompt, a picker for when): not built yet; asking is how
+  this hub's person works, and the agent writes a better prompt than a form gets.
+- **When: cron, in a time zone, or once** (`cronsim`, which knows summer time and says an expression in
+  words: "At 09:00 on Monday"). The machine's zone unless a task names one (an IANA name). At most once
+  an hour: each time is a whole agent run on the person's plan.
+- **Only the hub that runs agents makes them come due**: its worker looks as it looks for asks (every 5
+  s). Dev and prod share the table, so a task set up on dev comes due on prod, once. **Missed times**
+  (prod was off, or restarting): it comes due once, late, and is told so; the times missed meanwhile
+  aren't made up for. A task whose run before is still at work skips its time and says so (`note`).
+  Paused, it doesn't come due; resumed, from then on. A one-time task that has run never comes again.
+- **A page table**: a task follows its page when it moves, and goes when the page is deleted. Its past
+  threads stay either way (they're comments).
+- **The person's only**: guests have no routes for them and no "Scheduled". An agent of a guest's ask has
+  the tools (it has every other right of the person's too: see "Guests ask only where a share lets
+  them"), so the list in "Scheduled" is where the person sees every task there is.
 
 ### Recordings: talk, and it becomes a page (2026-12-10)
 The microphone button: the words show as they're said, get better after each pause, and after Stop

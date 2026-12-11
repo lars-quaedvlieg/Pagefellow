@@ -70,6 +70,7 @@ class Comment:
     body: str  # Markdown
     parent: str | None = None  # the comment it follows (None: the one before it in the thread; the first: none)
     run: str | None = None  # the @agent run whose answer it is (`pagefellow.agents`)
+    schedule: str | None = None  # the scheduled task it's the ask of: its prompt, posted when it came due (`pagefellow.agents.schedules`)
 
 
 @dataclass(frozen=True)
@@ -181,14 +182,14 @@ def _thread_from(data: dict) -> Thread:
 
 
 def _thread_data(thread: Thread) -> dict:
-    """A thread as it's written: a comment's `parent` and `run`, and a thread's `origin`, only when it
-    has them, so comments from before stay as they were (and a hub that doesn't know them yet still
-    reads them)."""
+    """A thread as it's written: a comment's `parent`, `run` and `schedule`, and a thread's `origin`, only
+    when it has them, so comments from before stay as they were (and a hub that doesn't know them yet
+    still reads them)."""
     data = asdict(thread)
     if data["origin"] is None:
         del data["origin"]
     for comment in data["comments"]:
-        for optional in ("parent", "run"):
+        for optional in ("parent", "run", "schedule"):
             if comment[optional] is None:
                 del comment[optional]
     return data
@@ -234,13 +235,15 @@ class CommentStore:
         thread_id: str | None = None,
         comment_id: str | None = None,
         origin: Origin | None = None,
+        schedule: str | None = None,
     ) -> Thread:
         """A new thread on `anchor`'s text (None: on the whole page); `origin`: the answer in another
-        thread it goes on from. Ids a client chose (`thread_id`, `comment_id`: written offline) make it
-        once: if that thread is there already, it's returned."""
+        thread it goes on from; `schedule`: the scheduled task whose ask its first comment is. Ids a client
+        chose (`thread_id`, `comment_id`: written offline) make it once: if that thread is there already,
+        it's returned."""
         if thread_id is not None and (existing := next((t for t in self.threads(page) if t.id == thread_id), None)):
             return existing
-        first = Comment(_id_or_new(comment_id), author, _now(), body)
+        first = Comment(_id_or_new(comment_id), author, _now(), body, schedule=schedule)
         thread = Thread(_id_or_new(thread_id), anchor, False, [first], origin=origin)
         self._change(page, f"Comment on {page}", lambda threads: [*threads, thread], author)
         self._tell(page, thread, thread.comments[0])

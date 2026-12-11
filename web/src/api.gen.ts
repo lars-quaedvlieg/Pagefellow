@@ -73,6 +73,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Schedules */
+        get: operations["list_schedules_api_schedules_get"];
+        put?: never;
+        /** Add Schedule */
+        post: operations["add_schedule_api_schedules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedules/{task}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Schedule */
+        delete: operations["delete_schedule_api_schedules__task__delete"];
+        options?: never;
+        head?: never;
+        /** Change Schedule */
+        patch: operations["change_schedule_api_schedules__task__patch"];
+        trace?: never;
+    };
+    "/api/schedules/{task}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Schedule
+         * @description Runs it now (paused or not): a new thread on its page, answered like when it comes due.
+         */
+        post: operations["run_schedule_api_schedules__task__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordings/{id_}/file": {
         parameters: {
             query?: never;
@@ -939,6 +995,8 @@ export interface components {
             model: string | null;
             /** Effort */
             effort: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /** Schedule */
+            schedule?: string | null;
             /** Session */
             session: string | null;
             /** Created */
@@ -1121,6 +1179,8 @@ export interface components {
             parent?: string | null;
             /** Run */
             run?: string | null;
+            /** Schedule */
+            schedule?: string | null;
         };
         /** ConnectorFailure */
         ConnectorFailure: {
@@ -1485,6 +1545,22 @@ export interface components {
             /** Content */
             content: string;
         };
+        /** NewScheduledTask */
+        NewScheduledTask: {
+            /** Name */
+            name: string;
+            /** Prompt */
+            prompt: string;
+            /** Page */
+            page: string;
+            /** Cron */
+            cron?: string | null;
+            /** At */
+            at?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            agent?: components["schemas"]["AgentChoice"] | null;
+        };
         /** NewThread */
         NewThread: {
             /** Body */
@@ -1817,6 +1893,73 @@ export interface components {
             steps: components["schemas"]["RunStep"][];
             /** Notes */
             notes: components["schemas"]["RunNote"][];
+        };
+        /**
+         * ScheduledTask
+         * @description An ask of @agent that comes by itself, once or again and again (`pagefellow.agents.schedules`).
+         */
+        ScheduledTask: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Prompt */
+            prompt: string;
+            /** Page */
+            page: string;
+            /** Page Title */
+            page_title: string;
+            /** Cron */
+            cron: string | null;
+            /** At */
+            at: string | null;
+            /** Timezone */
+            timezone: string;
+            /** When */
+            when: string;
+            /** Model */
+            model: string | null;
+            /** Effort */
+            effort: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /** Paused */
+            paused: boolean;
+            /** Created */
+            created: string;
+            /** Made By */
+            made_by: string;
+            /** Next */
+            next: string | null;
+            /** Last */
+            last: string | null;
+            /** Last Run */
+            last_run: string | null;
+            /** Last Status */
+            last_status: ("waiting" | "cold" | "queued" | "running" | "answered" | "failed" | "stopped" | "declined") | null;
+            /** Last Thread */
+            last_thread: string | null;
+            /** Note */
+            note: string;
+        };
+        /**
+         * ScheduledTaskChange
+         * @description What changes; what isn't given stays. A new `cron` or `at` replaces the other.
+         */
+        ScheduledTaskChange: {
+            /** Name */
+            name?: string | null;
+            /** Prompt */
+            prompt?: string | null;
+            /** Page */
+            page?: string | null;
+            /** Cron */
+            cron?: string | null;
+            /** At */
+            at?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            agent?: components["schemas"]["AgentChoice"] | null;
+            /** Paused */
+            paused?: boolean | null;
         };
         /** SearchHit */
         SearchHit: {
@@ -2545,6 +2688,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunNow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_schedules_api_schedules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTask"][];
+                };
+            };
+        };
+    };
+    add_schedule_api_schedules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewScheduledTask"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTask"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_schedule_api_schedules__task__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_schedule_api_schedules__task__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduledTaskChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTask"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_schedule_api_schedules__task__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTask"];
                 };
             };
             /** @description Validation Error */

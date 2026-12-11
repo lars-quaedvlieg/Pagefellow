@@ -89,15 +89,15 @@ def create_app(
     sources = SourceStore(store)
     lookup = source_lookup or SourceLookup()
     agents_config = agents_config or AgentsConfig.from_environment()
-    agents = AgentRuns(agents_config, state, comments, store, shares, watcher.announce) if agents_config else Agents()
     me = Author(history.person if history else "You", agent=False)
+    agents = AgentRuns(agents_config, state, comments, store, shares, watcher.announce, me) if agents_config else Agents()
     recordings_config = recordings_config or RecordingsConfig.from_environment()
     recordings = (
         Recorder(recordings_config, RecordingStore(content), store, shares, me, watcher.announce) if recordings_config else Recordings()
     )
     notifications_config = notifications_config or NotificationsConfig.from_environment()
     notifications = WebPush(notifications_config, state, comments, store, agents, watcher) if notifications_config else Notifications()
-    mcp = mcp_server.build(store, comments, files, live.connectors, scripts, sources, lookup)
+    mcp = mcp_server.build(store, comments, files, live.connectors, scripts, sources, lookup, agents)
     mcp_app = mcp.streamable_http_app(streamable_http_path="/api/mcp")  # refuses non-localhost Hosts
 
     @asynccontextmanager
@@ -158,5 +158,6 @@ def create_app(
     dist = web_dist or environment.web_dist()
     frontend.mount(app, dist)  # after the API: it catches every other path
     app.state.recordings = recordings
+    app.state.agents = agents
     app.state.front_door = FrontDoor(app, guest_app(hub, shares, dist), signin) if signin.on else None
     return app

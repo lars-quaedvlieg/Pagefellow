@@ -5,12 +5,17 @@ What the person wants of their agents isn't Pagefellow's to say: that's in their
 program, which it reads for these as for any session (Claude Code: their CLAUDE.md).
 """
 
+from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pagefellow.agents.program import AgentProgram
 from pagefellow.agents.run import Run
 from pagefellow.agents.steps import short
 from pagefellow.comments import Comment, Thread
+
+if TYPE_CHECKING:
+    from pagefellow.agents.schedules import Due
 
 INSTRUCTIONS = Path(__file__).with_name("instructions.md")  # after the program's own (Claude Code's system prompt)
 
@@ -126,3 +131,51 @@ def ask_prompt(
         f'You were asked in a comment on Pagefellow page "{title}" (`{page}`).\n\n{_quote(thread)}\n\n{earlier}{still}'
         f"The thread:\n\n{_thread_text(branch)}\n\n---\n{_answer(thread, asked)}"
     )
+
+
+# A scheduled task's run: nobody asked just now, so its answer is a report to read later (2026-12-11).
+SCHEDULED = (
+    'This is a run of a scheduled task of the person\'s, "{name}" ({when}, {zone} time), set up on {created}. '
+    '{came}. Pagefellow started a new comment thread for it on page "{title}" (`{page}`), '
+    "whose first comment is the task, and your final message is posted as the reply: it shows in the person's inbox. "
+    "{previous}\n\n"
+    "Nobody is waiting on you: do the task as it says, and make your final message a report the person reads later, "
+    "short, with what they need to know or decide. If there's nothing worth saying, say so in a line. "
+    "Don't change or delete the task itself (the tools for scheduled tasks), unless it says to: if it no longer makes sense, say so."
+)
+
+
+def scheduled_prompt(page: str, title: str, thread: Thread, asked: Comment, due: "Due", at_work: list[Run] | None = None) -> str:
+    """A scheduled task's run, in a new conversation: what the task is, when it came due, where its
+    previous run answered (to read if it matters), and the task itself (`asked`, its thread's first comment)."""
+    from pagefellow.agents.schedules import in_words, spoken  # what a schedule is: only scheduled runs need it
+
+    task = due.task
+    created = datetime.fromisoformat(task.created).astimezone(task.zone)
+    if due.previous:
+        before = due.previous
+        then = spoken(datetime.fromisoformat(before.created).astimezone(task.zone))
+        previous = (
+            f"Its previous run was on {then} ({before.status}), in thread `{before.thread}` on `{before.path}`: "
+            "read it with list_comments if what it found matters now."
+        )
+    else:
+        previous = "This is its first run."
+    if due.by_hand:
+        came = f"The person ran it by hand, now ({spoken(due.planned)}), not at one of its times"
+    elif due.late:
+        came = f"It came due {spoken(due.planned)}, and runs late (the hub was off, or the task paused, at that time)"
+    else:
+        came = f"It came due {spoken(due.planned)}"
+    about = SCHEDULED.format(
+        name=task.name,
+        when=in_words(task),
+        zone=task.timezone,
+        created=spoken(created),
+        came=came,
+        title=title,
+        page=page,
+        previous=previous,
+    )
+    still = _still_at_work(at_work or [], thread, [asked])
+    return f"{about}\n\n{still}The task:\n\n{asked.body}\n\n---\nDo the task in comment `{asked.id}` in thread `{thread.id}` on `{page}`."

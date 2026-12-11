@@ -242,6 +242,7 @@ class Comment(BaseModel):
     body: str
     parent: str | None = None  # the comment it follows (None: the one before it; the first comment: none)
     run: str | None = None  # the @agent run it's the answer of
+    schedule: str | None = None  # the scheduled task it's the ask of (its prompt, posted when it came due)
 
 
 class Suggestion(BaseModel):

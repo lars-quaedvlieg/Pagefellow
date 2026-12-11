@@ -8,6 +8,7 @@ past this module, to pick one by how Pagefellow is set up (`pagefellow.agents.co
 Pagefellow's MCP server isn't part of it: that's how an agent, started anywhere, works with the pages.
 """
 
+from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,10 @@ class Agents:
     def mount(self, app: "FastAPI", *, guests: bool = False) -> None:
         """Adds its routes under /api to Pagefellow's app, or the guests' ones to the guests' app. Before
         the API's own: the last of those takes every path."""
+
+    def add_tools(self, tool: Callable) -> None:
+        """Adds the agents' own tools to Pagefellow's MCP server, each with `tool(annotations)` (scheduled
+        tasks: `pagefellow.agents.tools`). A hub without agents has none: nothing would run what they set up."""
 
     def start(self) -> None:
         """Pagefellow has started."""

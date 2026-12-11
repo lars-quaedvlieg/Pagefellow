@@ -30,6 +30,8 @@ import { ConnectorsProvider } from "@/connectors/context";
 import { useComments } from "@/hooks/use-comments";
 import { inboxOf } from "@/inbox/inbox";
 import { InboxView } from "@/inbox/InboxView";
+import { isScheduled } from "@/agents/schedules";
+import { SchedulesView } from "@/agents/SchedulesView";
 import { useContentEvents } from "@/hooks/use-content-events";
 import { Drafts } from "@/offline/drafts";
 import { refreshSoon } from "@/offline/sync";
@@ -60,9 +62,10 @@ const loadConnectors = () =>
 
 export default function App() {
   const [path, navigate, replace] = useLocationPath();
-  const { guest, notifications } = useMe(); // a guest sees what's shared with them, and changes only what a share lets them (comments, text)
+  const { guest, notifications, agents } = useMe(); // a guest sees what's shared with them, and changes only what a share lets them (comments, text)
   const inbox = guest ? null : inboxOf(path); // the threads of every page, instead of a page (the person's)
-  const { page, reload: reloadPage } = usePage(inbox ? null : path);
+  const scheduled = !guest && agents && isScheduled(path); // the person's scheduled tasks, instead of a page
+  const { page, reload: reloadPage } = usePage(inbox || scheduled ? null : path);
   const { value: tree, reload: reloadTree } = useResource<Folder>(getTree);
   const { value: info } = useResource<Info>(getInfo);
   const { value: connectors, reload: reloadConnectors } = useResource(loadConnectors);
@@ -178,7 +181,7 @@ export default function App() {
     if (changed(changes, current)) reloadPage();
   });
 
-  const title = inbox ? "Inbox" : page.state === "ok" ? page.title : null;
+  const title = inbox ? "Inbox" : scheduled ? "Scheduled" : page.state === "ok" ? page.title : null;
   const icon = page.state === "ok" ? (page.icon ?? null) : null;
   useEffect(() => {
     const named = title && icon && !icon.startsWith("/") ? `${icon} ${title}` : title; // an emoji icon: before the name
@@ -202,6 +205,8 @@ export default function App() {
       <SidebarInset>
         {inbox ? (
           <InboxView open={inbox.open} />
+        ) : scheduled ? (
+          <SchedulesView />
         ) : (
           <>
             <TopBar

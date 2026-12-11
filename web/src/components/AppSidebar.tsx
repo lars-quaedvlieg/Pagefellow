@@ -23,6 +23,8 @@ import { getSettings, updateSettings } from "@/settings";
 import { HOME, PageLink, useNavigate } from "@/router";
 import { inboxOf } from "@/inbox/inbox";
 import { InboxNav } from "@/inbox/NeedsYouDot";
+import { isScheduled } from "@/agents/schedules";
+import { ScheduledNav } from "@/agents/SchedulesView";
 import { useSourcesUi } from "@/sources/SourcesUi";
 
 const RECENT = 5; // pages in Recent
@@ -134,6 +136,7 @@ export function AppSidebar({
       </SidebarHeader>
       <SidebarContent>
         {!me.guest && <InboxNav current={inboxOf(current) !== null} />}
+        {!me.guest && me.agents && <ScheduledNav current={isScheduled(current)} />}
         {starred.length > 0 && (
           <PageListGroup
             id="starred"

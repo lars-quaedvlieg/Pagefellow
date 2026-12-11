@@ -28,6 +28,8 @@ The first public version.
 - An installable app that works offline: pages, comments and edits made offline are sent later.
 - Optional: `@agent` in comments, run by Claude Code on the machine (`PAGEFELLOW_AGENTS`), or by another program
   through a small interface (`PAGEFELLOW_AGENT_PROGRAM`).
+- Scheduled tasks: asks of `@agent` that come by themselves, once or on a cron schedule, each in a new thread
+  on its page; set up by asking an agent (its MCP tools), listed in "Scheduled".
 - Optional: a sign-in, to open Pagefellow to other devices and share pages and folders with guests, each
   share with its own settings (`PAGEFELLOW_SIGNIN`; Cloudflare Access ships, and the interface takes others).
 - Optional: voice recordings written down by speech models on the machine, and written up by Claude

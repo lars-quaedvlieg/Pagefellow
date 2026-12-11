@@ -12,6 +12,8 @@ one made on a hub without a worker (the dev hub) is run by the one that has it.
   and can be stopped. If that turn fails or is cut off, the thread says so: a report was to come.
 - **What it says goes at the end of its branch**, after what was written there meanwhile: beside that, it
   would start a branch of its own, and hide the rest (one branch shows at a time).
+- **Scheduled tasks come due here** (`pagefellow.agents.schedules`), as it looks for asks: each time, a new
+  thread and an ask in it, taken on like any.
 """
 
 import asyncio
@@ -28,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from pagefellow.agents.launcher import Launcher
 from pagefellow.agents.program import Progress
-from pagefellow.agents.prompts import ask_prompt, instructions, unseen
+from pagefellow.agents.prompts import ask_prompt, instructions, scheduled_prompt, unseen
 from pagefellow.agents.run import Run, RunNotFound, now
 from pagefellow.agents.schemas import Status
 from pagefellow.agents.steps import short
@@ -118,10 +120,18 @@ class Worker:
             self._take_on(run)
         while True:
             self.wake.clear()  # before looking: an ask arriving meanwhile wakes the next look
+            await asyncio.to_thread(self._come_due)
             for run in await asyncio.to_thread(self._waiting):
                 self._take_on(run)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.wake.wait(), POLL_SECONDS)
+
+    def _come_due(self) -> None:
+        """Scheduled tasks whose time has come: each asks in a new thread (taken on as it's looked for)."""
+        try:
+            self.runs.schedules.come_due()
+        except Exception:  # a task going wrong mustn't stop the asks
+            log.exception("Scheduled tasks couldn't come due")
 
     def _take_on(self, run: Run) -> None:
         self._carrying_out[run.id] = asyncio.create_task(self._handle(run))
@@ -188,19 +198,26 @@ class Worker:
         answer, comment = self.runs.base(page.path, thread, asked) or (None, None)
         fork = answer is not None and not run.fresh  # afresh: a new conversation, told where the old one is
         at_work = self._at_work(run, thread)
+        due = self.runs.schedules.due_of(run) if asked.schedule and asked.id == thread.comments[0].id else None
         new, before, moved = None, None, None
-        if answer and fork and comment is None:  # from an answer in another thread: all of this one is new to it
+        if due:  # a scheduled task's run: a new conversation each time
+            answer = None
+        elif answer and fork and comment is None:  # from an answer in another thread: all of this one is new to it
             moved = self._where(thread)
         elif answer and fork and comment:
             new = unseen(branch, answer, comment)
         elif answer:
             before = answer.session
-        prompt = ask_prompt(
-            page.path, page.title, thread, branch, asked, new=new, before=before, moved=moved, at_work=at_work, program=self.program
+        prompt = (
+            scheduled_prompt(page.path, page.title, thread, asked, due, at_work=at_work)
+            if due
+            else ask_prompt(
+                page.path, page.title, thread, branch, asked, new=new, before=before, moved=moved, at_work=at_work, program=self.program
+            )
         )
         session = str(uuid.uuid4())
         started = self.program.command(
-            name=f"{NAME}: {page.title}",
+            name=f"{NAME}: {due.task.name if due else page.title}",
             session=session,
             fork=answer.session if answer and fork else None,
             choice=run.choice,

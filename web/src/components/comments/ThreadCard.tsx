@@ -2,6 +2,7 @@ import { Check, ChevronDown, ChevronRight, GitBranch, RotateCcw, Trash2, X } fro
 import { Fragment, useEffect, useEffectEvent } from "react";
 import type { AgentRun, Comment, Continuation, RunAction, Thread } from "@/api";
 import { AgentRunStatus, LOOK } from "@/agents/AgentRunStatus";
+import { TaskByline, useTaskName } from "@/agents/TaskByline";
 import { goesOn, runOfAnswer } from "@/agents/thread-runs";
 import { Byline } from "@/components/Byline";
 import { RenderedMarkdown } from "@/components/RenderedMarkdown";
@@ -173,6 +174,7 @@ function Folded({ thread, gone }: { thread: Thread; gone: boolean }) {
   const runs = [...(thread.runs ?? [])].sort((a, b) => a.created.localeCompare(b.created));
   const latest = runs.at(-1);
   const look = latest && latest.status !== "answered" ? LOOK[latest.status] : runs.some(goesOn) ? LOOK.running : null;
+  const task = useTaskName(first.schedule);
   return (
     <>
       <p
@@ -185,7 +187,7 @@ function Folded({ thread, gone }: { thread: Thread; gone: boolean }) {
         {thread.suggestion ? "A suggested change" : (thread.anchor?.quote ?? "On the whole page")}
       </p>
       <p className="truncate">
-        <span className="font-medium">{first.author.name}:</span> {excerpt(first.body, 140)}
+        <span className="font-medium">{first.schedule ? (task ?? "A scheduled task") : first.author.name}:</span> {excerpt(first.body, 140)}
       </p>
       {(replies > 0 || look || thread.resolved) && (
         <p className="flex flex-wrap items-center gap-x-2.5 text-xs text-muted-foreground">
@@ -344,7 +346,7 @@ function CommentItem({
     >
       {before}
       <div className="flex items-center gap-2 text-xs">
-        <Byline author={author} />
+        {comment.schedule ? <TaskByline task={comment.schedule} /> : <Byline author={author} />}
         <time dateTime={comment.created} title={formatDateTime(comment.created)} className="text-muted-foreground">
           {timeAgo(comment.created, now)}
         </time>

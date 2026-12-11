@@ -23,7 +23,8 @@ from pagefellow.brand import SHORT_NAME
 
 FOLDER = f".{SHORT_NAME}"
 RECENT = 50  # visits kept
-PAGE_TABLES = ("starred", "visits", "guest_visits", "agent_runs", "thread_reads")  # rows about a page: they follow it, and go with it
+# Rows about a page: they follow it, and go with it.
+PAGE_TABLES = ("starred", "visits", "guest_visits", "agent_runs", "thread_reads", "schedules")
 
 # Append only: each entry is one migration, run once, in order (PRAGMA user_version counts them).
 MIGRATIONS: list[list[str]] = [
@@ -89,6 +90,14 @@ MIGRATIONS: list[list[str]] = [
         # service (`pagefellow.notifications`).
         "CREATE TABLE push_devices (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, origin TEXT NOT NULL,"
         " added TEXT NOT NULL)",
+    ],
+    [
+        # Scheduled tasks (2026-12-11): an ask of @agent that comes by itself, once or again and again, on a
+        # page of its own (`pagefellow.agents.schedules`); and which task an ask was.
+        "CREATE TABLE schedules (id TEXT PRIMARY KEY, name TEXT NOT NULL, prompt TEXT NOT NULL, path TEXT NOT NULL,"
+        " cron TEXT, at TEXT, timezone TEXT NOT NULL, model TEXT, effort TEXT, paused INTEGER NOT NULL DEFAULT 0,"
+        " created TEXT NOT NULL, made_by TEXT NOT NULL, next TEXT, last TEXT, last_run TEXT, note TEXT NOT NULL DEFAULT '')",
+        "ALTER TABLE agent_runs ADD COLUMN schedule TEXT",
     ],
 ]
 

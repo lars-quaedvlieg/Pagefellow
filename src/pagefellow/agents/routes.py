@@ -1,21 +1,29 @@
-"""The agents' part of the API: what asks run with, what the person decides about one, and what its
-agent did and is doing. (The asks themselves go out with their comments: `Agents.asked_on`.)"""
+"""The agents' part of the API: what asks run with, what the person decides about one, what its agent did
+and is doing, and the person's scheduled tasks. (The asks themselves go out with their comments:
+`Agents.asked_on`.)"""
 
 import time
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from pagefellow.agents import schemas
 from pagefellow.agents.processes import of_unit, tail
 from pagefellow.agents.program import AgentProgram, Asker, Choice, UnknownChoice
 from pagefellow.agents.run import CantChangeRun, RunNotFound
+from pagefellow.agents.schedules import BadSchedule, ScheduleNotFound
 from pagefellow.api import refuse
 
 if TYPE_CHECKING:
     from pagefellow.agents.runs import AgentRuns
 
-ERROR_HANDLERS = {RunNotFound: refuse(404), CantChangeRun: refuse(409), UnknownChoice: refuse(422)}
+ERROR_HANDLERS = {
+    RunNotFound: refuse(404),
+    CantChangeRun: refuse(409),
+    UnknownChoice: refuse(422),
+    ScheduleNotFound: refuse(404),
+    BadSchedule: refuse(422),
+}
 
 
 def settings_of(program: AgentProgram, defaults: dict[Asker, Choice]) -> schemas.AgentSettings:
@@ -72,6 +80,37 @@ def router(runs: "AgentRuns") -> APIRouter:
         ]
         running = of_unit(found.unit, runs.program.is_shell) if found.status in ("running", "answered") else []
         return schemas.RunNow(processes=[schemas.RunProcess.model_validate(p, from_attributes=True) for p in running], jobs=jobs)
+
+    # Scheduled tasks (`pagefellow.agents.schedules`): the person's only. Agents set them up with their own
+    # tools (`pagefellow.agents.tools`).
+
+    tasks = runs.schedules
+    chosen = lambda agent: runs.program.choice(agent.model, agent.effort) if agent else None
+
+    @api.get("/schedules", response_model=list[schemas.ScheduledTask])
+    def list_schedules():
+        return [tasks.sent(task) for task in tasks.all()]
+
+    @api.post("/schedules", response_model=schemas.ScheduledTask, status_code=201)
+    def add_schedule(new: schemas.NewScheduledTask):
+        made = tasks.add(new.name, new.prompt, new.page, runs.person.name, new.cron, new.at, new.timezone, chosen(new.agent))
+        return tasks.sent(made)
+
+    @api.patch("/schedules/{task}", response_model=schemas.ScheduledTask)
+    def change_schedule(task: str, change: schemas.ScheduledTaskChange):
+        given = change.model_dump(exclude={"agent"})
+        return tasks.sent(tasks.change(task, **given, choice=chosen(change.agent)))
+
+    @api.delete("/schedules/{task}", status_code=204)
+    def delete_schedule(task: str):
+        tasks.remove(task)
+        return Response(status_code=204)
+
+    @api.post("/schedules/{task}/run", response_model=schemas.ScheduledTask)
+    def run_schedule(task: str):
+        """Runs it now (paused or not): a new thread on its page, answered like when it comes due."""
+        tasks.run_now(task)
+        return tasks.sent(tasks.get(task))
 
     return api
 

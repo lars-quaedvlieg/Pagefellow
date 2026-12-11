@@ -32,6 +32,7 @@ class Run:
     fresh: bool = False  # a new conversation, pointed at the thread's earlier one (chosen when it went cold)
     model: str | None = None  # what it runs with (None: asked before that could be chosen: the program's own setting)
     effort: Effort | None = None
+    schedule: str | None = None  # the scheduled task it's a run of (`pagefellow.agents.schedules`)
     # What it's doing now, while it runs or goes on after its answer (`pagefellow.agents.steps.Now`; not in the database)
     phase: Phase | None = None
     since: str | None = None  # when that began
@@ -63,7 +64,7 @@ class Run:
 
 COLUMNS = (
     *("id", "path", "thread", "comment", "asker", "guest", "status", "created", "activity", "session", "started", "finished"),
-    *("fresh", "model", "effort"),
+    *("fresh", "model", "effort", "schedule"),
 )
 
 

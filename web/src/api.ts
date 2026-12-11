@@ -26,6 +26,8 @@ export type AgentRun = Schemas["AgentRun"];
 export type AgentChoice = Schemas["AgentChoice"]; // what an @agent ask runs with: model and effort
 export type AgentSettings = Schemas["AgentSettings"];
 export type AgentAsk = Schemas["AgentAsk"]; // an ask that moved on, as it is now, and where it is
+export type ScheduledTask = Schemas["ScheduledTask"]; // an ask of @agent that comes by itself, once or again and again
+export type ScheduledTaskChange = Schemas["ScheduledTaskChange"];
 export type InboxThread = Omit<Schemas["InboxThread"], "thread"> & { thread: Thread }; // in the person's inbox: with its page, and when they read it
 export type RunAction = "approve" | "decline" | "stop" | "retry" | "resume" | "fresh";
 export type Me = Schemas["Me"];
@@ -291,6 +293,20 @@ export const forgetNotificationDevice = (endpoint: string) => request<void>("/ap
 
 /** One to this device, shown even while the app is open there. */
 export const testNotification = (endpoint: string) => request<void>("/api/notifications/test", json("POST", { endpoint }));
+
+// ---- Scheduled tasks: kept on the device to read offline; changing one needs a connection ----------
+
+export const listSchedules = () => metaOr("schedules", () => request<ScheduledTask[]>("/api/schedules"));
+
+const scheduleUrl = (task: string, ...rest: string[]) => `/api/schedules/${[task, ...rest].map(encodeURIComponent).join("/")}`;
+
+export const changeSchedule = (task: string, change: ScheduledTaskChange) =>
+  request<ScheduledTask>(scheduleUrl(task), json("PATCH", change));
+
+/** Runs it now, paused or not: a new thread on its page. */
+export const runSchedule = (task: string) => request<ScheduledTask>(scheduleUrl(task, "run"), { method: "POST" });
+
+export const deleteSchedule = (task: string) => request<void>(scheduleUrl(task), { method: "DELETE" });
 
 // ---- Comments (the page goes in the query: its path has slashes of its own) ----------------
 

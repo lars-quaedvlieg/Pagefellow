@@ -166,7 +166,9 @@ def test_an_ask_that_failed_is_told(content: Path, certs: str, tmp_path: Path, s
     assert phone.read(request)["body"] == "The agent couldn't answer: It stopped before answering: Error: something broke"
 
 
-def test_a_device_turned_off_or_gone_gets_nothing_more(content: Path, certs: str, tmp_path: Path, service: PushService):
+def test_a_device_turned_off_or_gone_gets_nothing_more(
+    content: Path, certs: str, tmp_path: Path, service: PushService, caplog: pytest.LogCaptureFixture
+):
     kept, off, gone = Browser("kept"), Browser("off"), Browser("gone")
     app = notifying(content, certs, tmp_path, service)
     with TestClient(app) as local:
@@ -182,6 +184,9 @@ def test_a_device_turned_off_or_gone_gets_nothing_more(content: Path, certs: str
         ada.post(comments_url(), json={"body": "Two"})
         wait_for(lambda: len(service.got) == 3)
     assert len(service.to(kept)) == 2 and not service.to(off) and len(service.to(gone)) == 1
+    # Only the one its push service dropped is in the log (2026-12-12: devices went, and nothing said when)
+    [said] = [record.getMessage() for record in caplog.records if record.name == "pagefellow.notifications.push"]
+    assert said.startswith("Forgot a device turned on at ") and "says it's gone (410)" in said
 
 
 def test_a_test_shows_on_the_device_even_while_the_app_is_open(content: Path, certs: str, tmp_path: Path, service: PushService):

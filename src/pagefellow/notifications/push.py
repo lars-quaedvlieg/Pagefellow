@@ -6,7 +6,7 @@ for Safari; and a key) and gives it to Pagefellow, which keeps it (`push_devices
 something new, Pagefellow encrypts a short message for each device (RFC 8291, with `http_ece`), signs that
 it's from this hub (VAPID, RFC 8292, with `py_vapid`) and posts it to that address. The push service can't
 read it: it wakes the app's service worker on the device (`web/src/offline/notifications.js`), which shows
-it unless the app is on screen there. A subscription the push service says is gone (404, 410) is forgotten.
+it unless the app is on screen there. A subscription the push service says is gone (404, 410) is forgotten, and the log says so.
 """
 
 import asyncio
@@ -196,6 +196,16 @@ class WebPush(Notifications):
     def forget(self, endpoint: str) -> None:
         self.state.run(("DELETE FROM push_devices WHERE endpoint = ?", (endpoint,)))
 
+    def _gone(self, device: Device, status: int) -> None:
+        """Its push service says it's gone: forgotten, and said in the log, as the device itself just goes quiet."""
+        self.forget(device.endpoint)
+        log.warning(
+            "Forgot a device turned on at %s: %s says it's gone (%s). It gets no notifications until they're turned on there again",
+            device.origin or "an unknown address",
+            urlsplit(device.endpoint).hostname,
+            status,
+        )
+
     # ---- What's told --------------------------------------------------------------------------------------------
 
     def noticed(self, page: str, thread: Thread, comment: Comment) -> None:
@@ -248,7 +258,7 @@ class WebPush(Notifications):
             log.warning("A notification didn't reach %s: %s", service, error)
             return
         if answer.status_code in GONE:
-            await asyncio.to_thread(self.forget, device.endpoint)
+            await asyncio.to_thread(self._gone, device, answer.status_code)
         elif answer.is_error:
             log.warning("%s didn't take a notification: %s %s", service, answer.status_code, answer.text[:200])
 
@@ -277,7 +287,7 @@ class WebPush(Notifications):
         except httpx2.HTTPError as error:
             raise PushRefused(None, str(error)) from error
         if answer.status_code in GONE:
-            await asyncio.to_thread(self.forget, endpoint)
+            await asyncio.to_thread(self._gone, device, answer.status_code)
             raise DeviceNotFound
         if answer.is_error:
             raise PushRefused(answer.status_code, answer.text[:200])

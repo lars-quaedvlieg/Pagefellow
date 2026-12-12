@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunStep, RunSteps } from "@/api";
-import { clockOf, groupOf, minutesOf, rowsOf, totalsOf, withNow } from "./run-timeline";
+import { BEFORE, clockOf, groupOf, minutesOf, rowsOf, totalsOf, withNow } from "./run-timeline";
 
 const step = (
   id: string,
@@ -42,11 +42,21 @@ describe("an ask's steps as rows", () => {
             ? `${r.kind}:${r.steps.map((s) => s.id)}@${r.depth}`
             : `${r.step.id}@${r.depth}`,
       );
-    const before = ["think@0", "files:r1,r2@0", "r3@0"]; // a quick call of another kind: a row of its own
-    expect(shown(rowsOf(data, 720))).toEqual([...before, "note:Reading the paper first."]); // closed: what came after it folds up
+    // Closed: what came before its first note folds up under a heading of its own, and what came after the note under it.
+    expect(shown(rowsOf(data, 720))).toEqual([`note:${BEFORE}`, "note:Reading the paper first."]);
+    const opening = rowsOf(data, 720)[0];
+    expect(opening.type === "note" && opening.section).toMatchObject({ before: true, rows: 3, calls: 3, failed: 1, start: 0, end: 35 });
+    const chosen = new Map([[opening.type === "note" ? opening.section.key : "", true]]);
+    expect(shown(rowsOf(data, 720, new Set(), { chosen }))).toEqual([
+      `note:${BEFORE}`,
+      "think@1",
+      "files:r1,r2@1",
+      "r3@1", // a quick call of another kind: a row of its own
+      "note:Reading the paper first.",
+    ]);
     // At work, its latest note is open: what it did since, under the note.
     expect(shown(rowsOf(data, 720, new Set(), { live: true }))).toEqual([
-      ...before,
+      `note:${BEFORE}`,
       "note:Reading the paper first.",
       "helper@1",
       "h1@2",
@@ -58,6 +68,9 @@ describe("an ask's steps as rows", () => {
     const note = rowsOf(data, 720).at(-1)!;
     // Under it: the helper, the install and the page call (not the helper's own, nor the job), from the note to now.
     expect(note.type === "note" && note.section).toMatchObject({ open: false, rows: 6, calls: 3, failed: 0, start: 35, end: 720 });
+    expect(note.type === "note" && note.section.before).toBe(false);
+    // Without notes, nothing to head: the steps as they are.
+    expect(shown(rowsOf({ ...data, notes: [] }, 720)).slice(0, 4)).toEqual(["think@0", "files:r1,r2@0", "r3@0", "helper@0"]);
     expect(groupOf(data.steps.slice(1, 3))).toEqual({ calls: 2, first: "r1", failed: 1 });
   });
 
@@ -77,7 +90,7 @@ describe("an ask's steps as rows", () => {
       ["First the build.", false, 2],
       ["Now the docs.", true, 1],
     ]);
-    const first = rowsOf(run, 60)[0];
+    const first = rowsOf(run, 60)[0]; // it wrote before it did anything: no heading for that
     expect(first.type === "note" && first.section).toMatchObject({ calls: 2, failed: 1, start: 0.5, end: 28 }); // to the next note's writing
     const key = first.type === "note" ? first.section.key : "";
     const chosen = new Map([[key, true]]);
@@ -123,18 +136,28 @@ describe("an ask's steps as rows", () => {
     };
     const names = (rows: ReturnType<typeof rowsOf>) =>
       rows.map((r) => (r.type === "note" ? "note" : r.type === "group" ? `group:${r.steps.map((s) => s.id)}` : `${r.step.id}@${r.depth}`));
-    expect(names(rowsOf(run, 120))).toEqual(["think@0", "group:read,think2,read2", "run@0", "edit@0", "note"]);
-    const group = rowsOf(run, 120)[1];
+    const opening = rowsOf(run, 120)[0];
+    const chosen = new Map([[opening.type === "note" ? opening.section.key : "", true]]);
+    expect(names(rowsOf(run, 120, new Set(), { chosen }))).toEqual([
+      "note",
+      "think@1",
+      "group:read,think2,read2",
+      "run@1",
+      "edit@1",
+      "note",
+    ]);
+    const group = rowsOf(run, 120, new Set(), { chosen })[2];
     expect(group.type === "group" && [group.kind, group.start, group.end]).toEqual(["files", 6, 9.7]); // from writing the first
     const key = group.type === "group" ? group.key : "";
-    expect(names(rowsOf(run, 120, new Set([key])))).toEqual([
-      "think@0",
+    expect(names(rowsOf(run, 120, new Set([key]), { chosen }))).toEqual([
+      "note",
+      "think@1",
       "group:read,think2,read2",
-      "read@1",
-      "think2@1",
-      "read2@1",
-      "run@0",
-      "edit@0",
+      "read@2",
+      "think2@2",
+      "read2@2",
+      "run@1",
+      "edit@1",
       "note",
     ]);
 

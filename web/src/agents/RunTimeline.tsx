@@ -265,7 +265,8 @@ function TimelineRow({
 
 /**
  * A note the agent wrote as it went, heading what it did after it: closed, its first two lines and what's
- * under it (how many calls, how many failed, how long); open, all of it, and its steps under it.
+ * under it (how many calls, how many failed, how long); open, all of it, and its steps under it. What it did
+ * before its first note has a heading of the same kind, which says so instead of a note.
  */
 function NoteRow({
   row,
@@ -281,7 +282,13 @@ function NoteRow({
   const { note, section } = row;
   const writing = note.writing ?? 0;
   const seconds = section.end - section.start;
-  const what = section.open ? "Show less" : section.rows ? "Show what it did after this" : "Show all of it";
+  const what = section.open
+    ? "Show less"
+    : section.before
+      ? "Show what it did before its first note"
+      : section.rows
+        ? "Show what it did after this"
+        : "Show all of it";
   const summary =
     section.calls > 0 ? (
       <span className="flex shrink-0 items-center gap-1 text-muted-foreground tabular-nums">
@@ -318,12 +325,24 @@ function NoteRow({
           )}
           aria-hidden
         />
-        <MessageSquareText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-label="The agent wrote" />
-        <span
-          className={cn("min-w-0 flex-1 text-[0.8125rem] leading-snug break-words whitespace-pre-wrap", !section.open && "line-clamp-2")}
-        >
-          {note.text}
-        </span>
+        {section.before ? (
+          <>
+            <span className="size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 text-[0.8125rem] leading-snug text-muted-foreground italic">{note.text}</span>
+          </>
+        ) : (
+          <>
+            <MessageSquareText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-label="The agent wrote" />
+            <span
+              className={cn(
+                "min-w-0 flex-1 text-[0.8125rem] leading-snug break-words whitespace-pre-wrap",
+                !section.open && "line-clamp-2",
+              )}
+            >
+              {note.text}
+            </span>
+          </>
+        )}
       </button>
       {summary && (
         // Under the note, not beside it: the note gets the width, on a phone too. What it heads: a bar for when, how many calls.

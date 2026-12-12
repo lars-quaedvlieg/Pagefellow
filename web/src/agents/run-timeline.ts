@@ -22,7 +22,10 @@ export type Section = {
   failed: number;
   start: number; // from the model writing the note…
   end: number; // …to the next note, or its last step
+  before: boolean; // what came before its first note: headed by `BEFORE`, not by a note
 };
+
+export const BEFORE = "Before its first note";
 
 export type Row =
   | { type: "step"; step: RunStep; depth: number }
@@ -48,23 +51,21 @@ export function rowsOf(data: RunSteps, now: number, open: ReadonlySet<string> = 
       ...data.notes.filter((n) => n.parent === parent).map((note) => ({ at: note.at - (note.writing ?? 0), note })),
       ...data.steps.filter((s) => s.parent === parent).map((step) => ({ at: startOf(step), step })),
     ].sort((a, b) => a.at - b.at); // a note before the call it was written just before
-    const before: Row[] = []; // until its first note
-    const sections: { note: RunNote; steps: RunStep[]; rows: Row[] }[] = [];
-    const current = () => sections.at(-1);
-    const level = () => (current() ? depth + 1 : depth); // a section's rows are under its note
-    const add = (...rows: Row[]) => (current()?.rows ?? before).push(...rows);
+    // What came before its first note is a section too (its first look around, often long), headed by no note.
+    const sections: { note: RunNote | null; steps: RunStep[]; rows: Row[] }[] = [{ note: null, steps: [], rows: [] }];
+    const current = () => sections.at(-1)!;
+    const at = depth + 1; // a section's rows are under its note
     let quick: RunStep[] = [];
     const flush = () => {
-      const at = level();
       for (const steps of byKind(quick)) {
         if (steps.length === 1) {
-          add({ type: "step", step: steps[0], depth: at });
+          current().rows.push({ type: "step", step: steps[0], depth: at });
           continue;
         }
         const key = `group-${steps[0].id}`;
         const end = Math.max(...steps.map((q) => q.end ?? now));
-        add({ type: "group", key, kind: steps[0].kind, steps, start: startOf(steps[0]), end, depth: at });
-        if (open.has(key)) add(...steps.map((step) => ({ type: "step" as const, step, depth: at + 1 })));
+        current().rows.push({ type: "group", key, kind: steps[0].kind, steps, start: startOf(steps[0]), end, depth: at });
+        if (open.has(key)) current().rows.push(...steps.map((step) => ({ type: "step" as const, step, depth: at + 1 })));
       }
       quick = [];
     };
@@ -75,27 +76,31 @@ export function rowsOf(data: RunSteps, now: number, open: ReadonlySet<string> = 
         continue;
       }
       const step = item.step;
-      current()?.steps.push(step);
+      current().steps.push(step);
       if (step.end !== null && lengthOf(step, now) < QUICK && step.kind !== "helper") {
         quick.push(step);
         continue;
       }
       flush();
-      add({ type: "step", step, depth: level() });
-      if (step.kind === "helper") add(...under(step.id, level() + 1));
+      current().rows.push({ type: "step", step, depth: at });
+      if (step.kind === "helper") current().rows.push(...under(step.id, at + 1));
     }
     flush();
+    // No notes: nothing to head, the steps as they are.
+    if (sections.length === 1) return sections[0].rows.map((row) => ({ ...row, depth: row.depth - 1 }));
     const startOfNote = (note: RunNote) => note.at - (note.writing ?? 0);
-    const rows = before;
+    const rows: Row[] = [];
     sections.forEach(({ note, steps, rows: inside }, i) => {
+      if (!note && !inside.length) return; // it wrote first
       const next = sections[i + 1];
-      const end = next ? startOfNote(next.note) : Math.max(note.at, ...steps.map((s) => s.end ?? now));
-      const key = `section-${parent ?? ""}-${note.at}`;
+      const start = note ? startOfNote(note) : (items[0]?.at ?? now);
+      const end = next?.note ? startOfNote(next.note) : Math.max(note?.at ?? start, ...steps.map((s) => s.end ?? now));
+      const key = `section-${parent ?? ""}-${note ? note.at : "before"}`;
       const isOpen = chosen.get(key) ?? (live && !next);
       const calls = steps.filter(isCall);
       const failed = calls.filter((s) => s.failed).length;
-      const section = { key, open: isOpen, rows: inside.length, calls: calls.length, failed, start: startOfNote(note), end };
-      rows.push({ type: "note", note, depth, section });
+      const section = { key, open: isOpen, rows: inside.length, calls: calls.length, failed, start, end, before: !note };
+      rows.push({ type: "note", note: note ?? { at: start, text: BEFORE, parent, writing: null }, depth, section });
       if (isOpen) rows.push(...inside);
     });
     return rows;

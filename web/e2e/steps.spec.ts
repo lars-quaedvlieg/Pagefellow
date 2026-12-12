@@ -80,8 +80,14 @@ test("an answered ask's steps: where its time went, each step on a clock", async
   await expect(status).toContainText("longest: Running: Install the package (10:00)");
   const steps = status.getByRole("list", { name: "Steps" });
   // The agent's notes head what it did after them, folded: read down, they tell how it got on.
-  await expect(steps.getByRole("listitem")).toHaveCount(3); // the think, its note, its answer
+  await expect(steps.getByRole("listitem")).toHaveCount(3); // what it did before its first note, the note, its answer
+  const opening = steps.getByRole("button", { name: "Before its first note" });
+  await expect(steps.getByRole("listitem").first()).toContainText("30 s"); // its think, up to writing the note
+  await opening.click(); // opened: the think
+  await expect(steps.getByRole("listitem")).toHaveCount(4);
   await expect(steps).toContainText("~9.5k tokens");
+  await opening.click();
+  await expect(steps.getByRole("listitem")).toHaveCount(3);
   const note = steps.getByRole("button", { name: /Installing it to time it\./ });
   await expect(note).toHaveAttribute("aria-expanded", "false");
   await expect(steps.getByRole("listitem").nth(1)).toContainText("3 calls1 failed · 10:03"); // the two reads and the install; from writing it to writing its answer

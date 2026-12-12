@@ -862,7 +862,8 @@ of thumb throughout.
   five calls ("Now the tests."), for the person to read, but they showed small, grey and quoted. Now the
   notes are headings: what came after one, up to the next, folds up under it, and under the note a bar
   for when and how many calls (how many failed) in how long. Read down, closed, they tell how it got on;
-  while it runs, its latest is open. Opened, a note is whole (closed: two lines). At work, the run's
+  while it runs, its latest is open. What it did before its first note (often a long look around) folds
+  up under a heading of the same kind, "Before its first note"; a run without notes stays as it was. Opened, a note is whole (closed: two lines). At work, the run's
   latest note leads in its status, as a sentence (three lines, "Show all"), and what it's doing now sits
   under it, smaller. Notes come whole, with their lines (`NOTE_CHARS`, 4000: until then 200, on one line).
   **Alternative:** notes as a list of their own beside the steps. **Why not:** a note says what comes

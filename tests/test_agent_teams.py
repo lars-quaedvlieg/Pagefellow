@@ -85,8 +85,8 @@ def test_a_run_the_usage_limit_stops_goes_on_from_its_own_conversation_once_it_r
         wait_for(lambda: lines_of(launcher.started[0]["input"])[-1] == "")  # its input ended: Claude Code ends
         launcher.running.discard(run["id"])
         wait_for(lambda: len(launcher.started) == 2)  # it reset just now (in the past here): it went on by itself
+        again = run_of(local, run["id"])  # before its agent ends: then it's no longer running (on a busy machine, in time)
         launcher.running.clear()
-        again = run_of(local, run["id"])
     assert again["status"] == "running" and again["resumes"]
     assert [c["body"] for c in comments_of(local, thread)] == ["@agent build the page"]  # nothing said of the limit in the thread
     command = launcher.started[1]["command"]

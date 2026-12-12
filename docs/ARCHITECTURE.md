@@ -419,7 +419,7 @@ of thumb throughout.
   sign-in would let in everyone or nobody. Either way Pagefellow doesn't start.
 - **The app** says the sign-in's name where it said Cloudflare (signed out, a guest's "signed in through",
   who can't sign in yet), and the Share dialog says so on a hub with none: its shares are kept (another
-  hub on the same pages may have one: the dev hub), but it can't let anyone in.
+  hub on the same state may have one), but it can't let anyone in.
 - **Still Cloudflare's outside `signin/cloudflare.py`:** `/cdn-cgi/` (its own addresses: `frontend.py`
   answers 404, the service worker lets them pass: `vite.config.ts`), parts of 8 MB for a sound file (its
   100 MB a request), and the cookie's `SameSite` that explainers' frames need ("Explainers"). A sign-in with
@@ -702,8 +702,7 @@ of thumb throughout.
   the routes for comments ask `Agents` four things (what a page's comments asked, what one ran with, what
   the next runs with, whether an answer can be gone on from), and `Agents` itself is a hub without
   agents: nothing is asked, no routes. `AgentRuns` is the one that does; `app.py` picks by `PAGEFELLOW_AGENTS`
-  (not set: none; `run`; `note`: asks are noted here and run by another hub on the same pages, as dev
-  beside prod), and only it reaches past the seam (a test checks the imports). The app offers `@agent`
+  (not set: none; `run`; `note`: asks are noted here and run by another hub on the same state), and only it reaches past the seam (a test checks the imports). The app offers `@agent`
   where `/api/me` says Pagefellow has agents. Switching them off keeps what they answered: those are
   comments. Their tables stay in `state.py` either way: one list of migrations for every hub on the
   pages. The MCP server isn't part of it: that's how any agent works with the pages.
@@ -884,8 +883,9 @@ of thumb throughout.
   they were locked down (`--restricted --safe-mode --strict-mcp-config --tools WebSearch`, an empty
   folder, 1 GB and 10 minutes, conversations of their own). Guests still see others' runs' status,
   not what they do.
-- **Running:** asks are rows in the state database (`agent_runs`), so dev and prod see the same
-  asks; only the hub with `PAGEFELLOW_AGENTS=run` (prod) runs them, each as it comes, side by side (until
+- **Running:** asks are rows in the state database (`agent_runs`), so hubs on one state see the same
+  asks; only a hub with `PAGEFELLOW_AGENTS=run` runs them (in the deploy example each hub keeps its own state
+  and runs its own), each as it comes, side by side (until
   2026-12-07 one at a time; an ask then waited up to an hour behind another). Each run is a transient
   unit (`systemd-run --user`, `pagefellow-agent-<id>`, Nice 10) in `pagefellow-agents.slice`
   (`deploy/pagefellow-agents.slice`): all runs together get at most 10 GB of the machine's 16 (MemoryHigh 9 GB,
@@ -931,7 +931,8 @@ is a prompt, when it comes due, and a page (`agents/schedules.py`, table `schedu
   words: "At 09:00 on Monday"). The machine's zone unless a task names one (an IANA name). At most once
   an hour: each time is a whole agent run on the person's plan.
 - **Only the hub that runs agents makes them come due**: its worker looks as it looks for asks (every 5
-  s). Dev and prod share the table, so a task set up on dev comes due on prod, once. **Missed times**
+  s). Hubs on one state share the table, so a task set up on one comes due on the one that runs agents,
+  once (in the deploy example, on the hub where it was set up). **Missed times**
   (prod was off, or restarting): it comes due once, late, and is told so; the times missed meanwhile
   aren't made up for. A task whose run before is still at work skips its time and says so (`note`).
   Paused, it doesn't come due; resumed, from then on. A one-time task that has run never comes again.
@@ -1122,7 +1123,7 @@ shows on the person's phone or computer, as a chat app's message does; a tap ope
   browser has its push service (Google's for Chrome, Mozilla's, Apple's): Pagefellow posts there, and the service
   can't read what it carries. A message is the page's title, who wrote and the start of it (240 characters).
 - **Optional, and per device.** A hub notifies only with `PAGEFELLOW_PUSH_KEY`, and each device is turned on in
-  Settings, where the browser asks the person. Dev and prod share their devices (`push_devices` in state.sqlite),
+  Settings, where the browser asks the person. Hubs on one state share its devices (`push_devices` in state.sqlite),
   so they share the key's file. A comment is written through one of them, so it's told once.
 - **Not while the app is on screen there:** the service worker shows nothing while one of its windows is visible
   (the inbox shows it); browsers let a push go unshown then, and only then. As the app comes on screen, what was
@@ -1427,12 +1428,21 @@ Three layers, as file-first tools do (Obsidian, SilverBullet, git-backed wikis):
   Code. The truth.
 - **Index** (`index.py`) — what questions across pages need: titles, full-text search, which pages
   show an image. Derived from the files, so losing it loses nothing.
-- **State** (`state.py`) — what isn't content: starred and recent pages (later: hub-wide settings).
-  `content/.pagefellow/state.sqlite`: beside the pages, so every copy of them (dev and prod
-  share one; the tests' throwaway copies have their own) has the right one, but out of their history
-  (`.pagefellow/.gitignore` is `*`): it's personal, and a page view isn't a version. WAL mode, since dev and
-  prod both write. Migrations only add (`PRAGMA user_version` counts them; code that finds a newer
-  schema uses what it knows), so dev's newer code never breaks prod.
+- **State** (`state.py`) — what isn't content: starred, recent and read, shares, agents' asks, scheduled
+  tasks, devices for notifications. `content/.pagefellow/state.sqlite` unless `PAGEFELLOW_STATE` names a
+  folder: beside the pages, so every copy of them has the right one (the tests' throwaway copies have their
+  own), but out of their history (`.pagefellow/.gitignore` is `*`): it's personal, and a page view isn't a
+  version. Hubs can share one (WAL mode: one reads while another writes). Migrations only add
+  (`PRAGMA user_version` counts them; code that finds a newer schema uses what it knows;
+  `tests/test_state.py` holds new ones to that), because a deploy that fails rolls back to the code before,
+  on a database the new code migrated.
+- **The dev hub keeps a state of its own** (since 2026-12-12; `deploy/README.md`). Until then dev and prod
+  shared one, so a migration reached the live hub the moment it was on `dev`, before its code: on 2026-12-11
+  one dropped a table the live code still read, and every ask there failed for seven hours, until the deploy.
+  **Alternative: dev and prod on one state**, so what's starred, read or shared on one shows on both, and an
+  ask made on the dev hub runs on the live one. **Why not:** the dev hub's code is newer, and both what it
+  changes in the database and the rows it writes in ways the older code doesn't know reach the live hub
+  before that code does.
 - **Alternative: a database as the truth** (Confluence, Notion, Outline; Logseq is moving there).
   **Why not:** agents and VS Code edit the files, the version history is git's, and the Markdown
   stays as typed; with pages in a database we'd write our own history and a sync for agents.

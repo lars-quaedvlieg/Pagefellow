@@ -1,4 +1,4 @@
-"""Live updates: tells open pages when files in the content folder change."""
+"""Live updates: tells open pages when files in the content folder change, or Pagefellow's state (wherever it's kept)."""
 
 import asyncio
 import contextlib
@@ -20,8 +20,9 @@ SOURCES_CHANGED = SOURCES  # … and when the sources (`pagefellow.sources`) cha
 class ContentWatcher:
     """One watcher on the content folder, shared by every open page."""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, state: Path | None = None):
         self.root = root.resolve()
+        self.state = (state or root / STATE).resolve()  # the state's folder (`pagefellow.state.locate`): told as `.pagefellow`
         self._subscribers: set[asyncio.Queue[list[str]]] = set()
         self._task: asyncio.Task | None = None
 
@@ -40,14 +41,15 @@ class ContentWatcher:
         None for other hidden files, like .git/, and for anything outside the folder."""
         # As the watcher names it, links not followed: a page that's a link to a file elsewhere is still that
         # page (resolved, it was outside the folder, and the error ended the watcher for everyone).
+        absolute = Path(os.path.abspath(file))  # noqa: PTH100  # resolve() follows links
+        if absolute.is_relative_to(self.state):
+            return STATE
         try:
-            relative = Path(os.path.abspath(file)).relative_to(self.root)  # noqa: PTH100  # resolve() follows links
+            relative = absolute.relative_to(self.root)
         except ValueError:
             return None
         if relative.parts[:1] == (COMMENTS,) and relative.suffix == ".json":
             return relative.relative_to(COMMENTS).with_suffix("").as_posix()
-        if relative.parts[:1] == (STATE,):
-            return STATE
         if relative.parts[:1] == (SOURCES,):
             return SOURCES_CHANGED
         if relative.name == FOLDER_SETTINGS:
@@ -62,7 +64,8 @@ class ContentWatcher:
             queue.put_nowait(paths)
 
     async def _watch(self) -> None:
-        async for changes in awatch(self.root):
+        elsewhere = [] if self.state.is_relative_to(self.root) else [self.state]
+        async for changes in awatch(self.root, *elsewhere):
             paths = sorted({p for _, file in changes if (p := self.path_of(Path(file))) is not None})
             for queue in self._subscribers:
                 if paths:

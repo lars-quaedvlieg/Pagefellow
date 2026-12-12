@@ -5,14 +5,18 @@ that get notifications (`pagefellow.notifications`), and where
 pages that moved went (`forward`: an old address still opens the page).
 
 In `<content>/.pagefellow/state.sqlite`, beside the pages but not in their history (a page view isn't a
-version): every copy of the pages has its own, and dev and prod share one, as they share the
-pages. So the schema only ever grows — a migration adds tables or columns, never changes or drops
-them — and code that finds a newer schema than it knows just uses the parts it knows.
+version), so every copy of the pages has its own; or in the folder `PAGEFELLOW_STATE` names. Two hubs on the
+same pages share it unless one of them says otherwise: a dev hub should (`deploy/README.md`), or its
+migrations reach the live hub before the code that goes with them does. The schema still only grows — a
+migration adds tables or columns, never changes or drops them (`tests/test_state.py` holds new ones to
+that) — because a deploy that fails rolls back to the code before, on a database the new code migrated;
+code that finds a newer schema than it knows just uses the parts it knows.
 
 A page observer, like comments: starred and visited pages follow their page when it moves, and go
 when it's deleted; a move is remembered, so the page's old address leads to it.
 """
 
+import os
 import sqlite3
 import threading
 from collections.abc import Callable
@@ -20,8 +24,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from pagefellow.brand import SHORT_NAME
+from pagefellow.environment import BadSetting
 
-FOLDER = f".{SHORT_NAME}"
+FOLDER = f".{SHORT_NAME}"  # its folder in the content folder, and its name to open pages (`pagefellow.events`)
 RECENT = 50  # visits kept
 # Rows about a page: they follow it, and go with it.
 PAGE_TABLES = ("starred", "visits", "guest_visits", "agent_runs", "thread_reads", "schedules")
@@ -135,16 +140,29 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
+def locate(content: Path) -> Path:
+    """Where the state is kept: `PAGEFELLOW_STATE`, else `.pagefellow` in the content folder (BadSetting if it's a file)."""
+    setting = os.environ.get("PAGEFELLOW_STATE")
+    folder = Path(setting).expanduser().absolute() if setting else content / FOLDER
+    if folder.exists() and not folder.is_dir():
+        raise BadSetting(f"The state's folder {folder} is a file: set PAGEFELLOW_STATE to a folder")
+    return folder
+
+
 class State:
-    def __init__(self, root: Path):
-        folder = root / FOLDER
-        folder.mkdir(parents=True, exist_ok=True)
-        ignore = folder / ".gitignore"
-        if not ignore.exists():
-            ignore.write_text("# Pagefellow's own state: not part of the pages' history.\n*\n")
-        # Routes run in threads: one connection, used under the lock; dev and prod each have one.
+    def __init__(self, root: Path, folder: Path | None = None):
+        """The state of the pages in `root`, kept in `folder` (`root/.pagefellow` if not given; `locate`)."""
+        folder = folder or root / FOLDER
+        if folder.is_relative_to(root):
+            folder.mkdir(parents=True, exist_ok=True)
+            ignore = folder / ".gitignore"
+            if not ignore.exists():
+                ignore.write_text("# Pagefellow's own state: not part of the pages' history.\n*\n")
+        else:
+            folder.mkdir(parents=True, exist_ok=True, mode=0o700)  # the person's own, as the pages are
+        # Routes run in threads: one connection, used under the lock; each hub on it has one.
         self._db = sqlite3.connect(folder / "state.sqlite", timeout=10, check_same_thread=False, isolation_level=None)
-        self._db.execute("PRAGMA journal_mode = WAL")  # dev and prod read while the other writes
+        self._db.execute("PRAGMA journal_mode = WAL")  # another hub on it may read while this one writes
         self._lock = threading.Lock()
         self._migrate()
 

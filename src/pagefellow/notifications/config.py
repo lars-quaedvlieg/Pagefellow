@@ -3,8 +3,8 @@
 - `PAGEFELLOW_PUSH_KEY` — the file with this hub's key for notifications (a P-256 private key, PEM), which
   signs every message it sends to a browser's push service (VAPID). Pagefellow makes it there the first
   time, readable only by its owner. Keep it: devices subscribe with its public half, so a new key means
-  turning notifications on again on each device. Two hubs on one content folder (dev and prod) share
-  their devices, so they need the same file.
+  turning notifications on again on each device. Two hubs on one state (`PAGEFELLOW_STATE`) share
+  its devices, so they need the same file.
 """
 
 import os

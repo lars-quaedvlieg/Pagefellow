@@ -15,8 +15,8 @@ from pagefellow.events import ContentWatcher
 from pagefellow.state import FOLDER as STATE
 
 
-async def first_change(root: Path, change) -> list[str]:
-    watcher = ContentWatcher(root)
+async def first_change(root: Path, change, state: Path | None = None) -> list[str]:
+    watcher = ContentWatcher(root, state)
     watcher.start()
     try:
         updates = watcher.subscribe()
@@ -77,6 +77,13 @@ def test_folder_settings_stand_for_their_folder_and_state_for_dot_hub(tmp_path: 
 
     asyncio.run(collect())
     assert seen == {"notes", "", STATE}
+
+
+def test_the_state_kept_elsewhere_is_watched_there_and_told_as_ever(tmp_path: Path):
+    content, elsewhere = tmp_path / "content", tmp_path / "dev-state"
+    content.mkdir()
+    elsewhere.mkdir()
+    assert asyncio.run(first_change(content, lambda: (elsewhere / "state.sqlite").write_text("x"), elsewhere)) == [STATE]
 
 
 # ---- Over /api/events ------------------------------------------------------------------------------------

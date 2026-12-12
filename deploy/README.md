@@ -18,8 +18,18 @@ says what to change.
   change and try the code on a hub of its own, while the live hub keeps running the last version that
   passed every check.
 - **One content folder for both** (`PAGEFELLOW_CONTENT`). The dev hub shows the real pages, and what you do there
-  is real: edits, comments, shares. The state database in `content/.pagefellow/` is shared too, which is why its
-  migrations only add (`docs/ARCHITECTURE.md`, "Storage").
+  is real: edits and comments.
+- **A state database each** (`PAGEFELLOW_STATE`): the live hub's in `content/.pagefellow/`, the dev hub's in
+  `~/.local/state/pagefellow/dev/`. So the dev hub's newer code changes only its own (`docs/ARCHITECTURE.md`,
+  "Storage"), and what you star, read or share there, the asks made there and its scheduled tasks stay there.
+  To start the dev hub with what the live one has, copy it before the dev hub's first start, and stop what the
+  copy says is at work or due, or the dev hub would take those on too:
+
+  ```sh
+  mkdir -p -m 700 ~/.local/state/pagefellow/dev && cd ~/.local/state/pagefellow/dev
+  sqlite3 ~/projects/pagefellow/content/.pagefellow/state.sqlite ".backup state.sqlite"
+  sqlite3 state.sqlite "UPDATE agent_runs SET status = 'stopped' WHERE status IN ('waiting', 'cold', 'limited', 'queued', 'running'); DELETE FROM schedules"
+  ```
 - **systemd user services:**
 
   | Unit | What | Updates |
@@ -44,8 +54,8 @@ says what to change.
   tunnel (`hub-dev.example.com` → `127.0.0.1:8791`) must sit behind an Access app that lets in only you.
   That port answers to this machine's names only, so tell it its public one: `PAGEFELLOW_HOSTS=hub-dev.example.com`
   in `~/.config/pagefellow/dev.env` (mode 600), which `pagefellow-dev.service` reads if it's there.
-- **Agents:** the live hub runs `@agent` asks (`PAGEFELLOW_AGENTS=run`); the dev hub only notes them (`note`), and
-  the live hub runs those too, as both share the state database. Each run is a transient unit,
+- **Agents:** each hub runs the `@agent` asks made on it (`PAGEFELLOW_AGENTS=run`), with its own code, so the dev
+  hub tries a change to agents with real ones before it's live. Each run is a transient unit,
   `pagefellow-agent-<id>`, in `pagefellow-agents.slice`: at most 10 GB for all runs together (`MemoryHigh=9G`,
   `MemoryMax=10G`, 1 GB of swap), so Pagefellow, the tunnel and SSH always keep room on a 16 GB machine.
   The runs aren't children of Pagefellow, so a deploy doesn't stop them.

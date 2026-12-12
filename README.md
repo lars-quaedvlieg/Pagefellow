@@ -94,7 +94,7 @@ setting, off by default).
 
 | Variable | |
 |---|---|
-| `PAGEFELLOW_AGENTS` | Not set: no agents. `run`: comments can ask, and this hub runs what they ask. `note`: they can ask, and another hub on the same pages runs it (a dev hub beside the live one) |
+| `PAGEFELLOW_AGENTS` | Not set: no agents. `run`: comments can ask, and this hub runs what they ask. `note`: they can ask, and another hub on the same state (`PAGEFELLOW_STATE`) runs it |
 | `PAGEFELLOW_AGENT_PROGRAM` | The program they run: `claude` (Claude Code, the default), or another one that's installed (below) |
 | `PAGEFELLOW_AGENT_LOGS` | Where their prompts and logs go (`~/.local/state/pagefellow/agent-runs`) |
 

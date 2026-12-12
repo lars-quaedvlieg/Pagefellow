@@ -2,8 +2,8 @@
 
 - `PAGEFELLOW_AGENTS` — not set: no agents. `run`: comments can ask `@agent`, and this hub runs what they ask
   (as the person, with everything they can do on this machine; each in a systemd user service, so on
-  Linux with systemd). `note`: comments can ask, and another hub on the same pages runs it (a dev hub
-  beside the one that runs agents).
+  Linux with systemd). `note`: comments can ask, and another hub on the same state runs it
+  (`PAGEFELLOW_STATE`: a hub beside the one that runs agents, keeping its state in the same place).
 - `PAGEFELLOW_AGENT_PROGRAM` — the program an ask runs, by its name among the installed ones: `claude` (Claude
   Code, `pagefellow.agents.claude`) if not set. A package adds another under
   `[project.entry-points."pagefellow.agent_programs"]`: a name for something that gives an `AgentProgram`

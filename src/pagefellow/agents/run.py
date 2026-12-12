@@ -1,7 +1,7 @@
 """One ask of @agent: who asked what where, what its agent runs with, and how far it is.
 
 Kept in the state database (`agent_runs`, which `pagefellow.state` makes, with or without agents), so the hubs
-on the same pages see the same asks. What it's doing now is in the memory of the hub that runs it.
+on the same state see the same asks. What it's doing now is in the memory of the hub that runs it.
 """
 
 from dataclasses import dataclass, replace

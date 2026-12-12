@@ -2,8 +2,8 @@
 
 Sharing is one step: share in Pagefellow, and they can sign in. So Pagefellow tells its sign-in
 (`SignIn.let_in`) who the shares name, less the person: right after a share changes (the person's
-API), and every `EVERY` seconds, for shares made through another hub on the same pages (a dev hub:
-the same state database), for what the sign-in couldn't take before, and for what was changed at
+API), and every `EVERY` seconds, for shares made through another hub on the same state
+(`PAGEFELLOW_STATE`), for what the sign-in couldn't take before, and for what was changed at
 the sign-in by hand. What the sign-in does with it is its own (`pagefellow.signin.cloudflare` keeps a group
 at Cloudflare to exactly these people); one that lets people in by rules of its own does nothing.
 

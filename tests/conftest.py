@@ -26,6 +26,12 @@ def no_agents(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def own_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test's hub keeps its state beside its pages, never in a folder the environment names (`pagefellow.state`)."""
+    monkeypatch.delenv("PAGEFELLOW_STATE", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_recordings(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests never load the speech models (`pagefellow.recordings`): only a stand-in they pass in."""
     monkeypatch.delenv("PAGEFELLOW_SPEECH", raising=False)

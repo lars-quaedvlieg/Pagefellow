@@ -1,7 +1,7 @@
 """Running what comments ask: starts each ask's agent, follows it by its log, posts what it says.
 
-Only a hub that runs agents has a worker (`PAGEFELLOW_AGENTS=run`). Hubs on the same pages share the asks, so
-one made on a hub without a worker (the dev hub) is run by the one that has it.
+Only a hub that runs agents has a worker (`PAGEFELLOW_AGENTS=run`). Hubs on the same state share the asks, so
+one made on a hub without a worker (`note`) is run by the one that has it.
 
 - **Side by side**, each agent somewhere that outlives Pagefellow (`pagefellow.agents.launcher`): a deploy restarts
   Pagefellow, and an agent may be running that deploy itself. Pagefellow picks it up again from its log.

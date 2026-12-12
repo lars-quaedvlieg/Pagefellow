@@ -16,8 +16,8 @@ new, and the person goes on from it with @agent like from any answer.
   so; the times missed meanwhile aren't made up for. Paused, it doesn't come due; resumed, from then on.
   A task whose previous run is still at work skips its time (and says so in `note`).
 - **Kept in the state database** (`schedules`, a page table: a task follows its page when it moves, and
-  goes when it's deleted), shared by the hubs on the same pages. Only the hub that runs agents (with a
-  `Worker`) makes them come due, so each time comes once.
+  goes when it's deleted), shared by the hubs on the same state. Only a hub that runs agents (with a
+  `Worker`) makes them come due, so with one such hub on a state each time comes once.
 - **Who**: the person, in the app or by asking an agent, which sets it up with Pagefellow's MCP tools
   (`pagefellow.agents.tools`). Guests can't. Each run runs with the task's model and effort if it has
   them, else the person's default at that time.

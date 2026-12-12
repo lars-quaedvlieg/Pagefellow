@@ -37,6 +37,7 @@ from pagefellow.signin import SignIn
 from pagefellow.signin.config import from_environment as signin_from_environment
 from pagefellow.sources import SourceLookup, SourceStore
 from pagefellow.state import State
+from pagefellow.state import locate as locate_state
 from pagefellow.versions import PageVersions
 
 
@@ -59,14 +60,16 @@ def create_app(
     person can record where it has speech models (`recordings_config`, else `PAGEFELLOW_SPEECH`; `pagefellow.recordings`),
     and their devices get notifications where it has a key for them (`notifications_config`, else `PAGEFELLOW_PUSH_KEY`;
     `pagefellow.notifications`).
-    The pages are in `content`, else `PAGEFELLOW_CONTENT` (`pagefellow.content_folder`); the built app in `web_dist`, else
+    The pages are in `content`, else `PAGEFELLOW_CONTENT` (`pagefellow.content_folder`); what isn't content in
+    `PAGEFELLOW_STATE`, else beside them (`pagefellow.state`); the built app in `web_dist`, else
     `PAGEFELLOW_WEB_DIST` (`pagefellow.environment`)."""
     # The MCP SDK logs everything from INFO up: not httpx2's line for each request (a sign-in may ask
     # its service every minute; link titles would put the links people paste in the log).
     logging.getLogger("httpx2").setLevel(logging.WARNING)
     logging.getLogger("watchfiles").setLevel(logging.WARNING)  # nor "3 changes detected" each time a file changes
     content = content or content_folder.locate()
-    watcher = ContentWatcher(content)
+    state_folder = locate_state(content)
+    watcher = ContentWatcher(content, state_folder)
     history = History.of(content)
     store = PageStore(content, history)
     comments = CommentStore(store)
@@ -80,7 +83,7 @@ def create_app(
     scripts = ScriptConnectors(content, live.connectors, history, changed=connector_changed)  # `.connectors/`, written by agents
     files = FileStore(store)
     store.observers.append(files)  # images go when nothing links to them, and come back when something does
-    state = State(content)
+    state = State(content, state_folder)
     store.observers.append(state)  # starred and recent pages follow their page
     store.forward = state.forward  # a page's old address leads to where it went
     shares = Shares(state)

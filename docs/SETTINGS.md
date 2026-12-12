@@ -12,6 +12,7 @@ that says which setting and why. `pagefellow --help` points here; `pagefellow --
 | Variable | Default | What it does |
 |---|---|---|
 | `PAGEFELLOW_CONTENT` | `content/` in the current folder | The folder of pages: a Markdown file each. If it's missing, Pagefellow makes it, starts its history (git) and writes a first page. A folder that has pages is never written into that way: if it has no history, Pagefellow says how to start one |
+| `PAGEFELLOW_STATE` | `.pagefellow/` in the content folder | The folder for what Pagefellow keeps that isn't content (`state.sqlite`): starred, recent and read, shares, agents' asks, scheduled tasks, the devices that get notifications. Two hubs on the same pages share it unless one of them names a folder of its own here. A dev hub should, or a migration in its newer code reaches the live hub before the code that goes with it (`deploy/README.md`). Made if it's missing. To start with what's there, copy `state.sqlite` with SQLite's `.backup` |
 | `PAGEFELLOW_PORT` | `8790` | The port Pagefellow listens on, on this machine only (`127.0.0.1`). Agents reach its MCP server there, at `/api/mcp` |
 | `PAGEFELLOW_HOSTS` | none | More names that port answers to, separated by commas (`hub.example.com`). It answers to `localhost`, `127.0.0.1` and `[::1]` always, and to no other name, so a web page in a browser on this machine can't reach it under its own (DNS rebinding). Needed only where a tunnel or proxy leads straight to this port and keeps the public name in `Host`. Such a hub has only that proxy's sign-in as its guard: whatever reaches this port is you. With Pagefellow's own sign-in, point the proxy at `PAGEFELLOW_PUBLIC_PORT` instead, which needs none of this |
 | `PAGEFELLOW_WEB_DIST` | `web/dist` in the checkout | Where the built app is (`cd web && npm install && npm run build`). Without one, the API still works, and pages say what to run |
@@ -47,7 +48,7 @@ from elsewhere through a tunnel or proxy, and Pagefellow asks the sign-in who ea
 
 | Variable | Default | What it does |
 |---|---|---|
-| `PAGEFELLOW_AGENTS` | none | `run`: comments can ask, and this hub runs what they ask. `note`: comments can ask, and another hub on the same pages runs it |
+| `PAGEFELLOW_AGENTS` | none | `run`: comments can ask, and this hub runs what they ask. `note`: comments can ask, and another hub on the same state (`PAGEFELLOW_STATE`) runs it |
 | `PAGEFELLOW_AGENT_LOGS` | `~/.local/state/pagefellow/agent-runs` | Where the agents' prompts and logs go |
 | `PAGEFELLOW_AGENT_PROGRAM` | `claude` | Which agent program an ask runs: Claude Code, or another one that's installed (entry points `pagefellow.agent_programs`; `src/pagefellow/agents/program.py` says what one is) |
 
@@ -68,4 +69,4 @@ Your devices are told when an agent answers, a guest writes or an ask fails, whi
 
 | Variable | Default | What it does |
 |---|---|---|
-| `PAGEFELLOW_PUSH_KEY` | none | The file with this hub's key for notifications (a P-256 private key, PEM), made there the first time, readable only by its owner. Keep it: with a new key, each device has to turn them on again. Two hubs on the same pages (dev and prod) share their devices, so give both the same file. Not set: no notifications |
+| `PAGEFELLOW_PUSH_KEY` | none | The file with this hub's key for notifications (a P-256 private key, PEM), made there the first time, readable only by its owner. Keep it: with a new key, each device has to turn them on again. Two hubs on one state (`PAGEFELLOW_STATE`) share its devices, so give both the same file. Not set: no notifications |

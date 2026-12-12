@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SETTING = re.compile(r"\bHUB_[A-Z0-9_]*[A-Z0-9]\b")
+SETTING = re.compile(r"\bPAGEFELLOW_[A-Z0-9_]*[A-Z0-9]\b")
 
 
 def in_code() -> dict[str, list[str]]:

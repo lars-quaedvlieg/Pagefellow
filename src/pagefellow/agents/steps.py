@@ -16,6 +16,13 @@ def short(text: object, limit: int = 100) -> str:
     return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
+def whole(text: str, limit: int) -> str:
+    """What the agent wrote, as it wrote it (its lines too): cut only past `limit`, which a progress note
+    hardly ever reaches."""
+    text = text.strip()
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 @dataclass
 class Step:
     id: str

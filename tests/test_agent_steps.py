@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from pagefellow.agents.claude import ClaudeCode
-from pagefellow.agents.claude.log import Steps
+from pagefellow.agents.claude.log import NOTE_CHARS, Steps
 from pagefellow.agents.processes import Process, Seen, _command, programs, sample, tail
 from pagefellow.agents.steps import Now
 from pagefellow.brand import SHORT_NAME
@@ -108,6 +108,18 @@ def test_each_step_on_a_clock_and_what_it_is_doing_now():
         ("Done: it takes two minutes.", 5),  # and 5 of its answer
     ]
     assert (steps.began, steps.last) == (clock(0), clock(170))
+
+
+def test_a_note_comes_whole_with_its_lines_and_only_a_runaway_one_is_cut():
+    steps = Steps()
+    steps.take({"type": "system", "subtype": "init", "written_at": at(0)})
+    long = "Found it.\n\n" + "The install waits on a lock the other build holds. " * 10  # about 500 characters, in two paragraphs
+    steps.take(say(5, long))
+    steps.take(call(6, "t1", "Bash", {"command": "ls"}))
+    assert doing(steps).note == long.strip()  # what the app shows at work, cut to its first lines there
+    steps.take(say(7, "x" * (NOTE_CHARS + 50)))
+    assert [len(n.text) for n in steps.notes] == [len(long.strip()), NOTE_CHARS]
+    assert steps.notes[-1].text.endswith("…")
 
 
 def test_parallel_calls_a_helpers_steps_and_a_job_left_in_the_background():

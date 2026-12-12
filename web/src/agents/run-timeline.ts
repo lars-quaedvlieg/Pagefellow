@@ -2,8 +2,9 @@ import type { AgentRun, RunNote, RunStep, RunSteps } from "@/api";
 
 // An ask's steps on a clock (`pagefellow.agents.steps`), made into rows to read: a step a row (a helper's steps
 // under it), quick calls of one kind one after another together in one row ("Shell · 8 calls"; opened,
-// they show), the agent's notes between them. A call's row says how long it ran; how long the model
-// wrote it shows when it's long.
+// they show). The agent's notes ("Now the tests.") are headings: what it did after one folds up under it,
+// so read down, they tell how it got on. A call's row says how long it ran; how long the model wrote it
+// shows when it's long.
 
 const QUICK = 10; // s: calls shorter than this, of one kind one after another, share a row
 export const SLOW = 120; // s: a step going on longer than this is called out
@@ -12,54 +13,91 @@ export const WRITING_SHOWN = 5; // s: writing a call or a note for this long is 
 const MODELS: RunStep["kind"][] = ["thinking", "model", "writing"]; // the model's own time, not a call
 const isCall = (step: RunStep) => !MODELS.includes(step.kind) && step.kind !== "background";
 
+/** What a note heads: the steps after it, up to the next note. */
+export type Section = {
+  key: string;
+  open: boolean; // its rows show, and its note whole
+  rows: number; // rows under it, when open
+  calls: number;
+  failed: number;
+  start: number; // from the model writing the note…
+  end: number; // …to the next note, or its last step
+};
+
 export type Row =
   | { type: "step"; step: RunStep; depth: number }
   | { type: "group"; key: string; kind: RunStep["kind"]; steps: RunStep[]; start: number; end: number; depth: number }
-  | { type: "note"; note: RunNote; depth: number };
+  | { type: "note"; note: RunNote; depth: number; section: Section };
+
+/** How the sections are folded: closed, but for the latest while the run is at work, unless the person chose. */
+export type Folding = { live?: boolean; chosen?: ReadonlyMap<string, boolean> };
 
 /** When a step began, the model writing it included. */
 export const startOf = (step: RunStep) => step.start - (step.writing ?? 0);
 const ranFor = (step: RunStep, now: number) => (step.end ?? now) - step.start;
 const lengthOf = (step: RunStep, now: number) => (step.end ?? now) - startOf(step);
 
-/** The rows to show, in the order things happened; `open` quick rows (by key) show their steps under them. */
-export function rowsOf(data: RunSteps, now: number, open: ReadonlySet<string> = new Set()): Row[] {
+/**
+ * The rows to show, in the order things happened; `open` quick rows (by key) show their steps under them, and
+ * an open section (`folding`) its rows.
+ */
+export function rowsOf(data: RunSteps, now: number, open: ReadonlySet<string> = new Set(), folding: Folding = {}): Row[] {
+  const { live = false, chosen = new Map<string, boolean>() } = folding;
   const under = (parent: string | null, depth: number): Row[] => {
     const items = [
       ...data.notes.filter((n) => n.parent === parent).map((note) => ({ at: note.at - (note.writing ?? 0), note })),
       ...data.steps.filter((s) => s.parent === parent).map((step) => ({ at: startOf(step), step })),
     ].sort((a, b) => a.at - b.at); // a note before the call it was written just before
-    const rows: Row[] = [];
+    const before: Row[] = []; // until its first note
+    const sections: { note: RunNote; steps: RunStep[]; rows: Row[] }[] = [];
+    const current = () => sections.at(-1);
+    const level = () => (current() ? depth + 1 : depth); // a section's rows are under its note
+    const add = (...rows: Row[]) => (current()?.rows ?? before).push(...rows);
     let quick: RunStep[] = [];
     const flush = () => {
+      const at = level();
       for (const steps of byKind(quick)) {
         if (steps.length === 1) {
-          rows.push({ type: "step", step: steps[0], depth });
+          add({ type: "step", step: steps[0], depth: at });
           continue;
         }
         const key = `group-${steps[0].id}`;
         const end = Math.max(...steps.map((q) => q.end ?? now));
-        rows.push({ type: "group", key, kind: steps[0].kind, steps, start: startOf(steps[0]), end, depth });
-        if (open.has(key)) rows.push(...steps.map((step) => ({ type: "step" as const, step, depth: depth + 1 })));
+        add({ type: "group", key, kind: steps[0].kind, steps, start: startOf(steps[0]), end, depth: at });
+        if (open.has(key)) add(...steps.map((step) => ({ type: "step" as const, step, depth: at + 1 })));
       }
       quick = [];
     };
     for (const item of items) {
       if ("note" in item) {
         flush();
-        rows.push({ type: "note", note: item.note, depth });
+        sections.push({ note: item.note, steps: [], rows: [] });
         continue;
       }
       const step = item.step;
+      current()?.steps.push(step);
       if (step.end !== null && lengthOf(step, now) < QUICK && step.kind !== "helper") {
         quick.push(step);
         continue;
       }
       flush();
-      rows.push({ type: "step", step, depth });
-      if (step.kind === "helper") rows.push(...under(step.id, depth + 1));
+      add({ type: "step", step, depth: level() });
+      if (step.kind === "helper") add(...under(step.id, level() + 1));
     }
     flush();
+    const startOfNote = (note: RunNote) => note.at - (note.writing ?? 0);
+    const rows = before;
+    sections.forEach(({ note, steps, rows: inside }, i) => {
+      const next = sections[i + 1];
+      const end = next ? startOfNote(next.note) : Math.max(note.at, ...steps.map((s) => s.end ?? now));
+      const key = `section-${parent ?? ""}-${note.at}`;
+      const isOpen = chosen.get(key) ?? (live && !next);
+      const calls = steps.filter(isCall);
+      const failed = calls.filter((s) => s.failed).length;
+      const section = { key, open: isOpen, rows: inside.length, calls: calls.length, failed, start: startOfNote(note), end };
+      rows.push({ type: "note", note, depth, section });
+      if (isOpen) rows.push(...inside);
+    });
     return rows;
   };
   return under(null, 0);

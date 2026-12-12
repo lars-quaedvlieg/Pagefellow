@@ -42,7 +42,8 @@ export const KINDS: Record<RunStep["kind"], { icon: LucideIcon; word: string; ba
 
 /**
  * What an ask's agent did, step by step on a clock: where its time went, a row for each step (a
- * bar for when it ran), its notes between them; while it runs, refreshed, with what its unit runs now.
+ * bar for when it ran), under the notes it wrote as it went (each opens to what it did after it); while
+ * it runs, refreshed, its latest note open, with what its unit runs now.
  */
 export function RunTimeline({ run }: { run: AgentRun }) {
   const live = isLive(run);
@@ -71,6 +72,7 @@ export function RunTimeline({ run }: { run: AgentRun }) {
   }, [run.id, live]);
   const now = useNow(live ? 1000 : 60_000) / 1000;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set()); // groups opened
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map()); // sections opened or closed
   const list = useRef<HTMLOListElement>(null);
   const atEnd = useRef(live); // while it runs, the list keeps its newest step in view (unless scrolled up)
   useLayoutEffect(() => {
@@ -94,6 +96,7 @@ export function RunTimeline({ run }: { run: AgentRun }) {
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  const fold = (key: string, opened: boolean) => setChosen((was) => new Map(was).set(key, opened));
   const parts = [
     `thinking ${minutesOf(totals.thinking)}`,
     `tools ${minutesOf(totals.tools)}`,
@@ -117,7 +120,7 @@ export function RunTimeline({ run }: { run: AgentRun }) {
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
       >
-        {rowsOf(shown, end, open).map((row) => (
+        {rowsOf(shown, end, open, { live, chosen }).map((row) => (
           <TimelineRow
             key={keyOf(row)}
             row={row}
@@ -125,6 +128,7 @@ export function RunTimeline({ run }: { run: AgentRun }) {
             place={place}
             open={row.type === "group" && open.has(row.key)}
             toggle={toggle}
+            fold={fold}
           />
         ))}
       </ol>
@@ -133,7 +137,7 @@ export function RunTimeline({ run }: { run: AgentRun }) {
   );
 }
 
-const keyOf = (row: Row) => (row.type === "note" ? `note-${row.note.at}` : row.type === "group" ? row.key : `${row.step.id}@${row.depth}`);
+const keyOf = (row: Row) => (row.type === "note" ? row.section.key : row.type === "group" ? row.key : `${row.step.id}@${row.depth}`);
 
 const STEP_IN = 14; // px: a helper's steps, and a group's calls, under it
 
@@ -155,30 +159,17 @@ function TimelineRow({
   place,
   open,
   toggle,
+  fold,
 }: {
   row: Row;
   end: number;
   place: (start: number, until: number) => { left: string; width: string };
   open: boolean;
   toggle: (key: string) => void;
+  fold: (key: string, open: boolean) => void;
 }) {
   const indent = indentOf(row.depth);
-  if (row.type === "note") {
-    const writing = row.note.writing ?? 0;
-    return (
-      <li style={indent} className="flex gap-1.5 py-1 text-xs text-muted-foreground">
-        <MessageSquareText className="mt-0.5 size-3.5 shrink-0" aria-label="The agent wrote" />
-        <span className="line-clamp-2 flex-1 italic" title={row.note.text}>
-          {row.note.text}
-        </span>
-        {writing >= WRITING_SHOWN && (
-          <span className="shrink-0 tabular-nums" title={`The model wrote this for ${clockOf(writing)}`}>
-            {clockOf(writing)} writing
-          </span>
-        )}
-      </li>
-    );
-  }
+  if (row.type === "note") return <NoteRow row={row} indent={indent} place={place} fold={fold} />;
   const step = row.type === "step" ? row.step : null;
   const group = row.type === "group" ? groupOf(row.steps) : null;
   const [start, from, until, kind, going] =
@@ -268,6 +259,83 @@ function TimelineRow({
         {writing > 0 && <div className={cn("absolute inset-y-0 rounded-full opacity-35", look.bar)} style={place(from, start)} />}
         <div className={cn("absolute inset-y-0 rounded-full", look.bar, going && "animate-pulse")} style={place(start, until)} />
       </div>
+    </li>
+  );
+}
+
+/**
+ * A note the agent wrote as it went, heading what it did after it: closed, its first two lines and what's
+ * under it (how many calls, how many failed, how long); open, all of it, and its steps under it.
+ */
+function NoteRow({
+  row,
+  indent,
+  place,
+  fold,
+}: {
+  row: Extract<Row, { type: "note" }>;
+  indent: React.CSSProperties;
+  place: (start: number, until: number) => { left: string; width: string };
+  fold: (key: string, open: boolean) => void;
+}) {
+  const { note, section } = row;
+  const writing = note.writing ?? 0;
+  const seconds = section.end - section.start;
+  const what = section.open ? "Show less" : section.rows ? "Show what it did after this" : "Show all of it";
+  const summary =
+    section.calls > 0 ? (
+      <span className="flex shrink-0 items-center gap-1 text-muted-foreground tabular-nums">
+        {section.calls === 1 ? "1 call" : `${section.calls} calls`}
+        {section.failed > 0 && (
+          <span className="flex items-center gap-0.5" title={`${section.failed} of these calls failed: their result was an error`}>
+            <CircleX className="size-3" aria-hidden />
+            {section.failed} failed
+          </span>
+        )}
+        {` · ${clockOf(seconds)}`}
+      </span>
+    ) : section.rows > 0 ? (
+      <span className="shrink-0 text-muted-foreground tabular-nums">{clockOf(seconds)}</span>
+    ) : writing >= WRITING_SHOWN ? (
+      <span className="shrink-0 text-muted-foreground tabular-nums" title={`The model wrote this for ${clockOf(writing)}`}>
+        {clockOf(writing)} writing
+      </span>
+    ) : null;
+  return (
+    <li style={indent} className="grid grid-cols-[minmax(0,1fr)] gap-1 py-1 text-xs">
+      <button
+        type="button"
+        className="-mx-1 flex items-start gap-1.5 rounded-sm px-1 text-left hover:bg-muted"
+        aria-expanded={section.open}
+        title={what}
+        onClick={() => fold(section.key, !section.open)}
+      >
+        <ChevronRight
+          className={cn(
+            "mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform",
+            section.open && "rotate-90",
+            !section.rows && "invisible",
+          )}
+          aria-hidden
+        />
+        <MessageSquareText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-label="The agent wrote" />
+        <span
+          className={cn("min-w-0 flex-1 text-[0.8125rem] leading-snug break-words whitespace-pre-wrap", !section.open && "line-clamp-2")}
+        >
+          {note.text}
+        </span>
+      </button>
+      {summary && (
+        // Under the note, not beside it: the note gets the width, on a phone too. What it heads: a bar for when, how many calls.
+        <div className="ml-10 flex items-center gap-2">
+          {section.rows > 0 && (
+            <div className="relative h-0.5 flex-1 overflow-hidden rounded-full bg-border/60" aria-hidden>
+              <div className="absolute inset-y-0 rounded-full bg-foreground/30" style={place(section.start, section.end)} />
+            </div>
+          )}
+          {summary}
+        </div>
+      )}
     </li>
   );
 }

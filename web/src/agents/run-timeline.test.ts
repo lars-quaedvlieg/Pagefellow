@@ -33,27 +33,67 @@ const data: RunSteps = {
 };
 
 describe("an ask's steps as rows", () => {
-  it("a step a row, quick calls of one kind together, notes between, a helper's steps under it", () => {
-    const rows = rowsOf(data, 720).map((r) =>
-      r.type === "note"
-        ? `note:${r.note.text}`
-        : r.type === "group"
-          ? `${r.kind}:${r.steps.map((s) => s.id)}@${r.depth}`
-          : `${r.step.id}@${r.depth}`,
-    );
-    expect(rows).toEqual([
-      "think@0",
-      "files:r1,r2@0",
-      "r3@0", // a quick call of another kind: a row of its own
+  it("a step a row, quick calls of one kind together, a note heading what came after it, a helper's steps under it", () => {
+    const shown = (rows: ReturnType<typeof rowsOf>) =>
+      rows.map((r) =>
+        r.type === "note"
+          ? `note:${r.note.text}`
+          : r.type === "group"
+            ? `${r.kind}:${r.steps.map((s) => s.id)}@${r.depth}`
+            : `${r.step.id}@${r.depth}`,
+      );
+    const before = ["think@0", "files:r1,r2@0", "r3@0"]; // a quick call of another kind: a row of its own
+    expect(shown(rowsOf(data, 720))).toEqual([...before, "note:Reading the paper first."]); // closed: what came after it folds up
+    // At work, its latest note is open: what it did since, under the note.
+    expect(shown(rowsOf(data, 720, new Set(), { live: true }))).toEqual([
+      ...before,
       "note:Reading the paper first.",
-      "helper@0",
-      "h1@1",
-      "h2@1", // one quick step alone is just a step
-      "install@0",
-      "page@0",
-      "job@0",
+      "helper@1",
+      "h1@2",
+      "h2@2", // one quick step alone is just a step
+      "install@1",
+      "page@1",
+      "job@1",
     ]);
+    const note = rowsOf(data, 720).at(-1)!;
+    // Under it: the helper, the install and the page call (not the helper's own, nor the job), from the note to now.
+    expect(note.type === "note" && note.section).toMatchObject({ open: false, rows: 6, calls: 3, failed: 0, start: 35, end: 720 });
     expect(groupOf(data.steps.slice(1, 3))).toEqual({ calls: 2, first: "r1", failed: 1 });
+  });
+
+  it("notes fold: closed but the latest while it works, and as the person chose", () => {
+    const run: RunSteps = {
+      began: 0,
+      last: 60,
+      steps: [step("a", "shell", 1, 20), step("b", "shell", 21, 22, null, null, true), step("c", "web", 31, 50)],
+      notes: [
+        { at: 0.5, text: "First the build.", parent: null },
+        { at: 30, text: "Now the docs.", parent: null, writing: 2 },
+      ],
+    };
+    const heads = (rows: ReturnType<typeof rowsOf>) =>
+      rows.filter((r) => r.type === "note").map((r) => (r.type === "note" ? [r.note.text, r.section.open, r.section.rows] : null));
+    expect(heads(rowsOf(run, 60, new Set(), { live: true }))).toEqual([
+      ["First the build.", false, 2],
+      ["Now the docs.", true, 1],
+    ]);
+    const first = rowsOf(run, 60)[0];
+    expect(first.type === "note" && first.section).toMatchObject({ calls: 2, failed: 1, start: 0.5, end: 28 }); // to the next note's writing
+    const key = first.type === "note" ? first.section.key : "";
+    const chosen = new Map([[key, true]]);
+    expect(rowsOf(run, 60, new Set(), { chosen }).map((r) => (r.type === "step" ? `${r.step.id}@${r.depth}` : r.type))).toEqual([
+      "note",
+      "a@1",
+      "b@1",
+      "note",
+    ]);
+    // Closed by the person, the latest stays closed while it works.
+    const last = rowsOf(run, 60).at(-1)!;
+    const closed = new Map([[last.type === "note" ? last.section.key : "", false]]);
+    expect(heads(rowsOf(run, 60, new Set(), { live: true, chosen: closed }))).toEqual([
+      ["First the build.", false, 2],
+      ["Now the docs.", false, 1],
+    ]);
   });
 
   it("where the time went: calls at the same time count once; the longest step", () => {

@@ -831,7 +831,7 @@ of thumb throughout.
   grow, and helpers' steps marked by the call that started them; `steps.Steps` reads it an event
   at a time as Pagefellow follows a run, and whole for a past run (or one the other hub runs). A running
   ask says its phase (thinking with its tokens, writing, a tool call, waiting on a job in the
-  background) with a clock the browser runs from `since`, amber past two minutes, and the agent's
+  background) with a clock the browser runs from `since`, amber past two minutes, under the agent's
   latest progress note. "Steps" shows every step on a timeline: where the time went (thinking, tools
   with overlapping calls once, writing), the longest step, a row a step with a bar for when it ran,
   quick steps (under 2 s) one after another in one row, helpers' steps under their helper, notes
@@ -858,6 +858,15 @@ of thumb throughout.
   (`RunStep.failed`, the result's `is_error`), a shared row how many; a file search says what it
   looked for. The list sits in a box, a line runs down from a helper under its steps, a step still
   going has its clock in its kind's colour, and notes show without quotes.
+  Fourth pass (2026-12-12, the person's ask: "a sense of progress"): agents write a note every three to
+  five calls ("Now the tests."), for the person to read, but they showed small, grey and quoted. Now the
+  notes are headings: what came after one, up to the next, folds up under it, and under the note a bar
+  for when and how many calls (how many failed) in how long. Read down, closed, they tell how it got on;
+  while it runs, its latest is open. Opened, a note is whole (closed: two lines). At work, the run's
+  latest note leads in its status, as a sentence (three lines, "Show all"), and what it's doing now sits
+  under it, smaller. Notes come whole, with their lines (`NOTE_CHARS`, 4000: until then 200, on one line).
+  **Alternative:** notes as a list of their own beside the steps. **Why not:** a note says what comes
+  next, so the steps after it are what it's about.
 - **The model and effort** (2026-12-08, the person's ask; `claude --model`, `--effort`): with `@agent` in
   the comment box, the box shows a chip ("Opus 5.5 · xhigh") that opens a menu (a sheet from
   the bottom on a phone) to choose both for this ask; the comment carries the choice (`agent` in its

@@ -79,17 +79,25 @@ test("an answered ask's steps: where its time went, each step on a clock", async
   await expect(status).toContainText("thinking 30 s, tools 10 min");
   await expect(status).toContainText("longest: Running: Install the package (10:00)");
   const steps = status.getByRole("list", { name: "Steps" });
-  await expect(steps.getByRole("listitem")).toHaveCount(5); // think, note, the two quick reads, the install, the answer
+  // The agent's notes head what it did after them, folded: read down, they tell how it got on.
+  await expect(steps.getByRole("listitem")).toHaveCount(3); // the think, its note, its answer
   await expect(steps).toContainText("~9.5k tokens");
-  await expect(steps.getByRole("listitem").nth(1)).toHaveText("Installing it to time it."); // the agent's note
-  await expect(steps.getByRole("listitem").filter({ hasText: "Install the package" })).toContainText("10:00");
+  const note = steps.getByRole("button", { name: /Installing it to time it\./ });
+  await expect(note).toHaveAttribute("aria-expanded", "false");
+  await expect(steps.getByRole("listitem").nth(1)).toContainText("3 calls1 failed · 10:03"); // the two reads and the install; from writing it to writing its answer
   await expect(steps.getByRole("listitem").filter({ hasText: "About ten minutes." })).toContainText("7 s"); // writing its answer
+  await note.click(); // opened: what it did after it
+  await expect(note).toHaveAttribute("aria-expanded", "true");
+  await expect(steps.getByRole("listitem")).toHaveCount(5); // and under it, the two quick reads in one row and the install
+  await expect(steps.getByRole("listitem").filter({ hasText: "Install the package" })).toContainText("10:00");
   // Quick calls of one kind share a row: their kind, how many, the first, and how many failed.
   const reads = steps.getByRole("button", { name: /^Pages · 2 calls\s*Read page notes\/steps\/run\s*1 failed/ });
   await reads.click(); // opened: its calls under it
   await expect(reads).toHaveAttribute("aria-expanded", "true");
   await expect(steps.getByRole("listitem")).toHaveCount(7);
   await expect(steps.getByRole("listitem").filter({ hasText: /^Read page notes\/steps\/setup\s*failed/ })).toBeVisible();
+  await note.click(); // closed again: all of it folds up
+  await expect(steps.getByRole("listitem")).toHaveCount(3);
 });
 
 test("a thinking ask: its think going on now is the newest step, on a clock", async ({ page }) => {
@@ -144,7 +152,8 @@ test("a running ask: what it does now on a clock, its note, and what its unit ru
   const now = status.getByLabel("Now");
   await expect(now).toContainText("Running: Install the package");
   await expect(now).toContainText(/2:3\d/);
-  await expect(now).toContainText("“Installing it to time it.”");
+  await expect(now.locator("p").first()).toHaveText("Installing it to time it."); // what it wrote leads, as a sentence
+  await expect(now.getByRole("button", { name: "Show all" })).toHaveCount(0); // short: nothing more to show
   await expect(now.getByTitle("This step has gone on for over two minutes")).toBeVisible();
 
   await status.getByRole("button", { name: "Steps" }).click();
@@ -154,6 +163,43 @@ test("a running ask: what it does now on a clock, its note, and what its unit ru
   await expect(running.getByRole("listitem").filter({ hasText: "http.server" })).toContainText("left running");
   await expect(status).toContainText("In the background: Deploy Pagefellow");
   await expect(status).toContainText("Checks pass.");
+});
+
+test("a running ask's long note: its first lines, and all of it on a click", async ({ page }) => {
+  setUp("long", "r-long");
+  const long = `Found it. ${"The install waits on a lock that the other build holds, so I'm checking which one. ".repeat(6)}The end.`;
+  await page.route("**/api/comments?page=notes%2Fsteps%2Flong", async (route) => {
+    const threads = await (await route.fetch()).json();
+    const since = new Date(Date.now() - 20_000).toISOString();
+    threads[0].runs[0] = {
+      ...threads[0].runs[0],
+      status: "running",
+      finished: null,
+      phase: "tool",
+      since,
+      activity: "Running: Wait",
+      note: long,
+    };
+    await route.fulfill({ json: threads });
+  });
+  await page.route("**/api/agent-runs/r-long/processes", (route) => route.fulfill({ json: { processes: [], jobs: [] } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/notes/steps/long");
+  await page.getByRole("button", { name: /Comments/ }).click();
+  const now = page.getByLabel("Agent: Working").getByLabel("Now");
+  const text = now.locator("p").first();
+  const lines = async () => text.evaluate((p) => Math.round(p.clientHeight / parseFloat(getComputedStyle(p).lineHeight)));
+  await expect(text).toContainText("Found it.");
+  expect(await lines()).toBe(3); // its first three lines
+  await now.getByRole("button", { name: "Show all" }).click();
+  expect(await lines()).toBeGreaterThan(3);
+  await expect(text).toHaveText(long);
+  await now.getByRole("button", { name: "Show less" }).click();
+  expect(await lines()).toBe(3);
+  // In its steps too: the note heads the steps after it, and opened, it's whole.
+  await page.getByLabel("Agent: Working").getByRole("button", { name: "Steps" }).click();
+  const steps = page.getByRole("list", { name: "Steps" });
+  await expect(steps.getByRole("button", { name: /About ten minutes\./ })).toHaveAttribute("aria-expanded", "true"); // the latest, at work
 });
 
 test("an agent's step shows as Pagefellow tells of it, in the inbox and in the thread, with nothing loaded for it", async ({ page }) => {
@@ -225,11 +271,11 @@ test("an ask that goes on after its answer: in the inbox at work, at the thread'
   await expect(now).toContainText("on “how long does the install take?”"); // more was written since
   await expect(now.getByLabel("Now")).toContainText("Running: Build the app");
   await expect(now.getByLabel("Now")).toContainText(/1:0\d/);
-  await expect(now.getByLabel("Now")).toContainText("“Now the app.”");
+  await expect(now.getByLabel("Now").locator("p").first()).toHaveText("Now the app."); // what it wrote leads
   const last = page.locator('[data-comment="noted-r-on"]');
   expect((await now.boundingBox())!.y).toBeGreaterThan((await last.boundingBox())!.y); // where its next message comes
   await now.getByRole("button", { name: "Steps" }).click();
-  await expect(now.getByRole("list", { name: "Steps" })).toContainText("Install the package");
+  await expect(now.getByRole("list", { name: "Steps" })).toContainText("Installing it to time it."); // its notes, what it did folded under them
 
   const answered = page.getByLabel("Agent: Answered");
   await expect(answered).toContainText("Answered, still working");

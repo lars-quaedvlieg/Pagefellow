@@ -19,10 +19,10 @@ from pathlib import Path
 
 from pagefellow.agents.program import Progress, Window
 from pagefellow.agents.schemas import StepKind
-from pagefellow.agents.steps import Note, Now, Step, Timeline, short
+from pagefellow.agents.steps import Note, Now, Step, Timeline, short, whole
 from pagefellow.brand import SHORT_NAME
 
-NOTE_CHARS = 200
+NOTE_CHARS = 4000  # a note whole (the app shows its first lines, and all of it on a click); a runaway one cut
 WINDOWS = {
     "five_hour": "5-hour",
     "seven_day": "7-day",
@@ -164,7 +164,7 @@ class Steps(Timeline):
                     text = str(block.get("text") or "").strip()
                     wrote = self._wrote(at) if main else None
                     if text:
-                        self.notes.append(Note(at, short(text, NOTE_CHARS), parent, wrote))
+                        self.notes.append(Note(at, whole(text, NOTE_CHARS), parent, wrote))
                 case "tool_use":
                     tool, given = str(block.get("name", "")), block.get("input") or {}
                     label = doing(tool, given if isinstance(given, dict) else {})

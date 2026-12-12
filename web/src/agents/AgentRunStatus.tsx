@@ -35,6 +35,7 @@ import { excerpt } from "@/inbox/inbox";
 import { useMe } from "@/me";
 import { describeChoice, useAgentSettings } from "./asking";
 import { clockOf, minutesOf, SLOW } from "./run-timeline";
+import { NoteText } from "./NoteText";
 import { RunTimeline } from "./RunTimeline";
 import { goesOn } from "./thread-runs";
 
@@ -176,7 +177,10 @@ const PHASES: Record<NonNullable<AgentRun["phase"]>, { icon: LucideIcon; word: s
   waiting: { icon: Timer, word: "Waiting on a job in the background" },
 };
 
-/** What a running agent is doing now, on a clock from when it began (amber past two minutes), and its latest note. */
+/**
+ * What a running agent last wrote ("Now the tests."), leading; under it, smaller, what it's doing now, on a
+ * clock from when it began (amber past two minutes).
+ */
 function Phase({ run }: { run: AgentRun }) {
   const now = useNow(1000);
   const look = PHASES[run.phase!];
@@ -185,7 +189,8 @@ function Phase({ run }: { run: AgentRun }) {
   const label = run.phase === "tool" || run.phase === "waiting" ? run.activity || look.word : look.word;
   return (
     <div className="grid w-full grid-cols-[minmax(0,1fr)] gap-0.5 pl-5" aria-label="Now">
-      <p className="flex min-w-0 items-center gap-1.5">
+      {run.note && <NoteText key={run.note} text={run.note} />}
+      <p className={cn("flex min-w-0 items-center gap-1.5", run.note && "text-muted-foreground")}>
         <look.icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         <span className="truncate" title={label}>
           {label}
@@ -202,7 +207,6 @@ function Phase({ run }: { run: AgentRun }) {
           <span className="shrink-0 text-muted-foreground">· ~{(run.tokens / 1000).toFixed(1)}k tokens</span>
         ) : null}
       </p>
-      {run.note && <p className="line-clamp-2 text-muted-foreground italic">“{run.note}”</p>}
     </div>
   );
 }

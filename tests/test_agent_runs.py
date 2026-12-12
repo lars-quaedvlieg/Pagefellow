@@ -817,7 +817,7 @@ def runs_on_state(content: Path) -> list[tuple[str, str]]:
 
 def test_what_it_says_to_another_session_after_its_answer_is_not_for_the_thread_unless_a_reply_came_in_too():
     def peer(uuid: str) -> dict:
-        return {**replay(uuid), "isSynthetic": True, "origin": {"kind": "peer", "name": "hub: Home"}}
+        return {**replay(uuid), "isSynthetic": True, "origin": {"kind": "peer", "name": "Pagefellow: Home"}}
 
     progress = ClaudeLog()
     for event in [INIT, replay("prompt"), *says("Built.", then_calls=False), result("Built.")]:
@@ -858,7 +858,7 @@ def test_a_message_from_another_agent_says_which_run_sent_it_by_its_sessions_nam
         found = got(name)
         assert (found["text"], found["sent_by"]) == ("Hold dev.", ask)
         # A terminal's session, an older run's (named after its page alone), another hub's run: who, by name only.
-        for other in ["Claude sessions failing on hub", f"{NAME}: Home", f"{NAME}: Home · 0a1b2c3d4e5f"]:
+        for other in ["Fixing the build", f"{NAME}: Home", f"{NAME}: Home · 0a1b2c3d4e5f"]:
             assert got(other)["sent_by"] is None
     assert run_of_session(f"{NAME}: A · B · 0a1b2c3d4e5f") == "0a1b2c3d4e5f"  # a title with the separator in it
 

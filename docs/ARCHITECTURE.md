@@ -895,7 +895,7 @@ of thumb throughout.
   thread, so the person saw neither. Now the message is a note too (`Note.sender`, the sending session's
   name; its log's `origin`, `peer_message`), with a mail icon and "From another agent (its name):", and
   what the agent wrote back is the note after it. It isn't the agent's own note: not what it's doing now.
-  Which agent (the same day, the person: every message said "From another agent (hub: Home)", and they
+  Which agent (the same day, the person: every message said "From another agent (Pagefellow: Home)", and they
   couldn't tell which): a session was named after its page alone (`--name`), the same for every agent asked
   there, and the log says no more of the sender than that name and its process. Now the name ends in its run
   (`run.session_name`, "Pagefellow: Home · 2154298735c1"), so the steps say "From the agent asked “…” on

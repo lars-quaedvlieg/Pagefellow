@@ -131,7 +131,7 @@ test("a message another agent sent it after its answer, and what it said back, s
       message("m-1", 1, `${NAME}: Steps · r-sender`, "I'm deploying now: please don't merge into dev."),
       ...says(9, "Noted: I'll leave dev alone."),
       { type: "system", subtype: "init", written_at: at(base, 20) },
-      message("m-2", 21, "Claude sessions failing on hub", "Which run failed?"), // a terminal's: its name is all
+      message("m-2", 21, "Fixing the build", "Which run failed?"), // a terminal's: its name is all
       ...says(25, "None of mine."),
     ],
   });
@@ -147,7 +147,7 @@ test("a message another agent sent it after its answer, and what it said back, s
   await expect(got.first()).toContainText("From the agent asked “how long does the install take?” on Steps");
   const sender = got.first().getByRole("link", { name: "“how long does the install take?”" });
   await expect(sender).toHaveAttribute("href", "/.inbox/th-r-sender/notes/steps/sender");
-  await expect(got.last()).toContainText("From another session: Claude sessions failing on hub");
+  await expect(got.last()).toContainText("From another session: Fixing the build");
   // Each message, then what it said back: in that order.
   const rows = await steps.getByRole("listitem").allTextContents();
   const where = (text: string) => rows.findIndex((row) => row.includes(text));

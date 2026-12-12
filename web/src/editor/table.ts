@@ -1,7 +1,9 @@
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { markdownParser, mathTex, type Source } from "./markdown";
 import { safeHref } from "@/lib/safe-href";
+import { isFigureSrc } from "@/lib/figures";
 import { citationElement, citedParts, onCitationClicks, type Cites } from "./citation-view";
+import { sizeOf, titleText } from "./figure";
 import { renderMath, type Macros } from "./math";
 
 /**
@@ -74,7 +76,7 @@ interface Drawing {
   library: Cites;
 }
 
-/** Inline Markdown (emphasis, code, links, math, citations) from `node`'s children within [from, to]. */
+/** Inline Markdown (emphasis, code, links, images, math, citations) from `node`'s children within [from, to]. */
 function renderInline(parent: HTMLElement, text: Source, node: SyntaxNode, page: Drawing, from = node.from, to = node.to) {
   let pos = from;
   for (let child = node.firstChild; child; child = child.nextSibling) {
@@ -109,6 +111,8 @@ function renderNode(parent: HTMLElement, text: Source, node: SyntaxNode, page: D
       const link = linkElement(add, url && text(url.from, url.to));
       return renderInline(link, text, node, page, open.to, close?.from ?? node.to);
     }
+    case "Image":
+      return parent.append(imageElement(text, node));
     case "Autolink":
     case "URL": {
       const url = node.name === "URL" ? node : node.getChild("URL");
@@ -131,6 +135,41 @@ function renderNode(parent: HTMLElement, text: Source, node: SyntaxNode, page: D
     default:
       parent.append(text(node.from, node.to));
   }
+}
+
+/**
+ * `![alt\|200](src "caption")` in a cell: the picture, at its size if it has one, its caption as its tooltip (a click
+ * shows it full size, `TableWidget`). A chart or an explainer is drawn only on a line of its own, and a src that
+ * isn't safe never: their alt text instead.
+ */
+const ESCAPED = /\\([!-/:-@[-`{-~])/g; // Markdown's backslash escapes (ASCII punctuation)
+
+function imageElement(text: Source, node: SyntaxNode): HTMLElement {
+  const url = node.getChild("URL");
+  const src = url && safeHref(text(url.from, url.to));
+  const [open, close] = node.getChildren("LinkMark"); // `![` and `]`
+  const written = close ? text(open.to, close.from).replace(/\s+/g, " ") : "";
+  const { alt, width, height } = sizeOf(written.replace(ESCAPED, "$1")); // in a table its size is `\|60`: a bare `|` ends the cell
+  const title = node.getChild("LinkTitle");
+  const caption = title ? titleText(text(title.from, title.to)) : "";
+  const frame = document.createElement("span");
+  frame.className = "cm-image";
+  if (!src || isFigureSrc(src)) {
+    frame.textContent = alt || caption;
+    return frame;
+  }
+  const image = frame.appendChild(document.createElement("img"));
+  image.src = src;
+  image.alt = alt;
+  image.decoding = "async";
+  if (width) image.style.width = width;
+  if (height) image.style.height = height;
+  if (caption) image.title = caption;
+  image.addEventListener("error", () => {
+    frame.classList.add("cm-image-missing");
+    frame.textContent = `Image not found: ${alt || src}`;
+  });
+  return frame;
 }
 
 /** A link to `target` if it's safe to follow; otherwise just its text, unlinked. */

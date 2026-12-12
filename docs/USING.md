@@ -22,7 +22,8 @@ inside, and why, in [ARCHITECTURE.md](ARCHITECTURE.md).
   for each, `:::` to close; one under another on a phone.
 - Images: paste or drop one into a page, or `/image` (phones too: the camera or the gallery). A size and
   a caption, Obsidian's way: `![A chart|50%](… "The caption")` — or the buttons under an image you're
-  editing (25%, 50%, 75%, Full, caption). They're
+  editing (25%, 50%, 75%, Full, caption). In a table's cell, write the size as `\|50%` (a bare `|` ends the
+  cell); a click shows it full size. They're
   kept in `content/.files/` and shown with `![what it shows](/.files/…)`. Delete the line and the
   image goes too (it stays in the history; undo brings it back).
 - Plotly figures, interactive (hover, zoom, maps, 3D): save one from Python with `fig.write_json("x.plotly.json")`

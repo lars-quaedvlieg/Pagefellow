@@ -362,7 +362,14 @@ export class TableWidget extends RenderedWidget {
     const wrapper = document.createElement("div");
     wrapper.className = "cm-table";
     wrapper.append(renderTable(this.source, this.macros, this.library));
+    wrapper.addEventListener("load", () => view.requestMeasure(), true); // a picture in a cell: its height is known now
     wrapper.addEventListener("click", (event) => {
+      const image = event.target instanceof HTMLImageElement && event.target;
+      if (image && clickFollows(event, view)) {
+        event.preventDefault(); // (in a link too: the picture, not where it leads)
+        viewImage({ src: image.getAttribute("src")!, alt: image.alt, caption: image.title || null });
+        return;
+      }
       const link = event.target instanceof Element && event.target.closest("a");
       if (!link) return;
       event.preventDefault(); // never the browser's own navigation (a full page load)

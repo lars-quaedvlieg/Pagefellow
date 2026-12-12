@@ -218,7 +218,7 @@ top-level `index.md`; without one (every page in a folder), it opens the first p
 | `bionic.ts` | Bionic reading: the start of each word in running text drawn bold (a setting; never in the Markdown). |
 | `render-rules.ts` | How each kind of Markdown shows: one small rule per syntax node; a pure function of the document and the cursors. |
 | `widgets.ts` | What rendered Markdown becomes: formulas, tables, bullets, checkboxes, and the elements block views are drawn into. Clicking one shows its source; in a table, code or a diagram a drag or double-click selects text instead. |
-| `table.ts` | A table's Markdown as an HTML table, cells built from the syntax tree as DOM nodes. |
+| `table.ts` | A table's Markdown as an HTML table, cells built from the syntax tree as DOM nodes (images too). |
 | `math.ts` | KaTeX, and macros a page defines with `\gdef` (for the whole page). |
 | `portals.ts` | The elements in the editor that React fills with block views. |
 | `sync.ts` | `PageSync`: autosave, and merging changes made elsewhere into the editor. |
@@ -458,6 +458,9 @@ of thumb throughout.
   alt text without the size is what screen readers read. **Alternative:** Pandoc's `{width=50%}` after
   the image — shows as stray text in renderers that don't know it. While a block image's line is
   edited, buttons under it (25/50/75 %, Full, caption) rewrite that Markdown.
+- **In a table's cell** (`table.ts`): the picture inline, its size written `\|60` (GitHub's rule: a bare
+  `|` ends the cell), its caption as its tooltip; a click shows it full size (`TableWidget`). A chart or
+  an explainer there shows as its alt text: they're drawn by React, on a line of their own.
 - **Full size** (`components/ImageViewer.tsx`, opened through `lib/image-viewer.ts`, a tiny store,
   since the editor's images are DOM and connectors' are React): a dialog over the page, the picture
   as large as fits the window; a click on it shows its real size to scroll around in; a click beside

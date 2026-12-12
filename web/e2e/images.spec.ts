@@ -166,6 +166,29 @@ test("full size, a picture bigger than the window fits it; a click on it shows i
   await expect.poll(width).toBeLessThan(1280);
 });
 
+test("an image in a table's cell shows at its size; editing, Ctrl/⌘ + click shows it full size and a click its Markdown", async ({
+  page,
+  request,
+}) => {
+  const { url } = await (await request.post("/api/files?name=dot.png", { data: Buffer.from(PNG, "base64") })).json();
+  await openNew(
+    page,
+    "img-table",
+    `# Table\n\n| Before | After |\n|---|---|\n| ![Old look\\|60](${url} "The old one") | ![Bad](javascript:alert(1)) |\n`,
+  );
+  const inTable = page.locator(".cm-table .cm-image img");
+  await expect(inTable).toHaveCount(1);
+  await expect(inTable).toHaveAttribute("style", /width: 60px/);
+  await expect(page.locator(".cm-table td").nth(1)).toHaveText("Bad"); // a src that isn't safe: its alt text, no picture
+  await inTable.click({ modifiers: ["ControlOrMeta"] });
+  const viewer = page.getByRole("dialog", { name: "Old look" });
+  await expect(viewer.getByText("The old one")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
+  await inTable.click();
+  await expect(page.locator(".cm-content")).toContainText("![Old look\\|60]");
+});
+
 test("an image in columns opens full size too: the corner button or Ctrl/⌘ + click editing, a click reading", async ({ page, request }) => {
   const { url } = await (await request.post("/api/files?name=dot.png", { data: Buffer.from(PNG, "base64") })).json();
   await openNew(

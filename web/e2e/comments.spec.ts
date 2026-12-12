@@ -46,6 +46,24 @@ test("a comment's Markdown shows as in a page", async ({ page }) => {
   await expect(comment.getByText("•")).toHaveCount(2); // a list
 });
 
+test("pictures side by side in a comment's table show, and a click on one shows it full size", async ({ page, request }) => {
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="; // 1×1
+  const { url } = await (await request.post("/api/files?name=dot.png", { data: Buffer.from(png, "base64") })).json();
+  await openNew(page, "c-table-images", "# Pictures\n\nTwo looks.\n");
+  // As an agent writes them: alt text with quotes and brackets of its own, a caption.
+  const cells = `| Light | Dark |\n|---|---|\n| ![The steps, "folded" (12 calls)\\|40](${url} "All folded") | ![One opened\\|40](${url}) |`;
+  await commentOn(page, "Two", cells);
+  const comment = page.getByRole("article", { name: "Comment by Ada" });
+  const pictures = comment.locator(".cm-table img");
+  await expect(pictures).toHaveCount(2);
+  await expect(pictures.first()).toHaveAttribute("alt", 'The steps, "folded" (12 calls)');
+  await expect(comment).not.toContainText("](/.files"); // not their Markdown
+  await expect.poll(() => pictures.first().evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  await pictures.first().click();
+  const viewer = page.getByRole("dialog", { name: 'The steps, "folded" (12 calls)' });
+  await expect(viewer.getByText("All folded")).toBeVisible();
+});
+
 test("Ctrl+B and Ctrl+I write a comment's bold and italic, as in a page", async ({ page }) => {
   await openNew(page, "c-bold", "# Bold\n\nSome words.\n");
   await page.locator(".cm-content").getByText("Some words.").dblclick({ position: wordPosition });

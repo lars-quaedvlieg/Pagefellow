@@ -112,6 +112,7 @@ test("asked of the agent in a recording: a thread on its page, which runs once t
   claude({ about: { title: "The museum", asks } });
   await recorded(page);
   await expect(page.getByRole("heading", { name: "The museum" }).first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: /^Comments/ }).click(); // a thread on the whole page: in the comments, beside it
   const ask = page.getByRole("article", { name: /^Comment by/ }).filter({ hasText: "From this recording" });
   await expect(ask).toContainText("@agent Look up when the museum opens.");
   const waiting = page.getByLabel("Agent: Waiting for your OK"); // anyone's words are in a recording: nothing runs by itself

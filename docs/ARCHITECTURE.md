@@ -85,7 +85,7 @@ editor. There is exactly one renderer, so what you edit can never disagree with 
 | `etags.py` | An answer the person's browser has already isn't sent again: a hash on each (its ETag), 304 where it's the same. |
 | `content_folder.py` | Where the pages are (`PAGEFELLOW_CONTENT`, else `./content`), and a first run: the folder made, its history started, a first page written. Never into a folder that has pages. |
 | `environment.py` | Settings from the environment: dev or prod (`PAGEFELLOW_ENV`), ports, where the built app is, the commit being served; `BadSetting`, which stops Pagefellow with one line that says what to change. |
-| `frontend.py` | Serves `web/dist`; every other path gets `index.html`. |
+| `frontend.py` | Serves `web/dist`; every other path gets `index.html`. Each file says how long it may be kept: for good if its name has its hash, else asked for again each time (a cache on the way kept the kit for hours otherwise). |
 | `openapi.py` | Writes the OpenAPI schema the frontend's types are generated from. |
 
 ### Agents — `src/pagefellow/agents/` (optional)

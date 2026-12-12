@@ -170,6 +170,20 @@ def test_the_kit_lets_no_other_origin_import_from_it(client: TestClient, tmp_pat
     assert client.get("/assets/kit/nope.js").status_code == 404
 
 
+def test_a_deploy_reaches_the_person_at_once_built_files_are_kept_for_good(client: TestClient, tmp_path: Path):
+    """Without a word on keeping them, Cloudflare kept the kit and the service worker for hours after a deploy."""
+    dist = tmp_path / "dist"
+    (dist / "assets" / "kit").mkdir(parents=True)
+    for name in ["assets/index-BEDFxNAB.js", "assets/kit/pagefellow.js", "sw.js", "workbox-a6a431a6.js"]:
+        (dist / name).write_text("")
+    asks_again = ["/assets/kit/pagefellow.js", "/sw.js", "/", "/notes/math"]
+    assert {path: client.get(path).headers["cache-control"] for path in asks_again} == dict.fromkeys(asks_again, "no-cache")
+    for built in ["/assets/index-BEDFxNAB.js", "/workbox-a6a431a6.js"]:
+        assert client.get(built).headers["cache-control"] == "max-age=31536000, immutable"
+    kit = client.get("/assets/kit/pagefellow.js")
+    assert client.get("/assets/kit/pagefellow.js", headers={"if-none-match": kit.headers["etag"]}).status_code == 304
+
+
 def test_cloudflares_addresses_are_not_pages(client: TestClient):
     assert client.get("/cdn-cgi/access/authorized?token=x").status_code == 404
 

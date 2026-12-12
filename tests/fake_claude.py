@@ -1,7 +1,7 @@
 """Stands in for Claude Code where it writes up a recording (`pagefellow/recordings/claude.py`): no model, the
 same conversation. It answers with what's in its file beside it, if there is one (`PAGEFELLOW_FAKE_CLAUDE`: JSON,
 by what's asked for: `title` or `text`; `"fail"`: what it says as it stops); else it makes do: the
-title is "About" and the first word said with a number, and the text is what was heard, in capitals."""
+title is "About" and the first word said with a number, no asks, and the text is what was heard, in capitals."""
 
 import json
 import os
@@ -31,5 +31,6 @@ else:
         "summary": ["Numbers were said."],
         "todos": ["Count them"],
         "place": folders[0] if folders else None,
+        "asks": [],
     } | told.get("about", {})
 print(json.dumps({"result": "", "structured_output": answer}))

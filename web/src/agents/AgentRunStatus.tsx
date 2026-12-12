@@ -81,7 +81,15 @@ export function AgentRunStatus({ run, onAction, atEnd }: Props) {
   const [open, setOpen] = useState(false); // its steps, on a clock
   const look = goesOn(run) ? GOES_ON[atEnd ? "end" : "ask"] : LOOK[run.status];
   const Icon = look.icon;
-  const word = run.status === "waiting" ? (guest ? "Waiting for the owner's OK" : `${run.asker} asks the agent`) : look.word;
+  // Waiting: a guest's ask, or one made for the person (heard in a recording), which only runs once they say so.
+  const word =
+    run.status === "waiting"
+      ? guest
+        ? "Waiting for the owner's OK"
+        : run.guest
+          ? `${run.asker} asks the agent`
+          : "Waiting for your OK"
+      : look.word;
   const [helpersOpen, setHelpersOpen] = useState(false);
   const act = (action: RunAction) => (event: React.MouseEvent) => {
     event.stopPropagation();

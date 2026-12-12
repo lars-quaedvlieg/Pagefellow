@@ -15,8 +15,10 @@ import pytest
 from fastapi.testclient import TestClient
 from people import ADA, signed_in, visitor
 from starlette.websockets import WebSocketDisconnect
+from test_agent_runs import FakeLauncher
 
 import pagefellow
+from pagefellow.agents.config import AgentsConfig
 from pagefellow.app import create_app
 from pagefellow.environment import BadSetting
 from pagefellow.history import Author
@@ -28,7 +30,7 @@ from pagefellow.recordings.recorder import Recorder, made_at
 from pagefellow.recordings.schemas import RecordingPiece
 from pagefellow.recordings.speech import MODELS
 from pagefellow.recordings.store import RecordingStore, wav_header
-from pagefellow.recordings.write_up import About, Better, WriteUp, parts, tagged
+from pagefellow.recordings.write_up import About, Ask, Better, WriteUp, parts, tagged
 from pagefellow.signin import SignIn
 
 FAKE = Path(__file__).with_name("fake_speech.py")
@@ -338,6 +340,42 @@ def test_claude_gives_the_page_a_title_a_summary_todos_and_a_better_text(written
     assert "Said 5 6." in first["content"]  # as it was heard: still there
 
 
+ASKED = {"said": "Agent,  look up when   it opens.", "ask": "Look up when the *museum* opens. "}
+
+
+def agents_on(tmp_path: Path) -> AgentsConfig:
+    """Agents that never run: an ask from a recording waits for the person's OK, and the fake starts nothing."""
+    return AgentsConfig(FakeLauncher(lambda run, command: []), logs=tmp_path / "runs")
+
+
+def test_an_ask_heard_in_a_recording_waits_on_its_page_for_the_persons_ok(content: Path, tmp_path: Path, told):
+    told(about={"title": "Museum", "asks": [ASKED]})
+    (tmp_path / "dist").mkdir()
+    hub = create_app(content, tmp_path / "dist", recordings_config=config(claude=True), agents_config=agents_on(tmp_path))
+    with TestClient(hub) as local:
+        record(local, 5, 6, 0)
+        assert finished(local)["page"] == "recordings/museum"
+        [thread] = local.get("/api/comments", params={"page": "recordings/museum"}).json()
+        [ask] = thread["comments"]
+        assert ask["body"] == "@agent Look up when the \\*museum\\* opens.\n\nFrom this recording: “Agent, look up when it opens.”"
+        assert ask["author"] == {"name": recorder_of(local).me.name, "agent": False, "guest": False}  # the person's: their recording
+        [run] = thread["runs"]
+        assert run["status"] == "waiting"  # anyone's words are in a recording: it runs only once they say so
+        assert local.post(f"/api/agent-runs/{run['id']}/approve").status_code == 200
+        [run] = local.get("/api/comments", params={"page": "recordings/museum"}).json()[0]["runs"]
+        assert run["status"] in ("queued", "running", "answered")
+        recording = recorder_of(local).store.get(ID)
+        recorder_of(local)._ask(recording, "recordings/museum", [Ask(**ASKED)])
+        assert len(local.get("/api/comments", params={"page": "recordings/museum"}).json()) == 1  # written up again: once
+
+
+def test_without_agents_an_ask_heard_in_a_recording_goes_nowhere(written_up: TestClient, told):
+    told(about={"title": "Museum", "asks": [ASKED]})
+    record(written_up, 5, 6, 0)
+    assert finished(written_up)["page"] == "recordings/museum"
+    assert written_up.get("/api/comments", params={"page": "recordings/museum"}).json() == []
+
+
 def test_what_the_person_changed_meanwhile_stays():
     started = datetime.fromisoformat(START["started"])
     pieces = [piece(0, 1, "One."), piece(5, 6, "Two.", 2.5)]
@@ -423,7 +461,7 @@ class Shouting:
 
     async def ask(self, instructions: str, prompt: str, shape: type):
         heard = re.search(r"<transcript>\n(.*)\n</transcript>", prompt, re.DOTALL)[1]
-        return Better(text=heard.upper()) if shape is Better else About(title="Shouted", summary=["Loud."], todos=[], place=None)
+        return Better(text=heard.upper()) if shape is Better else About(title="Shouted", summary=["Loud."], todos=[], place=None, asks=[])
 
 
 @dataclass(frozen=True)

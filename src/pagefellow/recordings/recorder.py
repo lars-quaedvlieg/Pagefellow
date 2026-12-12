@@ -8,12 +8,15 @@ gets it from the disk too, from the end of the last piece that's written down.
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from pagefellow.agents import Agents
+from pagefellow.comments import CommentStore
 from pagefellow.history import Author
 from pagefellow.pages import PageStore
 from pagefellow.recordings import Recordings
@@ -33,7 +36,7 @@ from pagefellow.recordings.schemas import (
     SpeechState,
 )
 from pagefellow.recordings.store import BIGGEST, FOLDER, RATE, InUse, Recording, RecordingNotFound, RecordingStore, TooBig
-from pagefellow.recordings.write_up import Writer, WriteUpFailed, write_up
+from pagefellow.recordings.write_up import Ask, Writer, WriteUpFailed, write_up
 from pagefellow.sharing import Shares
 
 if TYPE_CHECKING:
@@ -352,10 +355,14 @@ class Recorder(Recordings):
         shares: Shares,
         me: Author,
         announce: Callable[[list[str]], None],
+        comments: CommentStore,
+        agents: Agents,  # without any, what someone in a recording asks their agent goes nowhere
     ):
         self.config = config
         self.store = store
         self.pages = pages
+        self.comments = comments
+        self.agents = agents
         self.shares = shares
         self.me = me
         self.announce = announce
@@ -532,6 +539,8 @@ class Recorder(Recordings):
                 return self.pages.follow_title(page, by=by).path
 
             page = await asyncio.to_thread(change)
+            if made.asks and self.agents.on:
+                await asyncio.to_thread(self._ask, recording, page, made.asks)
             recording.note(written_up=True, problem=None, page=page, place=made.place)
         except WriteUpFailed as error:
             log.warning("recording %s isn't written up: %s", recording.id, error)
@@ -539,6 +548,18 @@ class Recorder(Recordings):
         except Exception:
             log.exception("writing up recording %s failed", recording.id)
             recording.note(tries=about.tries + 1, problem="Something went wrong in Pagefellow: its log says more")
+
+    def _ask(self, recording: Recording, page: str, asks: Sequence[Ask]) -> None:
+        """What the writer would ask the person's agent, each in a thread of its own on its page, as the person's
+        ask (it's their recording). It waits for their OK: they never typed it, the writer decided it from what
+        was said, and anyone's words are in a recording. Once each: written up again, it finds its threads there."""
+        for number, ask in enumerate(asks):
+            thread, comment = (hashlib.sha256(f"{recording.id}/{number}/{of}".encode()).hexdigest()[:16] for of in ("thread", "ask"))
+            try:
+                with self.agents.to_approve(comment):
+                    self.comments.start(page, pages_of.ask_of(ask), self.me, None, thread, comment)
+            except Exception:
+                log.exception("an ask heard in recording %s isn't on its page", recording.id)
 
     def page_of(self, recording: Recording) -> str | None:
         """The page that has its player, wherever it went."""

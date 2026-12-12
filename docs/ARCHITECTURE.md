@@ -126,7 +126,7 @@ editor. There is exactly one renderer, so what you edit can never disagree with 
 | `store.py` | A recording on disk: its sound (`sound.wav` as it comes, `sound.ogg` after), its text so far, what's known of it, and the lock that keeps two hubs off it. |
 | `speech.py` | The speech program, a script with packages of its own (sherpa-onnx, PyAV): sound in on stdin, words out on stdout; reads other recorders' files; makes the small sound file; downloads the models. |
 | `program.py` | `SpeechProgram`: that program, started when someone records and let go a while after. |
-| `write_up.py` | What's made of the text: a title, a summary, to-dos, the text corrected, the folder it belongs in; by a `Writer`, which answers one question in a given shape. |
+| `write_up.py` | What's made of the text: a title, a summary, to-dos, the text corrected, the folder it belongs in, what the person's agent could do; by a `Writer`, which answers one question in a given shape. |
 | `claude.py` | Claude Code as that `Writer`: no tools, nothing of the person's around it. |
 | `page.py` | A recording as a page: its paragraphs, title and player, where it goes; and what Claude made of it, put on it. |
 | `routes.py`, `schemas.py` | `/api/recordings/…`, `/.recordings/…`, and what's said over a recording's connection. |
@@ -1005,7 +1005,7 @@ The microphone button: the words show as they're said, get better after each pau
 there's a page with the sound and the text. It takes the place of the recorders one can
 buy, which need a subscription and a company's cloud: here the sound never leaves the machine. Who says what isn't
 told apart yet (the person's call: one speaker for now). Then Claude writes it up: a title, a summary, to-dos,
-a corrected text, and a folder it may belong in (below).
+a corrected text, a folder it may belong in, and what in it the person's agent could do for them (below).
 
 - **Two models, because none is both fast and good on a Raspberry Pi 5** (measured on Dutch read aloud, 260 s):
 
@@ -1045,6 +1045,17 @@ a corrected text, and a folder it may belong in (below).
   wrong: 28% stays 28%, 32% becomes 31%. It reads much better. Sonnet 5.5 does as well as Opus 5.5, in 24
   seconds instead of 42; a one-minute note takes 5. **Alternatives:** an `@agent` run (full access, slower); a model on the Raspberry Pi
   (too little memory beside the speech models).
+- **Asks for the agent, in plain speech** (2026-12-12; the person: "I find myself wanting to ask stuff in
+  natural language"): the writer decides from what's said whether there's something the person's agent could do
+  for them (a question to answer, something to look up, check or draft), whether or not they spoke to it, and
+  each becomes an ask of `@agent` on the recording's page: a thread of its own, as the person's comment, with
+  the words it's from under it. The writer still acts on nothing (`asks`: the words and the message, standing
+  alone, told apart from to-dos). **It waits for the person's OK** (`Agents.to_approve`, as a guest's ask may):
+  nobody typed it, the writer guessed it, the speech model mishears, and anyone's words are in a recording. A
+  notification says so, and the inbox puts it under "Needs you". Once each: written up again, it finds its
+  threads (ids from the recording's). **Alternatives:** asks only where the person says "agent, …" (built
+  first, turned down the same morning: "I don't want it to be like pattern recognition"); running it at
+  once (one tap less, but the writer's guess, or a voice in the room, would start an agent with full access).
 - **What was heard stays in the page's history**, as the version before Claude's. Where the person changed
   the page meanwhile, theirs stays (`page.with_write_up`).
 - **The person says where it goes:** everything lands in Recordings, and one tap moves it to the folder

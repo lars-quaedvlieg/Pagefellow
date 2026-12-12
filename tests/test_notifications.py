@@ -4,6 +4,7 @@ reaches the devices they turned them on for, through each browser's push service
 import json
 import os
 import stat
+import time
 from pathlib import Path
 
 import http_ece
@@ -21,10 +22,12 @@ from test_sharing import share
 
 from pagefellow.agents.config import AgentsConfig
 from pagefellow.app import create_app
+from pagefellow.history import Author
 from pagefellow.notifications.config import NotificationsConfig
 from pagefellow.notifications.messages import inbox_url, plain
 
-HUB = "https://pages.example.com"  # where the person's browser has Pagefellow open
+HUB = "https://pages.example.com"
+SAM = Author("Sam", agent=False)  # the person  # where the person's browser has Pagefellow open
 
 
 class PushService:
@@ -218,6 +221,21 @@ def test_what_isnt_a_subscription_is_refused(content: Path, certs: str, tmp_path
     with TestClient(notifying(content, certs, tmp_path, service)) as local:
         answer = local.put("/api/notifications/devices", json={**Browser().subscription(), **change})
     assert answer.status_code == 422 and "isn't a subscription" in answer.json()["detail"]
+
+
+def test_an_ask_made_for_the_person_that_waits_for_their_ok_is_told_once(content: Path, certs: str, tmp_path: Path, service: PushService):
+    phone = Browser()
+    with TestClient(notifying(content, certs, tmp_path, service, FakeLauncher(lambda run, command: []))) as local:
+        turn_on(local, phone)
+        app = local.app.state
+        heard = "@agent look it up\n\nFrom this recording: “Agent, look it up.”"
+        with app.agents.to_approve("heard-ask"):  # as a recording's write-up posts it (`pagefellow.recordings.recorder`)
+            app.agents.comments.start("notes/fourier", heard, SAM, None, None, "heard-ask")
+        wait_for(lambda: service.got)
+        local.post(comments_url(), json={"body": "Mine, which isn't told"})
+        time.sleep(0.3)
+    [request] = service.got
+    assert phone.read(request)["body"] == "Waiting for your OK: look it up From this recording: “Agent, look it up.”"
 
 
 def test_a_message_is_a_short_line_of_plain_text_and_its_thread_in_the_inbox():

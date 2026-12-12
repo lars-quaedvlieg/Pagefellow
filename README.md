@@ -170,7 +170,7 @@ uv run --script src/pagefellow/recordings/speech.py models ~/.local/share/pagefe
 |---|---|
 | `PAGEFELLOW_SPEECH` | The folder with the models. Not set: no recordings |
 | `PAGEFELLOW_RECORDINGS` | The page new recordings go inside (`recordings`) |
-| `PAGEFELLOW_WRITE_UP` | A Claude model (`claude-sonnet-5-5`), to give each recording a title, a summary and to-dos, correct its text, and suggest the folder it belongs in. Not set: the page has what was heard |
+| `PAGEFELLOW_WRITE_UP` | A Claude model (`claude-sonnet-5-5`), to give each recording a title, a summary and to-dos, correct its text, suggest the folder it belongs in, and, on a hub with agents, decide whether there's something in it for your agent to do: that's an ask on its page, which runs once you approve it. Not set: the page has what was heard |
 
 Claude gets the text and the names of your folders and pages, through Claude Code on this machine (signed
 in); the sound stays here. What was heard, before Claude corrected it, is in the page's history.

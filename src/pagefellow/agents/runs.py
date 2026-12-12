@@ -111,6 +111,7 @@ class AgentRuns(Agents):
         self.worker = Worker(self, config.launcher) if config.launcher else None  # None: another hub runs them
         self._loop: asyncio.AbstractEventLoop | None = None
         self._chosen: dict[str, Choice] = {}  # comment → what the asker chose for its ask, while it's posted
+        self._to_approve: set[str] = set()  # comments whose ask waits for the person's OK, while they're posted
         comments.listeners.append(self.noticed)
         self.schedules = Schedules(self)
 
@@ -169,6 +170,14 @@ class AgentRuns(Agents):
         finally:
             self._chosen.pop(comment, None)
 
+    @contextlib.contextmanager
+    def to_approve(self, comment: str) -> Generator[None]:
+        self._to_approve.add(comment)
+        try:
+            yield
+        finally:
+            self._to_approve.discard(comment)
+
     def origin_of(self, page: str, thread: str, comment: str) -> Origin:
         path = self.store.get(page).path
         found = self._latest_answer(path, thread, path_to(self.comments.thread(path, thread), comment))
@@ -193,6 +202,8 @@ class AgentRuns(Agents):
             if allowed == "off":
                 return
             status = "waiting" if allowed == "approve" else "queued"
+        elif comment.id in self._to_approve:
+            status = "waiting"
         at_work = self._at_work_above(page, thread, comment) if status == "queued" and self.program.takes_messages else None
         if at_work and self._steer(at_work, comment):
             return

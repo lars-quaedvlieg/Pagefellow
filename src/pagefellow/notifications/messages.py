@@ -44,6 +44,11 @@ def of_comment(title: str, page: str, thread: str, comment: Comment) -> Message:
     return _about(title, page, thread, f"{comment.author.name}: {comment.body}")
 
 
+def of_waiting(title: str, page: str, thread: str, ask: Comment) -> Message:
+    """An ask of @agent made for the person (heard in a recording), waiting for their OK: what it asks."""
+    return _about(title, page, thread, "Waiting for your OK: " + re.sub(r"@agent\b[,:]?\s*", "", ask.body, count=1))
+
+
 def of_failed(title: str, page: str, thread: str, run: AgentRun) -> Message:
     """An ask of @agent that failed, and why."""
     return _about(title, page, thread, f"The agent couldn't answer: {run.activity}" if run.activity else "The agent couldn't answer")

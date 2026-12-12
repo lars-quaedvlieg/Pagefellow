@@ -107,6 +107,18 @@ test("Claude writes it up: a title, a summary, to-dos; and the page goes where i
   await expect(page.getByText(/SAID -?\d/).first()).toBeVisible(); // the better text
 });
 
+test("asked of the agent in a recording: a thread on its page, which runs once the person says so", async ({ page }) => {
+  const asks = [{ said: "Agent, look up when the museum opens.", ask: "Look up when the museum opens." }];
+  claude({ about: { title: "The museum", asks } });
+  await recorded(page);
+  await expect(page.getByRole("heading", { name: "The museum" }).first()).toBeVisible({ timeout: 15_000 });
+  const ask = page.getByRole("article", { name: /^Comment by/ }).filter({ hasText: "From this recording" });
+  await expect(ask).toContainText("@agent Look up when the museum opens.");
+  const waiting = page.getByLabel("Agent: Waiting for your OK"); // anyone's words are in a recording: nothing runs by itself
+  await waiting.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByLabel("Agent: Queued")).toBeVisible(); // the e2e hub runs no agents: queued is as far as it goes
+});
+
 test("when Claude can't, the page says why, and it can be tried again", async ({ page }) => {
   claude({ fail: "You've hit your limit · resets 7pm" });
   await recorded(page);

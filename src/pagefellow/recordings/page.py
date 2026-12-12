@@ -10,7 +10,7 @@ from pagefellow.index import Folder
 from pagefellow.pages import AlreadyExists, PageNotFound, PageStore, address_of
 from pagefellow.recordings.schemas import RecordingPiece
 from pagefellow.recordings.store import RATE
-from pagefellow.recordings.write_up import Place, WriteUp
+from pagefellow.recordings.write_up import Ask, Place, WriteUp
 
 NEW_PARAGRAPH = 2.0  # seconds of silence that start one
 LONG_PARAGRAPH = 700  # characters after which the next sentence does
@@ -111,6 +111,11 @@ def with_write_up(content: str, started: datetime, address: str, samples: int, p
     if not under.search(content):
         under, embed = re.compile(r"^# .*$", re.MULTILINE), ""
     return under.sub(lambda found: f"{embed or found[0]}\n\n{top.strip()}", content, count=1)
+
+
+def ask_of(ask: Ask) -> str:
+    """An ask from a recording, as the comment that asks @agent on its page, with what was said that it's from."""
+    return f"@agent {plain(ask.ask)}\n\nFrom this recording: “{plain(ask.said)}”"
 
 
 def places(pages: PageStore, but: str) -> list[Place]:

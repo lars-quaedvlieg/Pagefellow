@@ -72,7 +72,12 @@ describe("where a thread goes", () => {
       runs: [run("waiting", 1, { asker: "ada@example.com", guest: true })],
       read: at(5),
     });
-    expect(sort(held)).toMatchObject({ group: "needs-you", reason: { kind: "asks", asker: "ada@example.com" } });
+    expect(sort(held)).toMatchObject({ group: "needs-you", reason: { kind: "asks", asker: "ada@example.com", guest: true } });
+  });
+
+  it("an ask heard in the person's recording, held for their OK", () => {
+    const heard = item([comment("c1", ME, 1, "@agent look it up")], { runs: [run("waiting", 1)], read: at(5) });
+    expect(sort(heard)).toMatchObject({ group: "needs-you", reason: { kind: "asks", guest: false } });
   });
 
   it("a run the usage limit stopped is still at work", () => {

@@ -65,6 +65,11 @@ class Agents:
         the answer it follows ran with, or the asker's default)."""
         return nullcontext()
 
+    def to_approve(self, comment: str) -> AbstractContextManager[None]:
+        """While comment `comment` is posted: if it asks @agent, the ask waits for the person's OK, as a guest's
+        may. For an ask made for them rather than typed: one heard in a recording (`pagefellow.recordings`)."""
+        return nullcontext()
+
     def asked_by(self, key: str) -> AbstractContextManager[None]:
         """While an agent's comment is posted through Pagefellow's MCP server: `key`, the key it came with
         (its run's, if Pagefellow runs it), so a comment of one that asks @agent asks another (here nothing does)."""

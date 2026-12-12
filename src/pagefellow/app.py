@@ -96,7 +96,9 @@ def create_app(
     agents = AgentRuns(agents_config, state, comments, store, shares, watcher.announce, me) if agents_config else Agents()
     recordings_config = recordings_config or RecordingsConfig.from_environment()
     recordings = (
-        Recorder(recordings_config, RecordingStore(content), store, shares, me, watcher.announce) if recordings_config else Recordings()
+        Recorder(recordings_config, RecordingStore(content), store, shares, me, watcher.announce, comments, agents)
+        if recordings_config
+        else Recordings()
     )
     notifications_config = notifications_config or NotificationsConfig.from_environment()
     notifications = WebPush(notifications_config, state, comments, store, agents, watcher) if notifications_config else Notifications()

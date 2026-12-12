@@ -34,11 +34,11 @@ from py_vapid.utils import b64urldecode, b64urlencode
 
 from pagefellow.agents import CHANGED, Agents
 from pagefellow.brand import NAME
-from pagefellow.comments import Comment, CommentStore, Thread
+from pagefellow.comments import Comment, CommentStore, Thread, ThreadNotFound
 from pagefellow.events import ContentWatcher
 from pagefellow.notifications import Notifications
 from pagefellow.notifications.config import NotificationsConfig
-from pagefellow.notifications.messages import Message, of_comment, of_failed
+from pagefellow.notifications.messages import Message, of_comment, of_failed, of_waiting
 from pagefellow.pages import PageNotFound, PageStore
 from pagefellow.state import State
 
@@ -142,6 +142,7 @@ class WebPush(Notifications):
     ):
         self.config = config
         self.state = state
+        self.comments = comments
         self.pages = pages
         self.agents = agents
         self.watcher = watcher
@@ -153,6 +154,7 @@ class WebPush(Notifications):
         self._tasks: set[asyncio.Task] = set()
         self._watching: asyncio.Task | None = None
         self._failed: set[str] = set()  # failed asks already told of (a run that's tried again and fails again is told again)
+        self._waiting: set[str] = set()  # asks made for the person (from a recording) told of, as they wait for their OK
         comments.listeners.append(self.noticed)
 
     def mount(self, app: "FastAPI") -> None:
@@ -214,7 +216,8 @@ class WebPush(Notifications):
             self._post(of_comment(self._title(page), page, thread.id, comment))
 
     async def _watch_asks(self) -> None:
-        """Asks that failed, as the agents announce them (`pagefellow.agents.CHANGED`)."""
+        """Asks that failed, and asks made for the person that wait for their OK (a guest's was told as their
+        comment), as the agents announce them (`pagefellow.agents.CHANGED`)."""
         async for news in self.watcher.subscribe():
             if not (asks := [item for item in news if item.startswith(CHANGED)]):
                 continue
@@ -224,6 +227,17 @@ class WebPush(Notifications):
                 elif ask.run.id not in self._failed:
                     self._failed.add(ask.run.id)
                     self._spawn(self.send(of_failed(self._title(ask.page), ask.page, ask.thread, ask.run)))
+                if ask.run.status == "waiting" and not ask.run.guest and ask.run.id not in self._waiting:
+                    self._waiting.add(ask.run.id)
+                    if found := await asyncio.to_thread(self._asking, ask.page, ask.thread, ask.run.comment):
+                        self._spawn(self.send(of_waiting(self._title(ask.page), ask.page, ask.thread, found)))
+
+    def _asking(self, page: str, thread: str, comment: str) -> Comment | None:
+        """The comment that asks, if it's still there."""
+        try:
+            return next((c for c in self.comments.thread(page, thread).comments if c.id == comment), None)
+        except (PageNotFound, ThreadNotFound):
+            return None
 
     def _title(self, page: str) -> str:
         try:

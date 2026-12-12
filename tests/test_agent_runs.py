@@ -852,7 +852,8 @@ def test_a_message_from_another_agent_says_which_run_sent_it_by_its_sessions_nam
         def got(name: str) -> dict:
             message = {**replay(name), "isSynthetic": True, "origin": {"kind": "peer", "name": name, "body": "Hold dev."}}
             write(log, INIT, message, *says("Okay, I'll wait.", then_calls=False), result("Okay, I'll wait."))
-            return next(n for n in local.get(f"/api/agent-runs/{receiver.id}/steps").json()["notes"] if n["sender"] == name)
+            notes = lambda: local.get(f"/api/agent-runs/{receiver.id}/steps").json()["notes"]
+            return wait_for(lambda: next((n for n in notes() if n["sender"] == name), None))  # once the hub has read it
 
         ask = {"run": sender.id, "path": FOURIER, "thread": deploy["id"], "title": "Fourier", "ask": "@agent deploy the hub"}
         found = got(name)

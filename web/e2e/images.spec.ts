@@ -173,8 +173,8 @@ test("an image in a table's cell shows at its size; editing, Ctrl/⌘ + click sh
   const { url } = await (await request.post("/api/files?name=dot.png", { data: Buffer.from(PNG, "base64") })).json();
   await openNew(
     page,
-    "img-table",
-    `# Table\n\n| Before | After |\n|---|---|\n| ![Old look\\|60](${url} "The old one") | ![Bad](javascript:alert(1)) |\n`,
+    "img-cells", // not "Table": the "/" menu offers pages as links, and slash.spec.ts looks for its "Table"
+    `# Cells\n\n| Before | After |\n|---|---|\n| ![Old look\\|60](${url} "The old one") | ![Bad](javascript:alert(1)) |\n`,
   );
   const inTable = page.locator(".cm-table .cm-image img");
   await expect(inTable).toHaveCount(1);

@@ -49,7 +49,7 @@ test("a comment's Markdown shows as in a page", async ({ page }) => {
 test("pictures side by side in a comment's table show, and a click on one shows it full size", async ({ page, request }) => {
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="; // 1×1
   const { url } = await (await request.post("/api/files?name=dot.png", { data: Buffer.from(png, "base64") })).json();
-  await openNew(page, "c-table-images", "# Pictures\n\nTwo looks.\n");
+  await openNew(page, "c-cell-images", "# Pictures\n\nTwo looks.\n");
   // As an agent writes them: alt text with quotes and brackets of its own, a caption.
   const cells = `| Light | Dark |\n|---|---|\n| ![The steps, "folded" (12 calls)\\|40](${url} "All folded") | ![One opened\\|40](${url}) |`;
   await commentOn(page, "Two", cells);

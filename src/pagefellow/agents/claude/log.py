@@ -247,6 +247,10 @@ class ClaudeLog(Progress):
 
     background: dict[str, str] = field(default_factory=dict)  # jobs it left running in the background: id → what
     answering: str | None = None  # a message it took in while it worked, that it hasn't written anything after yet
+    # Its turn began with another Claude session's message (`SendMessage`), and nothing from the thread came in
+    # since: what it says is for that session, not the thread (posted, it read as an answer to the person).
+    aside: bool = False
+    opening: bool = True  # between turns, or a turn began and its main agent hasn't written anything yet
     saying: tuple[str, str] | None = None  # (id, text) what it wrote right after one: its reply, once it goes on
     # Every step on a clock, and what it's doing now. Narrower than Progress's `steps` (a Timeline), which
     # the checker can't prove safe for a field that could be assigned; nothing assigns it after it's made.
@@ -263,8 +267,9 @@ class ClaudeLog(Progress):
 
     def _take(self, event: dict) -> bool:
         kind, subtype = event.get("type"), event.get("subtype")
-        if kind == "system" and subtype == "init":
+        if kind == "system" and subtype == "init":  # a turn begins (Claude Code says back what started it after this)
             self.session = event.get("session_id") or self.session
+            self.opening = True
             return False
         if kind == "rate_limit_event":
             self._limits(event.get("rate_limit_info"))
@@ -280,11 +285,15 @@ class ClaudeLog(Progress):
                 return False
             if self.taken:  # not its prompt: it was told this while it worked
                 self.answering, self.saying = taken, None
+            origin = event.get("origin")
+            peer = isinstance(origin, dict) and origin.get("kind") == "peer"
+            self.aside = peer and (self.aside or self.opening)  # it starts a turn, or one that began so
             self.taken.append(taken)
             return True
         if kind == "assistant":
             before = self.activity
             main = event.get("parent_tool_use_id") is None
+            self.opening = self.opening and not main
             for block in (event.get("message") or {}).get("content") or []:
                 if not isinstance(block, dict):
                     continue
@@ -304,9 +313,13 @@ class ClaudeLog(Progress):
         if kind == "result":
             self.session = event.get("session_id") or self.session
             self.saying = self.answering = None  # what it wrote after a message ended its turn: the turn's message says it
+            self.opening = True
             failed = bool(event.get("is_error")) or subtype != "success"
             result = event.get("result")
             text = result if isinstance(result, str) else ""
+            if self.aside and not failed:  # its answer to another session: that one has it (SendMessage), not the thread
+                self.aside, self.activity = False, ""
+                return True
             if not failed and not text.strip() and event.get("num_turns") == 0:
                 # A turn that did nothing: resuming a conversation whose earlier run left a job
                 # running, Claude Code first closes that job off. Not an answer.
@@ -340,3 +353,6 @@ class ClaudeLog(Progress):
 
     def waiting_for(self) -> str:
         return f"Still running: {next(iter(self.background.values()))}" if self.background else ""
+
+    def idle(self) -> bool:
+        return super().idle() and self.answering is None  # a message it took in starts a turn, or goes on with one

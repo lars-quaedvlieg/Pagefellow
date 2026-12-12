@@ -3,7 +3,7 @@ import type { AgentRun, Comment } from "@/api";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { excerpt } from "@/inbox/inbox";
-import { atWork } from "./thread-runs";
+import { reachable } from "./thread-runs";
 
 // A reply asking @agent while an ask above it on its branch still waits for its answer reaches that ask's
 // agent (where its program takes messages): it takes it in at its next step, says what it'll do about
@@ -39,13 +39,13 @@ export function SteerNote({ ask, onApart }: { ask: Comment; onApart: (() => void
 export function SteerStatus({ run, taken }: { run: AgentRun; taken: string | null }) {
   const [Icon, word]: [LucideIcon, string] = taken
     ? [Check, "Read by the agent"]
-    : atWork(run)
+    : reachable(run)
       ? [Clock, "On its way to the agent"]
       : [CircleAlert, `Not read: the agent had ${run.status === "answered" ? "finished" : "stopped"}`];
   return (
     <div
       aria-label={`Agent: ${word}`}
-      title={taken ? `Taken in ${formatDateTime(taken)}` : atWork(run) ? "It takes it in once the step it's on ends" : undefined}
+      title={taken ? `Taken in ${formatDateTime(taken)}` : reachable(run) ? "It takes it in once the step it's on ends" : undefined}
       className="ml-8 flex items-center gap-1.5 text-xs text-muted-foreground"
     >
       <Bot className="size-3.5 shrink-0" aria-hidden />

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { AgentRun, Comment, Thread } from "@/api";
-import { atWork, besideAsk, choiceAt, goesOn, isLive, movedOn, runOfAnswer, steerOf } from "./thread-runs";
+import { atWork, besideAsk, choiceAt, goesOn, isLive, latestAsk, movedOn, reachable, runOfAnswer, steerOf } from "./thread-runs";
 
 const ME = { name: "Sam", agent: false, guest: false };
 const AGENT = { name: "Agent", agent: true, guest: false };
@@ -29,6 +29,7 @@ const run = (id: string, comment: string, model: string): AgentRun => ({
   finished: null,
   steers: [],
   helpers: 0,
+  listens: false,
 });
 
 // ask1 → ans1 → ask2 → ans2, and from ans1 a second branch: ask3 → ans3 (made last).
@@ -132,4 +133,24 @@ it("of two asks at work on one branch, the latest is the one a reply reaches", (
   const runs = tree.runs!.map((r) => ({ ...r, status: "running" as const }));
   const path = ["ask1", "ans1", "ask2"].map((id) => tree.comments.find((x) => x.id === id)!);
   expect(besideAsk({ ...tree, runs }, path)?.ask.id).toBe("ask2");
+});
+
+it("one agent per branch: once it has answered, a reply still reaches it while it goes on, and asks nothing beside it", () => {
+  const path = ["ask1", "ans1", "ask2", "ans2"].map((id) => tree.comments.find((x) => x.id === id)!);
+  const [r1, r2] = tree.runs!;
+  const goingOn = { ...r2, phase: "waiting" as const, listens: true }; // answered, a job of its own left running
+  const ended = { ...r2, phase: "waiting" as const, listens: false }; // its input ended (before this was built, say)
+  expect([reachable(goingOn), reachable(ended), reachable({ ...r2, status: "running" as const }), reachable(r1)]).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+  expect(besideAsk({ ...tree, runs: [r1, goingOn] }, path, true)).toEqual({ ask: path[2], after: path[1], answered: true });
+  expect(besideAsk({ ...tree, runs: [r1, goingOn] }, path)).toBeNull(); // a program that takes no messages: nothing to reach
+  expect(besideAsk({ ...tree, runs: [r1, ended] }, path, true)).toBeNull(); // a later ask is a run of its own
+  // What it was asked last on the branch: its ask, or the latest reply that reached it.
+  expect(latestAsk(goingOn, path)?.id).toBe("ask2");
+  expect(latestAsk({ ...goingOn, steers: [{ comment: "ans2", taken: null }] }, path)?.id).toBe("ans2");
+  expect(latestAsk({ ...goingOn, steers: [{ comment: "ask3", taken: null }] }, path)?.id).toBe("ask2"); // on another branch
 });

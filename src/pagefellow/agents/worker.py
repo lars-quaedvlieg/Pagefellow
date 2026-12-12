@@ -18,7 +18,10 @@ one made on a hub without a worker (`note`) is run by the one that has it.
   it to the run's input, which its agent reads as it grows (`pagefellow.agents.feed`), and takes in at its
   next step. What it writes right after is posted as its reply to that comment. A turn that ends while such
   a message is still on its way isn't its answer: it's posted, and the turn that takes the message in
-  follows. Once it has answered, its input ends: a later ask goes on from its answer, as a run of its own.
+  follows. Once it has answered, its input stays open while it goes on (a job it left running), so a reply
+  asking @agent on its branch still reaches it, and what it says to that is posted as its reply: one agent
+  per branch. Its input ends once it has answered and nothing goes on (`_close_input`): a later ask goes on
+  from its answer, as a run of its own.
 - **An agent asks agents**: each run has a key of its own to Pagefellow's MCP server (`RUN_HEADER`), so a
   comment it writes is known to be its, and its @agent asks a helper (`AgentRuns.asked_by`). A run that asked
   helpers gets what came of each as a message on its input, like a reply, and hasn't answered until every one
@@ -92,6 +95,7 @@ class Following:
     stopped: bool = False  # by the person: it says and does nothing more
     posted: int = 0  # turns' messages it posted before Pagefellow restarted, which its log is read again for
     early: float | None = None  # when a turn's message was posted that wasn't its answer: a message to it was on its way
+    input_open: bool = True  # its input hasn't ended (`_close_input`, `_end_input`): a message written to it reaches it
     # Its log is read in a thread of its own, and what it said is asked in others (routes): one at a time.
     reading: threading.Lock = field(default_factory=threading.Lock)
 
@@ -181,9 +185,15 @@ class Worker:
 
     def _lingering(self) -> list[Run]:
         """Answered runs whose agent still goes on (a job it left running, which it reports on when
-        done): Pagefellow restarted meanwhile (a deploy it ran, say), so follow them again."""
+        done): Pagefellow restarted meanwhile (a deploy it ran, say), so follow them again. Those whose
+        agent ended meanwhile take no more replies."""
         since = datetime.fromtimestamp(time.time() - LINGER_DAYS * 24 * 3600, UTC).isoformat(timespec="seconds")
-        return [run for run in self.runs.select("status = 'answered' AND finished >= ?", since) if self.launcher.active(run)]
+        going = [run for run in self.runs.select("status = 'answered' AND finished >= ?", since) if self.launcher.active(run)]
+        ids = {run.id for run in going}
+        for run in self.runs.select("status = 'answered' AND listens = 1"):
+            if run.id not in ids:
+                self.runs.state.run(("UPDATE agent_runs SET listens = 0 WHERE id = ?", (run.id,)))
+        return going
 
     async def _handle(self, run: Run) -> None:
         try:
@@ -200,6 +210,7 @@ class Worker:
     async def _carry_out(self, run: Run) -> None:
         log_file = self.logs / f"{run.id}.jsonl"
         following = self._following.setdefault(run.id, Following(self.program.progress()))
+        following.input_open = run.status != "answered" or run.listens
         if run.status == "queued":
             command, prompt_file, run = await asyncio.to_thread(self._begin, run, log_file)
             if run.status != "running":  # stopped meanwhile
@@ -230,9 +241,9 @@ class Worker:
         log_file.with_suffix(".err").unlink(missing_ok=True)
         self.runs.state.run(
             (
-                "UPDATE agent_runs SET status = 'running', session = ?, started = ?, activity = '', key = ?"
+                "UPDATE agent_runs SET status = 'running', session = ?, started = ?, activity = '', key = ?, listens = ?"
                 " WHERE id = ? AND status = 'queued'",
-                (session, now(), key_hash(key), run.id),
+                (session, now(), key_hash(key), int(self.program.takes_messages), run.id),
             )
         )
         return command, prompt_file, self.runs.get(run.id)
@@ -359,6 +370,8 @@ class Worker:
             status = (await asyncio.to_thread(self.runs.get, run.id)).status
             if status == "stopped":  # on the other hub, say
                 await asyncio.to_thread(self.launcher.stop, run)
+            if status == "answered" and following.input_open:  # nothing goes on any more: its input ends
+                await asyncio.to_thread(self._close_input, run, following)
             waits = status == "answered" and not progress.steps.turn  # for a job it left running
             await asyncio.sleep(LINGER_SECONDS if waits else FOLLOW_SECONDS)
         await asyncio.to_thread(self._done, run, log_file, following)
@@ -482,11 +495,31 @@ class Worker:
         self.runs.state.run(("UPDATE agent_steers SET reply = ? WHERE comment = ?", (reply, comment)))
         return True
 
-    def _end_input(self, run: Run) -> None:
-        """It has answered: nothing more reaches it, and its program ends once it's done (an empty line ends its input)."""
+    def _close_input(self, run: Run, following: Following) -> None:
+        """It has answered: once nothing goes on (no turn, no job left running, no message it took in and hasn't
+        acted on, none on its way), its input ends, and its program with it. Until then a reply asking @agent on
+        its branch reaches it (`listens`): one agent per branch. One statement: a reply noted before reaches it
+        first, and keeps its input open; one noted after is an ask of its own."""
+        if not self.program.takes_messages or not following.input_open:
+            return
+        with following.reading:
+            idle = following.progress.idle()
+        if not idle:
+            return
+        state = self.runs.state
+        untaken = "SELECT 1 FROM agent_steers WHERE run = ? AND taken IS NULL"
+        state.run((f"UPDATE agent_runs SET listens = 0 WHERE id = ? AND status = 'answered' AND NOT EXISTS ({untaken})", (run.id, run.id)))
+        if state.rows("SELECT listens FROM agent_runs WHERE id = ?", (run.id,)) == [(0,)]:
+            self._end_input(run, following)
+
+    def _end_input(self, run: Run, following: Following | None = None) -> None:
+        """Nothing more reaches it, and its program ends once it's done (an empty line ends its input)."""
         if self.program.takes_messages:
+            self.runs.state.run(("UPDATE agent_runs SET listens = 0 WHERE id = ?", (run.id,)))
             with contextlib.suppress(OSError), (self.logs / f"{run.id}.prompt").open("a", encoding="utf-8") as f:
                 f.write("\n")
+        if following:
+            following.input_open = False
 
     def _posted(self, run: Run) -> int:
         """How many turns' messages a run still at work has posted (Pagefellow restarted since): those
@@ -519,7 +552,7 @@ class Worker:
                         self._hold(current, progress.limited)
                     else:
                         self._finish(current, "failed", short(text, 300))
-                    self._end_input(current)
+                    self._end_input(current, following)
                     continue
                 said = text.strip() or "(I finished without anything to say.)"
                 if not self._answered(current):  # a reply on its way to it: the turn that takes it in follows
@@ -540,7 +573,7 @@ class Worker:
             current = self.runs.get(run.id)
             if current.status == "running" and self._answered(current, waiting=False):
                 following.early = None
-                self._end_input(current)
+                self._end_input(current, following)  # not to wait for it: it never took that message in
                 self.runs.changed(current)
                 posted = True
         return posted
@@ -559,9 +592,9 @@ class Worker:
         return self.runs.get(run.id).status == "answered"
 
     def _post_answer(self, run: Run, text: str, following: Following) -> bool:
-        """It answered (`_answered`): its input ends, and its answer goes in the thread."""
+        """It answered (`_answered`): its answer goes in the thread, and its input ends unless it goes on."""
         following.early = None
-        self._end_input(run)
+        self._close_input(run, following)
         try:
             self._answer(run, text)
         except (PageNotFound, ThreadNotFound):
@@ -590,7 +623,9 @@ class Worker:
             comments.reply(run.path, run.thread, text, AGENT, run=run.id)
 
     def _done(self, run: Run, log_file: Path, following: Following) -> None:
-        """Its unit has stopped: one that never answered failed; one cut off in a later turn says so."""
+        """Its unit has stopped: one that never answered failed; one cut off in a later turn says so. Nothing
+        reaches it any more."""
+        self.runs.state.run(("UPDATE agent_runs SET listens = 0 WHERE id = ?", (run.id,)))
         current = self.runs.get(run.id)
         errors = log_file.with_suffix(".err")
         last = errors.read_text(errors="replace").strip().splitlines()[-1:] if errors.exists() else []

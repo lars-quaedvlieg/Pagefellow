@@ -20,6 +20,19 @@ export const isLive = (run: AgentRun) => run.status === "running" || goesOn(run)
 /** Whether an ask still waits for its answer (queued, or running): a reply asking @agent on its branch reaches its agent, where it takes messages. */
 export const atWork = (run: AgentRun) => run.status === "queued" || run.status === "running";
 
+/**
+ * Whether a reply asking @agent on an ask's branch reaches its agent (as Pagefellow decides, `REACHABLE`): while
+ * it waits for its answer, and after, while it goes on (a job it left running) with its input open. One agent
+ * per branch.
+ */
+export const reachable = (run: AgentRun) => atWork(run) || (run.status === "answered" && !!run.listens);
+
+/** What a run at work was asked last on the branch shown (`path`): its ask, or a reply that reached it since. */
+export function latestAsk(run: AgentRun, path: Comment[]): Comment | null {
+  const asked = new Set([run.comment, ...(run.steers ?? []).map((steer) => steer.comment)]);
+  return [...path].reverse().find((comment) => asked.has(comment.id)) ?? null;
+}
+
 /** The run a reply reached while it worked (it asked @agent below an ask at work), and when its agent took it in. Null: not such a reply. */
 export function steerOf(thread: Thread, comment: string): { run: AgentRun; taken: string | null } | null {
   for (const run of thread.runs ?? []) {
@@ -34,13 +47,15 @@ export function steerOf(thread: Thread, comment: string): { run: AgentRun; taken
  * and where another ask goes that's apart from it: beside it, after the comment it follows (`after`), so
  * each has a branch of its own and goes on from what was answered before both. The thread's first
  * comment follows nothing: then it's after that one, whose answer Pagefellow puts beside the new ask
- * (`worker._answer`). Where its program takes messages, a reply at the end reaches it instead.
+ * (`worker._answer`). Where its program takes messages (`steers`), a reply at the end reaches it instead,
+ * also once it has answered, while it goes on (`answered`: nothing to ask beside, one agent per branch).
  */
-export function besideAsk(thread: Thread, path: Comment[]): { ask: Comment; after: Comment } | null {
-  const waits = new Set((thread.runs ?? []).filter(atWork).map((r) => r.comment));
+export function besideAsk(thread: Thread, path: Comment[], steers = false): { ask: Comment; after: Comment; answered: boolean } | null {
+  const runs = new Map((thread.runs ?? []).filter(steers ? reachable : atWork).map((r) => [r.comment, r]));
   let at = path.length - 1;
-  while (at >= 0 && !waits.has(path[at].id)) at--;
-  return at === -1 ? null : { ask: path[at], after: path[Math.max(at - 1, 0)] };
+  while (at >= 0 && !runs.has(path[at].id)) at--;
+  if (at === -1) return null;
+  return { ask: path[at], after: path[Math.max(at - 1, 0)], answered: runs.get(path[at].id)!.status === "answered" };
 }
 
 /**

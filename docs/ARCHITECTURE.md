@@ -769,9 +769,9 @@ of thumb throughout.
   turn, it's the answer itself (one reply, not two). Its working status moves to the branch's end, where its
   next message comes. A turn that ends while a reply is still on its way isn't the answer: it's posted, and
   the turn that takes the reply in follows (`Worker._answered`, one statement with `runs._steer`'s, so a
-  reply can't fall between: it's either taken in or an ask of its own). Once it has answered, its input ends
-  (an empty line) and its program ends as before; a later ask forks its answer, told only what it didn't take
-  in (`unseen`). The log is read up to each thing to post, so the thread keeps the log's order. Only for a
+  reply can't fall between: it's either taken in or an ask of its own). Once it has answered and nothing goes
+  on, its input ends (an empty line) and its program ends as before; a later ask forks its answer, told only
+  what it didn't take in (`unseen`). While something does go on, see the next point. The log is read up to each thing to post, so the thread keeps the log's order. Only for a
   program that `takes_messages`, and not for a guest whose asks wait for the person's OK (theirs waits, as a
   run of its own). Seen with Claude Code on the Pi: a reply mid-command, also across a restart of Pagefellow,
   gave "I'll run `uname -m` now, right after the `date` I already ran…", then one answer to both.
@@ -781,10 +781,31 @@ of thumb throughout.
   branch, and what it was asked (`thread-runs.besideAsk`, `use-branch.ts`). A thread's first ask has nothing
   above it to go beside: there a reply only steers (a program without messages: the new ask follows it, and
   Pagefellow puts the first one's answer beside it, `worker._answer`, `latest_after(apart=…)`). Not for a run
-  that has answered and goes on with a job: a follow-up goes on from its answer. **Alternatives:** stop the
+  that has answered and goes on with a job (next point): a question of its own starts from an answer, with
+  "Branch from here". **Alternatives:** stop the
   run and go on with its conversation with the new message (Claude Code's `--resume`): it cuts off what it's
   running, a deploy say; Claude Code's messages between sessions (what agents' `SendMessage` uses): no
   command sends one, and it's no part of an agent program Pagefellow could ask the same of another.
+- **One agent per branch, also after its answer** (2026-12-12, the person's ask: "I basically want one
+  branch to always have only one spinner / agent running at once"). It came of three agents at work in one
+  branch: one had answered and still ran the full checks in the background, a reply under its answer
+  ("deploy and push") started a second, which waited for those checks, and a reply under that one's answer a
+  third; and a message the second sent the first (`SendMessage`) woke it, and what it said back was posted
+  under the person's latest comment, as if it answered that. Now a run's input stays open after its answer
+  while its program goes on (a job it left running: `Progress.idle`), and the state says so (`agent_runs.listens`):
+  a reply asking `@agent` on its branch reaches it as any steer does (`run.REACHABLE`, `runs._steer`), its
+  reply to that and its next message are posted at the branch's end, and it stays answered (its answer can be
+  gone on from; Stop stops only what it's at). Its input ends once it has answered and nothing goes on: no
+  turn, no job, no message it took in and hasn't acted on, none on its way (`Worker._close_input`, one
+  statement against `runs._steer`'s). Pagefellow restarted: one whose program ended meanwhile no longer
+  listens (`Worker._lingering`). In the app the reply box says it reaches the agent at work, the steer shows
+  "On its way" / "Read", and the status at the end names the latest thing it was asked (`thread-runs.reachable`,
+  `latestAsk`); there's no "Ask separately" for it, as a question of its own would be a second agent on the
+  branch ("Branch from here" on an earlier answer starts one apart). A turn another Claude session's message
+  started, with nothing from the thread taken in since, isn't posted: it's that session's
+  (`ClaudeLog.aside`, the message's `origin.kind` is `peer`); agents are told to answer it with `SendMessage`.
+  **Alternative:** queue the reply until the program ends, then go on from its conversation: one spinner too,
+  but a question waits as long as the job (a ten-minute check, a deploy).
 - **Continue in a new thread** (2026-12-09, the person's ask, to keep two subjects really
   apart): an answer's conversation can go on in a new thread,
   on this page or another (ChatGPT's "Branch in new chat", Discord's thread from a message). The new

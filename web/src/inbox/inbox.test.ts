@@ -24,6 +24,7 @@ const run = (status: AgentRun["status"], minute: number, extra: Partial<AgentRun
   finished: null,
   steers: [],
   helpers: 0,
+  listens: false,
   ...extra,
 });
 const item = (

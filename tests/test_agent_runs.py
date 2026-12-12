@@ -534,26 +534,24 @@ def test_a_report_comes_after_what_was_written_meanwhile_and_a_follow_up_to_it_i
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
         going = GoingOn(local, launcher, tmp_path)
         going.next_turn()
-        ask(local, going.thread, "@agent only for one person")
-        wait_for(lambda: len(comments_of(local, going.thread)) == 4)
+        ask(local, going.thread, "Only for one person, please")
         write(going.log, result("Built: try it."))
-        report = wait_for(lambda: (c := comments_of(local, going.thread))[4:] and c[4])
+        report = wait_for(lambda: (c := comments_of(local, going.thread))[3:] and c[3])
         going.ends()
         comments = comments_of(local, going.thread)
         ask(local, going.thread, "@agent it doesn't work", parent=report["id"])
-        wait_for(lambda: len(comments_of(local, going.thread)) == 7)
+        wait_for(lambda: len(comments_of(local, going.thread)) == 6)
     assert [c["body"] for c in comments] == [
         "@agent build it",
         "Copying; I'll build it next.",
-        "@agent only for one person",
-        "Noted.",
+        "Only for one person, please",
         "Built: try it.",
     ]
     assert [c["parent"] for c in comments[1:]] == [c["id"] for c in comments[:-1]]  # one branch
-    _, _, follow_up = launcher.started
+    _, follow_up = launcher.started
     assert follow_up["command"][follow_up["command"].index("--resume") + 1] == "sess-1"  # the one that built it
     told = follow_up["prompt"]
-    assert "only for one person" in told and "Noted." in told and "it doesn't work" in told  # what that one hasn't seen
+    assert "Only for one person" in told and "it doesn't work" in told  # what that one hasn't seen
     assert "Copying; I'll build it next." not in told and "Built: try it." not in told  # it said those itself
 
 
@@ -725,6 +723,117 @@ def test_a_reply_after_it_answered_is_an_ask_of_its_own_that_is_not_told_the_rep
     assert command[command.index("--resume") + 1] == steered.run["id"]
 
 
+def test_one_agent_per_branch_a_reply_after_its_answer_reaches_it_while_a_job_of_its_goes_on(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(first_goes_on())
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        going = GoingOn(local, launcher, tmp_path)  # answered; the copy it left running goes on
+        given = launcher.started[0]["input"]
+        assert going.run["listens"] and lines_of(given)[-1] == ""  # its input is still open
+        reply = ask(local, going.thread, "@agent and deploy it after")
+        sent = wait_for(lambda: len(lines_of(given)) == 3 and json.loads(lines_of(given)[1]))
+        assert sent["uuid"] == worker.message_id(reply["id"]) and "and deploy it after" in sent["message"]["content"]
+        assert len(launcher.started) == 1  # no agent of its own: it reached the one there
+        assert going.run["status"] == "answered" and going.run["steers"] == [{"comment": reply["id"], "taken": None}]
+        prompt = json.loads(lines_of(given)[0])["uuid"]  # Claude Code says its prompt back first (GoingOn's log leaves it out)
+        write(
+            going.log,
+            replay(prompt),
+            replay(sent["uuid"]),
+            *says("Okay: I'll deploy once it's built."),
+            result("Deploying once it's copied."),
+        )
+        wait_for(lambda: len(comments_of(local, going.thread)) == 5)
+        assert going.run["listens"] and lines_of(given)[-1] == ""  # the copy still goes on: so does its input
+        write(going.log, ended("t1"), INIT, result("Copied, built and deployed."))
+        wait_for(lambda: len(comments_of(local, going.thread)) == 6)
+        wait_for(lambda: not going.run["listens"])  # nothing goes on: its input ends, and its program with it
+        assert lines_of(given)[-2:] == ["", ""]
+        comments = comments_of(local, going.thread)
+        going.ends()
+        ask(local, going.thread, "@agent thanks, and the docs?")  # now an ask of its own, from its answer
+        wait_for(lambda: len(launcher.started) == 2 and len(comments_of(local, going.thread)) == 8)
+    assert [c["body"] for c in comments] == [
+        "@agent build it",
+        "Copying; I'll build it next.",
+        "@agent and deploy it after",
+        "Okay: I'll deploy once it's built.",
+        "Deploying once it's copied.",
+        "Copied, built and deployed.",
+    ]
+    assert [c["parent"] for c in comments[1:]] == [c["id"] for c in comments[:-1]]  # one branch, in that order
+    assert {c["run"] for c in comments if c["author"]["agent"]} == {going.id}  # one agent
+    command = launcher.started[1]["command"]
+    assert command[command.index("--resume") + 1] == "sess-1"
+
+
+def test_a_reply_on_its_way_keeps_an_answered_agents_input_open_until_it_takes_it_in(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(first_goes_on())
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        going = GoingOn(local, launcher, tmp_path)
+        given = launcher.started[0]["input"]
+        reply = ask(local, going.thread, "@agent and deploy it after")
+        sent = wait_for(lambda: len(lines_of(given)) == 3 and json.loads(lines_of(given)[1]))
+        write(going.log, ended("t1"))  # its job ends just as the reply reaches it: nothing goes on, but that's on its way
+        time.sleep(2 * worker.FOLLOW_SECONDS + worker.LINGER_SECONDS)
+        assert going.run["listens"] and lines_of(given)[-1] == ""
+        prompt = json.loads(lines_of(given)[0])["uuid"]
+        write(going.log, replay(prompt), replay(sent["uuid"]), *says("Deploying.", then_calls=False), result("Deployed."))
+        wait_for(lambda: not going.run["listens"])
+        launcher.running.clear()
+        assert lines_of(given)[-2:] == ["", ""] and comments_of(local, going.thread)[-1]["body"] == "Deployed."
+        assert reply["id"] in [s["comment"] for s in going.run["steers"]]
+
+
+def test_after_a_restart_an_answered_agent_that_goes_on_still_takes_replies_and_one_that_ended_does_not(
+    content: Path, certs: str, tmp_path: Path
+):
+    launcher = FakeLauncher(lambda run, command: None)
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        threads = []
+        for body in ("@agent deploy it", "@agent back it up"):
+            threads.append(local.post(comments_url(), json={"body": body}).json()["id"])
+            [run] = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])
+            write(tmp_path / "runs" / f"{run['id']}.jsonl", INIT, started("t1", "A long job"), result("Under way."))
+            wait_for(lambda: all(r["status"] == "answered" and r["listens"] for r in runs_on(local)))
+    gone = next(r for r in runs_on_state(content) if r[1] == threads[1])[0]
+    launcher.running.discard(gone)  # it ended while Pagefellow was away
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        wait_for(lambda: [r["listens"] for r in runs_on(local)] == [True, False])
+        ask(local, threads[0], "@agent and tell me when")
+        ask(local, threads[1], "@agent and check it")
+        wait_for(lambda: len(launcher.started) == 3)  # the second thread's: an ask of its own
+        wait_for(lambda: runs_on(local)[0]["steers"])
+        launcher.running.clear()
+
+
+def runs_on_state(content: Path) -> list[tuple[str, str]]:
+    """The runs' ids and threads, oldest first, from the state itself."""
+    state = State(content)
+    return [(id_, thread) for id_, thread in state.rows("SELECT id, thread FROM agent_runs ORDER BY created, rowid")]
+
+
+def test_what_it_says_to_another_session_after_its_answer_is_not_for_the_thread_unless_a_reply_came_in_too():
+    def peer(uuid: str) -> dict:
+        return {**replay(uuid), "isSynthetic": True, "origin": {"kind": "peer", "name": "hub: Home"}}
+
+    progress = ClaudeLog()
+    for event in [INIT, replay("prompt"), *says("Built.", then_calls=False), result("Built.")]:
+        progress.read(json.dumps(event))
+    assert progress.idle()
+    for event in [INIT, {"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 9}, peer("p1")]:  # as Claude Code logs it
+        progress.read(json.dumps(event))
+    assert not progress.idle()  # it took a message in: a turn comes
+    for event in [*says("Noted, I'll leave the deploy to you.", then_calls=False), result("Noted, I'll leave the deploy to you.")]:
+        progress.read(json.dumps(event))
+    assert progress.results == [("Built.", False)] and progress.idle()  # that was for the other session
+    for event in [INIT, peer("p2"), *says("Looking."), replay("m1"), *says("Okay, I'll add it."), result("Added the footer.")]:
+        progress.read(json.dumps(event))
+    assert progress.results[-1] == ("Added the footer.", False)  # a reply from the thread came in: for the thread
+    for event in [INIT, *says("Working."), peer("p3"), result("Done with the build.")]:  # mid-turn: the turn is the thread's
+        progress.read(json.dumps(event))
+    assert progress.results[-1] == ("Done with the build.", False)
+
+
 def test_after_a_restart_a_steered_run_says_nothing_twice_and_still_takes_replies(content: Path, certs: str, tmp_path: Path):
     launcher = FakeLauncher(lambda run, command: None)
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
@@ -817,19 +926,25 @@ def test_a_turn_after_the_answer_that_fails_or_is_cut_off_is_said_in_the_thread(
         assert [c["body"] for c in comments[2:]] == [said] and going.run["status"] == "answered"
 
 
-def test_a_follow_up_is_told_of_the_work_that_still_goes_on_and_that_it_is_its_own(content: Path, certs: str, tmp_path: Path):
+def test_an_ask_on_another_branch_is_told_of_the_work_that_still_goes_on_and_that_it_is_its_own(content: Path, certs: str, tmp_path: Path):
     launcher = FakeLauncher(first_goes_on())
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
-        going = GoingOn(local, launcher, tmp_path)
-        going.next_turn()
-        ask(local, going.thread, "@agent how far is it?")
-        wait_for(lambda: len(comments_of(local, going.thread)) == 4)
-        going.ends()
-        wait_for(lambda: len(comments_of(local, going.thread)) == 5)  # cut off: it said so
-        ask(local, going.thread, "@agent and now?")
-        wait_for(lambda: len(comments_of(local, going.thread)) == 7)
+        made = local.post(comments_url(), json={"body": "Two things to do on this page"}).json()
+        thread, first = made["id"], made["comments"][0]["id"]
+        build = ask(local, thread, "@agent build it")
+        [run] = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])
+        log = tmp_path / "runs" / f"{run['id']}.jsonl"
+        write(log, INIT, started("t1", "Build the app"), result("Building; I'll say when it's done."))
+        wait_for(lambda: runs_on(local)[0]["phase"] == "waiting")
+        ask(local, thread, "@agent how far is it?", parent=first)  # beside it: its own branch, its own agent
+        wait_for(lambda: len(comments_of(local, thread)) == 5)
+        launcher.running.discard(run["id"])
+        wait_for(lambda: runs_on(local)[0]["phase"] is None)
+        ask(local, thread, "@agent and now?", parent=first)
+        wait_for(lambda: len(comments_of(local, thread)) == 7)
     _, during, after = launcher.started
-    assert f"another run of yours, for comment `{going.ask}` (now: Running: Build the app)" in during["prompt"]
+    beside = f"another run of yours, for comment `{build['id']}` on another branch of this thread, “@agent build it”"
+    assert f"{beside} (now: Still running: Build the app)" in during["prompt"]
     assert "leave it to that run" in during["prompt"] and "run of yours" not in after["prompt"]
 
 

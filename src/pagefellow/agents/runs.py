@@ -19,6 +19,11 @@ by default), in a systemd unit of its own — whose last message is posted as it
   ask above it on its branch is at work (queued or running, until it answers) is a message to that ask's
   agent (`Steer`), which takes it in at its next step and says what it'll do about it. Not a guest's whose
   asks wait for the person's OK: theirs waits, as a run of its own.
+- **Also once it has answered, while it goes on** (a job it left running): its input stays open until
+  nothing goes on (`Run.listens`), so a reply asking @agent there reaches it too. It stays answered (its
+  answer can be gone on from, and Stop stops only what it's still at); what it says next is posted as its
+  reply. One branch, one agent at a time (the person's call, 2026-12-12: three agents in one branch, each
+  started by a reply under an answer whose agent still ran a job, looked broken).
 - **Every ask forks**: an ask follows a comment (`Comment.parent`), and goes on from the conversation
   of the latest answer on its branch (`base`) as a new conversation of its own. So each answer's
   conversation stays a snapshot of its branch, any answer can be asked again from (a new branch), and
@@ -58,7 +63,7 @@ from fastapi import FastAPI
 from pagefellow.agents import CHANGED, Agents, NotAnAnswer, routes, tools
 from pagefellow.agents.config import AgentsConfig
 from pagefellow.agents.program import Asker, Choice, UnknownChoice, Window
-from pagefellow.agents.run import AT_WORK, COLUMNS, OVER, UNFINISHED, CantChangeRun, Run, RunNotFound, Steer, now, run_of
+from pagefellow.agents.run import AT_WORK, COLUMNS, OVER, REACHABLE, UNFINISHED, CantChangeRun, Run, RunNotFound, Steer, now, run_of
 from pagefellow.agents.schedules import Schedules
 from pagefellow.agents.schemas import AgentAsk, AgentChoice, AgentRun, Effort, Status
 from pagefellow.agents.steps import Timeline
@@ -238,18 +243,18 @@ class AgentRuns(Agents):
         return run
 
     def _at_work_above(self, page: str, thread: Thread, comment: Comment) -> Run | None:
-        """The ask at work (until it answers) nearest above a comment on its branch, if any."""
+        """The ask nearest above a comment on its branch whose agent a reply reaches (`REACHABLE`: at work, or
+        answered and still going on), if any."""
         above = {c.id for c in self._above(thread, comment)}
-        statuses = ", ".join(f"'{status}'" for status in AT_WORK)
-        found = [run for run in self.select(f"path = ? AND thread = ? AND status IN ({statuses})", page, thread.id) if run.comment in above]
+        found = [run for run in self.select(f"path = ? AND thread = ? AND {REACHABLE}", page, thread.id) if run.comment in above]
         return found[-1] if found else None
 
     def _steer(self, run: Run, comment: Comment) -> bool:
         """A reply goes to an agent at work, if it still is (one statement: it may answer just now, and then
-        takes nothing more: `Worker._answered`). False: it isn't, so the reply is an ask of its own."""
-        statuses = ", ".join(f"'{status}'" for status in AT_WORK)
-        at_work = f"EXISTS (SELECT 1 FROM agent_runs WHERE id = ? AND status IN ({statuses}))"
-        insert = f"INSERT INTO agent_steers (comment, run, created) SELECT ?, ?, ? WHERE {at_work}"
+        takes nothing more: `Worker._answered`; or, answered, its input may end just now: `Worker._close_input`).
+        False: it isn't reachable, so the reply is an ask of its own."""
+        reachable = f"EXISTS (SELECT 1 FROM agent_runs WHERE id = ? AND {REACHABLE})"
+        insert = f"INSERT INTO agent_steers (comment, run, created) SELECT ?, ?, ? WHERE {reachable}"
         self.state.run((insert, (comment.id, run.id, now(), run.id)))
         if not self.state.rows("SELECT 1 FROM agent_steers WHERE comment = ?", (comment.id,)):
             return False
@@ -384,7 +389,7 @@ class AgentRuns(Agents):
         """Cancels an ask, or stops its agent: Pagefellow running it sees, and stops its unit. One that goes
         on after its answer stays answered (it can be gone on from): only what it was still at stops."""
         if self.worker and (run := self.get(run_id)).goes_on:
-            self.state.run(("UPDATE agent_runs SET activity = ? WHERE id = ?", (THEN_STOPPED, run_id)))
+            self.state.run(("UPDATE agent_runs SET activity = ?, listens = 0 WHERE id = ?", (THEN_STOPPED, run_id)))
             self.worker.stop(run)
             self.changed(run)
             return self.get(run_id)

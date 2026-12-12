@@ -27,7 +27,8 @@ The first public version.
   for agents; explainers (an agent's interactive HTML page, sandboxed in the page).
 - An installable app that works offline: pages, comments and edits made offline are sent later.
 - Optional: `@agent` in comments, run by Claude Code on the machine (`PAGEFELLOW_AGENTS`), or by another program
-  through a small interface (`PAGEFELLOW_AGENT_PROGRAM`). Asking again while it works steers the agent at work.
+  through a small interface (`PAGEFELLOW_AGENT_PROGRAM`). Asking again while it works steers the agent at work,
+  also after its answer while a job it left running goes on: one agent per branch.
 - Scheduled tasks: asks of `@agent` that come by themselves, once or on a cron schedule, each in a new thread
   on its page; set up by asking an agent (its MCP tools), listed in "Scheduled".
 - Optional: a sign-in, to open Pagefellow to other devices and share pages and folders with guests, each

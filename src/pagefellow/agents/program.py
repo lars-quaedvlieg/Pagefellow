@@ -135,6 +135,11 @@ class Progress:
         """What it still waits for once it has answered ("Still running: the deploy"), or "": the thread says so."""
         return ""
 
+    def idle(self) -> bool:
+        """Whether nothing goes on: no turn, and no job it left running. Once it has answered, its input then
+        ends (`Worker._close_input`); until then a reply on its branch reaches it."""
+        return not self.steps.turn and not self.waiting_for()
+
 
 class AgentProgram(ABC):
     """What Pagefellow asks of the program an @agent ask runs."""

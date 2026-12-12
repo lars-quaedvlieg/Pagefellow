@@ -92,6 +92,7 @@ class AgentRun(BaseModel):
     note: str | None = None  # its latest progress note
     more: int | None = None  # other tool calls going on at the same time
     steers: list[AgentSteer] = []  # the replies that reached it while it worked
+    listens: bool = False  # a reply asking @agent on its branch reaches it: at work, or answered while it goes on (one agent per branch)
     helpers: int = 0  # how many helpers its agent asked (@agent in its comments): `/agent-runs/{run}/helpers` lists them
 
 

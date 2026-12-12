@@ -15,6 +15,9 @@ from pagefellow.brand import SHORT_NAME
 UNFINISHED: tuple[Status, ...] = ("waiting", "cold", "limited", "queued", "running")
 OVER: tuple[Status, ...] = ("answered", "failed", "stopped", "declined")  # a helper's: what came of it goes to its lead
 AT_WORK: tuple[Status, ...] = ("queued", "running")  # until it answers: a reply asking @agent on its branch reaches it (`Steer`)
+# Where a reply asking @agent on its branch reaches it: at work, or answered while its program goes on (a job it left
+# running) and its input is still open (`listens`). One agent per branch: such a reply is its, not a run of its own.
+REACHABLE = f"(status IN ({', '.join(f"'{s}'" for s in AT_WORK)}) OR (status = 'answered' AND listens = 1))"
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,7 @@ class Run:
     told: str | None = None  # a helper's: when what came of it went to its lead
     resumes: str | None = None  # stopped by the plan's usage limit (`limited`): when that resets
     carry_on: bool = False  # the usage limit cut it off: it goes on from its own conversation so far
+    listens: bool = False  # its input is open (its program takes messages): until it has answered and nothing goes on
     # What it's doing now, while it runs or goes on after its answer (`pagefellow.agents.steps.Now`; not in the database)
     phase: Phase | None = None
     since: str | None = None  # when that began
@@ -81,14 +85,14 @@ class Run:
 
 COLUMNS = (
     *("id", "path", "thread", "comment", "asker", "guest", "status", "created", "activity", "session", "started", "finished"),
-    *("fresh", "model", "effort", "schedule", "lead", "told", "resumes", "carry_on"),
+    *("fresh", "model", "effort", "schedule", "lead", "told", "resumes", "carry_on", "listens"),
 )
 
 
 def run_of(row: tuple[Any, ...]) -> Run:
     """A row of `agent_runs` (its `COLUMNS`)."""
     kept: dict[str, Any] = dict(zip(COLUMNS, row, strict=True))
-    for flag in ("guest", "fresh", "carry_on"):  # sqlite keeps them as 0 and 1
+    for flag in ("guest", "fresh", "carry_on", "listens"):  # sqlite keeps them as 0 and 1
         kept[flag] = bool(kept[flag])
     return Run(**kept)
 

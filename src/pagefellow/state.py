@@ -133,6 +133,11 @@ MIGRATIONS: list[list[str]] = [
         # asks another with @agent in a comment it writes, anywhere.
         "DROP TABLE IF EXISTS agent_teams",
     ],
+    [
+        # One agent per branch (2026-12-12): a run's input stays open after its answer while its program goes
+        # on (a job it left running), and a reply asking @agent on its branch still reaches it (`listens`).
+        "ALTER TABLE agent_runs ADD COLUMN listens INTEGER NOT NULL DEFAULT 0",
+    ],
 ]
 
 

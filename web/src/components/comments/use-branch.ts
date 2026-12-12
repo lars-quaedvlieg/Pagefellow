@@ -14,8 +14,9 @@ export interface Branch {
   show: (comment: string) => void; // show the branch through this comment (its newest continuation)
   from: Comment | null; // where a reply starts a new branch (null: it goes on at the tip)
   branchFrom: (comment: string | null) => void;
-  // An ask above still waits for its answer and its agent takes messages: a reply asking @agent at the end
-  // reaches it (`ask`). `apart`: ask beside it instead (null: there's nothing above it to branch from).
+  // An ask above still waits for its answer (or goes on after it) and its agent takes messages: a reply asking
+  // @agent at the end reaches it (`ask`). `apart`: ask beside it instead (null: nothing above it to branch from,
+  // or it has answered: one agent per branch, so another ask starts from an answer, "Branch from here").
   steering: { ask: Comment; apart: (() => void) | null } | null;
   // An ask above still waits for its answer: another one starts a branch beside it, after this comment
   // (null: none waits, it takes the reply, or the reply's place was chosen). `atEnd`: at the end of this branch after all.
@@ -52,8 +53,9 @@ export function useBranch(thread: Thread, steers = false): Branch {
     return found;
   }, [thread, path, children]);
   const from = has(fromId) && fromId !== tip ? thread.comments.find((c) => c.id === fromId)! : null;
-  const waiting = from ? null : besideAsk(thread, path);
-  const first = !!waiting && waiting.after === waiting.ask; // the thread's first: beside it is all there is
+  const waiting = from ? null : besideAsk(thread, path, steers);
+  // The thread's first: beside it is all there is. Answered, going on: none beside it on this branch.
+  const alone = !!waiting && (waiting.after === waiting.ask || waiting.answered);
   const steered = waiting && steers && waiting.ask.id !== apart ? waiting : null;
   const beside = waiting && !steered && waiting.ask.id !== below ? waiting : null;
   return {
@@ -66,10 +68,10 @@ export function useBranch(thread: Thread, steers = false): Branch {
     },
     from,
     branchFrom: setFromId,
-    steering: steered && { ask: steered.ask, apart: first ? null : () => setApart(steered.ask.id) },
+    steering: steered && { ask: steered.ask, apart: alone ? null : () => setApart(steered.ask.id) },
     beside: beside && {
       after: beside.after,
-      atEnd: steers ? () => setApart(null) : first ? null : () => setBelow(beside.ask.id),
+      atEnd: steers ? () => setApart(null) : alone ? null : () => setBelow(beside.ask.id),
     },
     parentOf: (asks) => from?.id ?? (asks && beside ? beside.after.id : tip),
     followed: (comment) => {

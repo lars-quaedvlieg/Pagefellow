@@ -1047,6 +1047,11 @@ export interface components {
              */
             steers: components["schemas"]["AgentSteer"][];
             /**
+             * Listens
+             * @default false
+             */
+            listens: boolean;
+            /**
              * Helpers
              * @default 0
              */

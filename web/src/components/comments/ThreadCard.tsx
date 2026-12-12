@@ -5,7 +5,7 @@ import { AgentRunStatus, LOOK } from "@/agents/AgentRunStatus";
 import { useAgentSettings } from "@/agents/asking";
 import { SteerStatus } from "@/agents/Steer";
 import { TaskByline, useTaskName } from "@/agents/TaskByline";
-import { atWork, goesOn, runOfAnswer, steerOf } from "@/agents/thread-runs";
+import { atWork, goesOn, latestAsk, runOfAnswer, steerOf } from "@/agents/thread-runs";
 import { Byline } from "@/components/Byline";
 import { RenderedMarkdown } from "@/components/RenderedMarkdown";
 import { Badge } from "@/components/ui/badge";
@@ -316,7 +316,7 @@ export function ThreadComments({
         const more = atWork(run) || branch.path.slice(at + 1).some((comment) => !comment.author.agent);
         return (
           <li key={run.id}>
-            <AgentRunStatus run={run} onAction={comments.run} atEnd={{ ask: more ? branch.path[at] : null }} />
+            <AgentRunStatus run={run} onAction={comments.run} atEnd={{ ask: more ? latestAsk(run, branch.path) : null }} />
           </li>
         );
       })}

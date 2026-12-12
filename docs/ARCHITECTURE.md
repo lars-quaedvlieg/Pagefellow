@@ -887,6 +887,13 @@ of thumb throughout.
   up under a heading of the same kind, "Before its first note"; a run without notes stays as it was. Opened, a note is whole (closed: two lines). At work, the run's
   latest note leads in its status, as a sentence (three lines, "Show all"), and what it's doing now sits
   under it, smaller. Notes come whole, with their lines (`NOTE_CHARS`, 4000: until then 200, on one line).
+  Messages from other agents (2026-12-12, the person's ask: "message + answer"): another Claude session's
+  `SendMessage` reaches the agent as a turn of its own, whose answer goes back to that session, not to the
+  thread, so the person saw neither. Now the message is a note too (`Note.sender`, the sending session's
+  name; its log's `origin`, `peer_message`), with a mail icon and "From another agent (its name):", and
+  what the agent wrote back is the note after it. It isn't the agent's own note: not what it's doing now.
+  **Alternative:** link it to the sending run's thread. **Why not yet:** the log names the session and its
+  process, not the run; finding the run from the process is more work than the ask needed.
   **Alternative:** notes as a list of their own beside the steps. **Why not:** a note says what comes
   next, so the steps after it are what it's about.
 - **The model and effort** (2026-12-08, the person's ask; `claude --model`, `--effort`): with `@agent` in

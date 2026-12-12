@@ -13,6 +13,7 @@ isn't in the log, only how long it took and about how many tokens it was.
 """
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -126,6 +127,12 @@ class Steps(Timeline):
             return False
         if kind == "assistant" and at is not None:
             return self._assistant(event, at)
+        if kind == "user" and (message := peer_message(event)):
+            sender, said = message
+            got = at if at is not None else self.last or 0.0
+            self.notes.append(Note(got, whole(said, NOTE_CHARS), None, None, sender))
+            self.model_since = max(self.model_since or got, got)  # what it writes next it wrote after it got this
+            return True
         if kind == "user" and at is not None:
             return self._results(event, at)
         if kind == "result":
@@ -213,7 +220,7 @@ class Steps(Timeline):
 
     def now(self) -> Now | None:
         """What the main agent is doing now (None: nothing, between turns with no job left running)."""
-        notes = [n.text for n in self.notes[self.turn_notes :] if n.parent is None]
+        notes = [n.text for n in self.notes[self.turn_notes :] if n.parent is None and n.sender is None]  # its own
         note = notes[-1] if notes else None
         if self.turn:
             calls = [s for s in self.steps.values() if s.end is None and s.parent is None and s.kind != "background"]
@@ -236,6 +243,23 @@ class Steps(Timeline):
         """Whether the main agent's latest block, ending `since`, was a think."""
         mine = [s for s in self.steps.values() if s.parent is None and s.kind != "background" and s.end is not None]
         return bool(mine) and max(mine, key=lambda s: s.end or 0).kind == "thinking" and mine[-1].end == since
+
+
+_WRAPPED = re.compile(r"<cross-session-message[^>]*>\n?(.*?)\n?</cross-session-message>", re.DOTALL)
+
+
+def peer_message(event: dict) -> tuple[str, str] | None:
+    """A message another Claude session sent it (`SendMessage`), as its log says it took it in: who from (that
+    session's name) and what it said. None: not one (its prompt, a reply from the thread, a tool's result)."""
+    origin = event.get("origin")
+    if event.get("type") != "user" or not event.get("isReplay") or not isinstance(origin, dict) or origin.get("kind") != "peer":
+        return None
+    said = origin.get("body")
+    if not isinstance(said, str):
+        content = (event.get("message") or {}).get("content")
+        found = _WRAPPED.search(content) if isinstance(content, str) else None
+        said = found[1] if found else ""
+    return str(origin.get("name") or "another agent"), said.strip() or "(an empty message)"
 
 
 @dataclass
@@ -285,8 +309,7 @@ class ClaudeLog(Progress):
                 return False
             if self.taken:  # not its prompt: it was told this while it worked
                 self.answering, self.saying = taken, None
-            origin = event.get("origin")
-            peer = isinstance(origin, dict) and origin.get("kind") == "peer"
+            peer = peer_message(event) is not None
             self.aside = peer and (self.aside or self.opening)  # it starts a turn, or one that began so
             self.taken.append(taken)
             return True

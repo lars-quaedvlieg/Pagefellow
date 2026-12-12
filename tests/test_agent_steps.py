@@ -122,6 +122,30 @@ def test_a_note_comes_whole_with_its_lines_and_only_a_runaway_one_is_cut():
     assert steps.notes[-1].text.endswith("…")
 
 
+def test_a_message_another_agent_sent_it_is_a_note_of_its_sender_and_what_it_said_back_follows():
+    steps = Steps()
+    steps.take({"type": "system", "subtype": "init", "written_at": at(0)})
+    origin = {"kind": "peer", "name": "hub: Home", "body": "I'm deploying: don't merge into dev."}
+    steps.take({"type": "user", "isReplay": True, "isSynthetic": True, "uuid": "m1", "timestamp": at(1), "origin": origin})
+    assert doing(steps).note is None  # not its own: what it's doing says nothing of it
+    steps.take(say(5, "Noted: I'll leave dev alone."))
+    assert [(n.sender, n.text) for n in steps.notes] == [
+        ("hub: Home", "I'm deploying: don't merge into dev."),
+        (None, "Noted: I'll leave dev alone."),
+    ]
+    assert steps.notes[1].writing == 4  # written after it got the message, not from the turn's start
+    # Without the sender's text beside it, the message's own (as Claude Code wraps it); a reply from the thread is no such note.
+    wrapped = (
+        'Another Claude session sent a message:\n<cross-session-message from="uds:/x" from-name="hub: Home">\n'
+        "Hold on.\n</cross-session-message>\n\nThis came from…"
+    )
+    steps.take(
+        {"type": "user", "isReplay": True, "uuid": "m2", "timestamp": at(9), "origin": {"kind": "peer"}, "message": {"content": wrapped}}
+    )
+    steps.take({"type": "user", "isReplay": True, "uuid": "m3", "timestamp": at(10), "message": {"content": "@agent and blue"}})
+    assert [(n.sender, n.text) for n in steps.notes[2:]] == [("another agent", "Hold on.")]
+
+
 def test_parallel_calls_a_helpers_steps_and_a_job_left_in_the_background():
     steps = Steps()
     steps.take({"type": "system", "subtype": "init", "written_at": at(0)})

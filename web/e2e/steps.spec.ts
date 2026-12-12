@@ -19,7 +19,7 @@ const person = { name: "Ada", agent: false, guest: false };
 const agent = { name: "Agent", agent: true, guest: false };
 const at = (base: number, seconds: number) => new Date(base + seconds * 1000).toISOString();
 
-function setUp(name: string, run: string, { running = false, later = [] as object[] } = {}) {
+function setUp(name: string, run: string, { running = false, later = [] as object[], after = [] as object[] } = {}) {
   mkdirSync(join(content, "notes", "steps"), { recursive: true });
   mkdirSync(join(content, ".comments", "notes", "steps"), { recursive: true });
   writeFileSync(join(content, "notes", "steps", `${name}.md`), "# Steps\n\nHow long does it take?\n");
@@ -65,6 +65,7 @@ function setUp(name: string, run: string, { running = false, later = [] as objec
     done(633, "b1"),
     { type: "assistant", timestamp: at(base, 640), message: { content: [{ type: "text", text: "About ten minutes." }] } },
     { type: "result", subtype: "success", result: "About ten minutes.", written_at: at(base, 640) },
+    ...after, // turns it took after its answer
   ];
   writeFileSync(join(logs, `${run}.jsonl`), events.map((e) => JSON.stringify(e)).join("\n") + "\n");
 }
@@ -104,6 +105,37 @@ test("an answered ask's steps: where its time went, each step on a clock", async
   await expect(steps.getByRole("listitem").filter({ hasText: /^Read page notes\/steps\/setup\s*failed/ })).toBeVisible();
   await note.click(); // closed again: all of it folds up
   await expect(steps.getByRole("listitem")).toHaveCount(3);
+});
+
+test("a message another agent sent it after its answer, and what it said back, show in its steps", async ({ page }) => {
+  const base = Date.now() - 5 * 60_000;
+  const message = {
+    type: "user",
+    isReplay: true,
+    isSynthetic: true,
+    uuid: "m-1",
+    timestamp: at(base, 1),
+    origin: { kind: "peer", name: "hub: Home", body: "I'm deploying now: please don't merge into dev." },
+    message: { role: "user", content: "Another Claude session sent a message: …" },
+  };
+  setUp("message", "r-message", {
+    after: [
+      { type: "system", subtype: "init", written_at: at(base, 0) },
+      message,
+      { type: "assistant", timestamp: at(base, 9), message: { content: [{ type: "text", text: "Noted: I'll leave dev alone." }] } },
+      { type: "result", subtype: "success", result: "Noted: I'll leave dev alone.", written_at: at(base, 9) },
+    ],
+  });
+  await page.goto("/notes/steps/message");
+  await page.getByRole("button", { name: /Comments/ }).click();
+  const status = page.getByLabel("Agent: Answered");
+  await status.getByRole("button", { name: "Steps" }).click();
+  const steps = status.getByRole("list", { name: "Steps" });
+  const got = steps.getByRole("listitem").filter({ has: page.getByLabel("A message from another agent") });
+  await expect(got).toContainText("I'm deploying now: please don't merge into dev.");
+  await expect(got).toContainText("From another agent (hub: Home)"); // who from, under it
+  await expect(steps.getByRole("listitem").last()).toContainText("Noted: I'll leave dev alone."); // its answer, after it
+  await expect(steps.getByRole("listitem").last().getByLabel("The agent wrote")).toBeVisible();
 });
 
 test("a thinking ask: its think going on now is the newest step, on a clock", async ({ page }) => {

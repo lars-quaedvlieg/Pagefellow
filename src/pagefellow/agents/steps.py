@@ -39,12 +39,15 @@ class Step:
 
 @dataclass
 class Note:
-    """What the agent wrote between steps: how it's getting on (its last one in a turn is its answer)."""
+    """What the agent wrote between steps: how it's getting on (its last one in a turn is its answer). Or, with a
+    `sender`, a message another agent sent it (Claude Code's `SendMessage`), which its next notes answer: such a
+    message, and what it says back, aren't posted in the thread, so its steps are where they show."""
 
     at: float
     text: str
     parent: str | None = None
     writing: float | None = None  # the main agent's: how long its model wrote it, s (just before `at`)
+    sender: str | None = None  # a message it got: who from (that agent's session, as it's named)
 
 
 @dataclass

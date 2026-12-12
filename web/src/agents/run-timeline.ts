@@ -149,7 +149,8 @@ export function withNow(data: RunSteps, run: Pick<AgentRun, "phase" | "since" | 
   const start = Date.parse(run.since) / 1000; // to the second
   const past = (at: number | null) => at === null || at > start + 1;
   const main = data.steps.filter((s) => s.parent === null && s.kind !== "background");
-  if (main.some((s) => past(s.end)) || data.notes.some((n) => n.parent === null && n.at > start + 1)) return data;
+  const mine = data.notes.filter((n) => n.parent === null && !n.sender); // what it wrote, not a message it got
+  if (main.some((s) => past(s.end)) || mine.some((n) => n.at > start + 1)) return data;
   const label = run.phase === "thinking" ? "Thinking" : "Writing";
   const now: RunStep = {
     id: "now",

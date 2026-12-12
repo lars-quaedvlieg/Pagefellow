@@ -9,6 +9,7 @@ import {
   FileText,
   Globe,
   Hourglass,
+  Mail,
   MessageSquareText,
   PenLine,
   TerminalSquare,
@@ -332,7 +333,12 @@ function NoteRow({
           </>
         ) : (
           <>
-            <MessageSquareText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-label="The agent wrote" />
+            {note.sender ? (
+              // A message another agent sent it: not in the thread, so here, with what it said back (the notes after it).
+              <Mail className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-label="A message from another agent" />
+            ) : (
+              <MessageSquareText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-label="The agent wrote" />
+            )}
             <span
               className={cn(
                 "min-w-0 flex-1 text-[0.8125rem] leading-snug break-words whitespace-pre-wrap",
@@ -344,6 +350,12 @@ function NoteRow({
           </>
         )}
       </button>
+      {note.sender && (
+        // Who it's from goes under it, as a note's figures do: the message gets the two lines a folded note shows.
+        <p className="ml-10 truncate text-muted-foreground" title={`A message from another agent (${note.sender})`}>
+          From another agent ({note.sender})
+        </p>
+      )}
       {summary && (
         // Under the note, not beside it: the note gets the width, on a phone too. What it heads: a bar for when, how many calls.
         <div className="ml-10 flex items-center gap-2">

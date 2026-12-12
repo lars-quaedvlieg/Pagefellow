@@ -1887,6 +1887,8 @@ export interface components {
             parent: string | null;
             /** Writing */
             writing?: number | null;
+            /** Sender */
+            sender?: string | null;
         };
         /**
          * RunNow

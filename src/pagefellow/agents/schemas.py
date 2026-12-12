@@ -141,6 +141,7 @@ class RunNote(BaseModel):
     text: str
     parent: str | None
     writing: float | None = None  # the main agent's: how long its model wrote it, s (just before `at`)
+    sender: str | None = None  # a message another agent sent it (its session's name), which its next notes answer
 
 
 class RunSteps(BaseModel):

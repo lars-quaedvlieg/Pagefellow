@@ -177,6 +177,9 @@ describe("an ask's steps as rows", () => {
     expect(withNow(run, { phase: "tool", since, tokens: null })).toBe(run); // a call shows as its own step
     const later = { ...run, steps: [...run.steps, step("think", "thinking", 100, 130)] };
     expect(withNow(later, { phase: "thinking", since, tokens: null })).toBe(later); // its steps went past it
+    // A message another agent sent it isn't a step of its own past it: it's thinking about that message.
+    const told = { ...run, notes: [{ at: 101, text: "Hold on.", parent: null, sender: "hub: Home" }] };
+    expect(withNow(told, { phase: "thinking", since, tokens: null }).steps.at(-1)?.id).toBe("now");
   });
 
   it("times as people read them", () => {

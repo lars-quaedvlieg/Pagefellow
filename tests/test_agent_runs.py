@@ -20,7 +20,7 @@ from pagefellow.agents.run import Run, run_of_session, session_name
 from pagefellow.agents.runs import AgentRuns, mentions_agent
 from pagefellow.agents.worker import AGENT
 from pagefellow.app import create_app
-from pagefellow.brand import AGENT_HEADER, RUN_HEADER, SHORT_NAME
+from pagefellow.brand import AGENT_HEADER, NAME, RUN_HEADER, SHORT_NAME
 from pagefellow.comments import CommentStore
 from pagefellow.history import Author
 from pagefellow.pages import PageStore
@@ -60,7 +60,7 @@ def test_what_a_run_is_doing_is_said_in_a_few_words():
     assert doing("Bash", {"command": "uv run pytest -q", "description": "Run the tests"}) == "Running: Run the tests"
     assert doing("Edit", {"file_path": "/home/someone/projects/site/src/api.py"}) == "Editing api.py"
     assert doing(f"mcp__{SHORT_NAME}__edit_page", {"path": "notes/fourier"}) == "Edit page notes/fourier"
-    to = "Pagefellow: Home · 0a1b2c3d4e5f"  # another agent's session: its name says its run
+    to = f"{NAME}: Home · 0a1b2c3d4e5f"  # another agent's session: its name says its run
     assert doing("SendMessage", {"to": to, "message": "Hold dev"}) == f"Messaging {to}"
     assert doing("mcp__weather__get_forecast", {"city": "x"}) == "Get forecast (weather)"
     assert doing("WebSearch", {"query": "stratego"}) == "Searching the web: stratego"
@@ -846,7 +846,7 @@ def test_a_message_from_another_agent_says_which_run_sent_it_by_its_sessions_nam
         wait_for(lambda: len(runs_on(local)) == 2 and all(r["status"] == "answered" for r in runs_on(local)))
         (sender, command), (receiver, _) = ((s["run"], s["command"]) for s in launcher.started)
         name = command[command.index("--name") + 1]  # where it was asked, and its run: other sessions see it
-        assert name == session_name("Fourier", sender.id) == f"Pagefellow: Fourier · {sender.id}" and run_of_session(name) == sender.id
+        assert name == session_name("Fourier", sender.id) == f"{NAME}: Fourier · {sender.id}" and run_of_session(name) == sender.id
         log = tmp_path / "runs" / f"{receiver.id}.jsonl"
 
         def got(name: str) -> dict:
@@ -858,9 +858,9 @@ def test_a_message_from_another_agent_says_which_run_sent_it_by_its_sessions_nam
         found = got(name)
         assert (found["text"], found["sent_by"]) == ("Hold dev.", ask)
         # A terminal's session, an older run's (named after its page alone), another hub's run: who, by name only.
-        for other in ["Claude sessions failing on hub", "Pagefellow: Home", "Pagefellow: Home · 0a1b2c3d4e5f"]:
+        for other in ["Claude sessions failing on hub", f"{NAME}: Home", f"{NAME}: Home · 0a1b2c3d4e5f"]:
             assert got(other)["sent_by"] is None
-    assert run_of_session("Pagefellow: A · B · 0a1b2c3d4e5f") == "0a1b2c3d4e5f"  # a title with the separator in it
+    assert run_of_session(f"{NAME}: A · B · 0a1b2c3d4e5f") == "0a1b2c3d4e5f"  # a title with the separator in it
 
 
 def test_after_a_restart_a_steered_run_says_nothing_twice_and_still_takes_replies(content: Path, certs: str, tmp_path: Path):

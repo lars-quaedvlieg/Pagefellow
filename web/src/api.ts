@@ -109,21 +109,50 @@ const json = (method: string, body: unknown, init?: RequestInit): RequestInit =>
   ...init,
 });
 
+/** How long to wait for Pagefellow before showing what the device kept: it answers in well under a second. Not at
+ * all once a request found it can't be reached: the answer still counts if it comes. */
+export const PATIENCE_MS = 5_000;
+const LATE = Symbol("late");
+
+/**
+ * Pagefellow's `answer`; or, if Pagefellow can't be reached, what the device `kept` (if it has some). Can't
+ * be reached includes not answering: a connection that's up but leads nowhere (Wi-Fi whose internet is down)
+ * neither answers nor fails, for minutes. So after `PATIENCE_MS` without an answer the device's copy, and
+ * Pagefellow counts as offline until a request gets through (this one, or the probe: `offline/sync.ts`).
+ */
+async function answerOrKept<T>(answer: Promise<T>, kept: () => Promise<T | undefined>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const patience = connection.get().reach === "online" ? PATIENCE_MS : 0;
+  const late = new Promise<typeof LATE>((resolve) => (timer = setTimeout(() => resolve(LATE), patience)));
+  try {
+    const first = await Promise.race([answer, late]);
+    if (first !== LATE) return first;
+  } catch (error) {
+    if (!(error instanceof Offline)) throw error;
+    const value = await kept();
+    if (value === undefined) throw error;
+    return value;
+  } finally {
+    clearTimeout(timer);
+  }
+  const value = await kept();
+  if (value === undefined) return answer; // nothing to show meanwhile: wait for it
+  answer.catch(() => {}); // what it brings is still kept on the device, but nobody waits for it
+  connection.lost("offline");
+  return value;
+}
+
 /**
  * From Pagefellow, kept on this device as it arrives; when Pagefellow can't be reached, what the device
  * kept (if it has it). Only for the person (`offline.enabled`).
  */
 async function keptOr<T>(load: () => Promise<T>, keep: (value: T) => unknown, fallback: () => Promise<T | undefined>): Promise<T> {
-  try {
-    const value = await load();
-    if (offline.enabled) void keep(value);
+  if (!offline.enabled) return load();
+  const answer = load().then((value) => {
+    void keep(value);
     return value;
-  } catch (error) {
-    if (!(error instanceof Offline) || !offline.enabled) throw error;
-    const value = await fallback();
-    if (value === undefined) throw error;
-    return value;
-  }
+  });
+  return answerOrKept(answer, fallback);
 }
 
 const metaOr = <T>(key: string, load: () => Promise<T>) =>
@@ -175,17 +204,21 @@ const draftBase = (draft: Draft): Page => ({
 });
 
 export const getPage = async (path: string): Promise<Page> => {
-  try {
-    const page = await request<Page>(pageUrl(path));
+  const answer = request<Page>(pageUrl(path)).then((page) => {
     if (offline.enabled) void kept.putPage(page);
     return page;
+  });
+  if (!offline.enabled) return answer;
+  const madeHere = () => {
+    const draft = Drafts.get(path);
+    return draft?.create ? draftBase(draft) : undefined; // made offline, not sent yet
+  };
+  try {
+    return await answerOrKept(answer, async () => (await kept.page(path)) ?? madeHere());
   } catch (error) {
-    const draft = offline.enabled ? Drafts.get(path) : undefined;
-    if (error instanceof NotFound && draft?.create) return draftBase(draft); // made offline, not sent yet
-    if (!(error instanceof Offline) || !offline.enabled) throw error;
-    const page = await kept.page(path);
-    if (page) return page;
-    if (draft?.create) return draftBase(draft);
+    const made = madeHere();
+    if (error instanceof NotFound && made) return made;
+    if (!(error instanceof Offline)) throw error;
     throw new Offline("This page isn't on this device: it wasn't kept before the connection went.");
   }
 };
@@ -550,17 +583,14 @@ export const recordVisit = (path: string) => request<void>(`/api/recent/${encode
 
 /** Who's using Pagefellow. The person's app keeps Pagefellow on the device (`offline.enabled`); offline, it starts from what it kept. */
 export const getMe = async (): Promise<Me> => {
-  try {
-    const me = await request<Me>("/api/me");
+  const answer = request<Me>("/api/me").then((me) => {
     offline.enabled = !me.guest;
     if (!me.guest) void kept.putMeta("me", me);
     return me;
-  } catch (error) {
-    const me = error instanceof Offline ? await kept.meta<Me>("me") : undefined; // only the person's is ever kept
-    if (!me) throw error;
-    offline.enabled = true;
-    return me;
-  }
+  });
+  const me = await answerOrKept(answer, () => kept.meta<Me>("me")); // only the person's is ever kept
+  if (!me.guest) offline.enabled = true;
+  return me;
 };
 
 // ---- Offline: what Pagefellow has now, to fetch only what changed (`offline/sync.ts`) ------------------

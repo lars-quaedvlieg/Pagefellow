@@ -1420,6 +1420,12 @@ shows on the person's phone or computer, as a chat app's message does; a tap ope
   sends them back. Access ends a sign-in at `/cdn-cgi/access/authorized` on Pagefellow's own address,
   which sets its cookie: the service worker passes `/cdn-cgi/` by too (answered with the app, the
   person stayed signed out, 2026-12-08), and Pagefellow never serves the app there. Offline, the app asks again every 20 s, and catches up the moment one answers.
+- **A connection that leads nowhere** (Wi-Fi whose internet is down) is offline too, after 5 s: a request
+  there neither answers nor fails, for minutes, and the app stayed blank waiting for `/api/me` (2026-12-12).
+  A read that has something kept waits at most `PATIENCE_MS` (`api.ts`), then shows the device's copy and
+  counts Pagefellow as offline; once it does, reads show the copy at once. Its request goes on: if it answers,
+  what it brings is kept and Pagefellow counts as back. Writes still wait for their answer, so nothing is sent
+  twice; an editor's text is kept on the device meanwhile (drafts).
 
 ### Storage: files are the truth; SQLite indexes them, and will keep what isn't content
 Three layers, as file-first tools do (Obsidian, SilverBullet, git-backed wikis):

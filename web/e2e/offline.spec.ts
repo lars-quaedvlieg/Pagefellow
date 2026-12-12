@@ -94,6 +94,31 @@ test("offline: pages open from the device; edits and comments made offline reach
   expect(await kept(page)).toMatchObject({ drafts: 0, outbox: 0 });
 });
 
+test("a connection that leads nowhere: the app opens from the device after a few seconds, not a blank screen", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000); // the first visit keeps the whole app; coming back waits for the probe (20 s)
+  space("wifi");
+  writeFileSync(join(content, "notes", "wifi", "page.md"), "# Page\n\nKept on the phone.\n");
+  await page.goto("/notes/wifi/page");
+  const editor = page.getByRole("textbox", { name: "Page", exact: true });
+  await expect(editor).toContainText("Kept on the phone.");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(async () => (await kept(page)).pages, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+
+  // Wi-Fi whose internet is down: requests neither answer nor fail (2026-12-12: the app stayed blank, waiting).
+  await context.route("**/api/**", () => {});
+  await page.reload();
+  const reloaded = Date.now();
+  await expect(editor).toContainText("Kept on the phone.", { timeout: 15_000 });
+  expect(Date.now() - reloaded).toBeLessThan(9_000); // one wait for Pagefellow (5 s), not one for each request
+  await expect(page.getByRole("status", { name: "Connection" })).toHaveText("Offline");
+
+  await context.unrouteAll({ behavior: "ignoreErrors" }); // the internet's back: the next probe gets through
+  await expect(page.getByRole("status", { name: "Connection" })).toHaveCount(0, { timeout: 40_000 });
+});
+
 test("a page made offline is made on Pagefellow when it's back", async ({ page, context }) => {
   test.setTimeout(90_000);
   space("train");

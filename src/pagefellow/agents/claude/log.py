@@ -58,6 +58,8 @@ def doing(tool: str, given: dict) -> str:
             return "Loading tools"
         case "Skill":
             return short(f"Using the {given.get('skill') or 'a'} skill")
+        case "SendMessage":  # to another Claude session: its name says its run, if it's an agent's (`session_name`)
+            return short(f"Messaging {given.get('to') or 'another session'}")
     if tool.startswith("mcp__"):
         _, server, action = [*tool.split("__", 2), "", ""][:3]
         what = action.replace("_", " ").capitalize()

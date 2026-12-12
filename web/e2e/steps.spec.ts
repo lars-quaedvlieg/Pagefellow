@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SHORT_NAME, STATE } from "../src/brand";
+import { NAME, SHORT_NAME, STATE } from "../src/brand";
 
 // What an ask's agent did, step by step on a clock (from its log), and, while it runs, what it's
 // doing now on a clock and what its unit runs. The e2e hub runs no agents: a finished run's log is
@@ -107,23 +107,32 @@ test("an answered ask's steps: where its time went, each step on a clock", async
   await expect(steps.getByRole("listitem")).toHaveCount(3);
 });
 
-test("a message another agent sent it after its answer, and what it said back, show in its steps", async ({ page }) => {
+test("a message another agent sent it after its answer, and what it said back, show in its steps; with which agent it's from", async ({
+  page,
+}) => {
   const base = Date.now() - 5 * 60_000;
-  const message = {
+  const message = (uuid: string, s: number, name: string, body: string) => ({
     type: "user",
     isReplay: true,
     isSynthetic: true,
-    uuid: "m-1",
-    timestamp: at(base, 1),
-    origin: { kind: "peer", name: "hub: Home", body: "I'm deploying now: please don't merge into dev." },
+    uuid,
+    timestamp: at(base, s),
+    origin: { kind: "peer", name, body },
     message: { role: "user", content: "Another Claude session sent a message: …" },
-  };
+  });
+  const says = (s: number, text: string) => [
+    { type: "assistant", timestamp: at(base, s), message: { content: [{ type: "text", text }] } },
+    { type: "result", subtype: "success", result: text, written_at: at(base, s) },
+  ];
+  setUp("sender", "r-sender"); // the agent that sends it: its session's name says its run
   setUp("message", "r-message", {
     after: [
       { type: "system", subtype: "init", written_at: at(base, 0) },
-      message,
-      { type: "assistant", timestamp: at(base, 9), message: { content: [{ type: "text", text: "Noted: I'll leave dev alone." }] } },
-      { type: "result", subtype: "success", result: "Noted: I'll leave dev alone.", written_at: at(base, 9) },
+      message("m-1", 1, `${NAME}: Steps · r-sender`, "I'm deploying now: please don't merge into dev."),
+      ...says(9, "Noted: I'll leave dev alone."),
+      { type: "system", subtype: "init", written_at: at(base, 20) },
+      message("m-2", 21, "Claude sessions failing on hub", "Which run failed?"), // a terminal's: its name is all
+      ...says(25, "None of mine."),
     ],
   });
   await page.goto("/notes/steps/message");
@@ -132,10 +141,23 @@ test("a message another agent sent it after its answer, and what it said back, s
   await status.getByRole("button", { name: "Steps" }).click();
   const steps = status.getByRole("list", { name: "Steps" });
   const got = steps.getByRole("listitem").filter({ has: page.getByLabel("A message from another agent") });
-  await expect(got).toContainText("I'm deploying now: please don't merge into dev.");
-  await expect(got).toContainText("From another agent (hub: Home)"); // who from, under it
-  await expect(steps.getByRole("listitem").last()).toContainText("Noted: I'll leave dev alone."); // its answer, after it
-  await expect(steps.getByRole("listitem").last().getByLabel("The agent wrote")).toBeVisible();
+  await expect(got).toHaveCount(2);
+  await expect(got.first()).toContainText("I'm deploying now: please don't merge into dev.");
+  // Who from, under it: the agent by what it was asked, a link to its thread.
+  await expect(got.first()).toContainText("From the agent asked “how long does the install take?” on Steps");
+  const sender = got.first().getByRole("link", { name: "“how long does the install take?”" });
+  await expect(sender).toHaveAttribute("href", "/.inbox/th-r-sender/notes/steps/sender");
+  await expect(got.last()).toContainText("From another session: Claude sessions failing on hub");
+  // Each message, then what it said back: in that order.
+  const rows = await steps.getByRole("listitem").allTextContents();
+  const where = (text: string) => rows.findIndex((row) => row.includes(text));
+  const order = ["please don't merge into dev", "Noted: I'll leave dev alone.", "Which run failed?", "None of mine."].map(where);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(order[0]).toBeGreaterThan(-1);
+  await expect(steps.getByRole("listitem").filter({ hasText: "Noted: I'll leave dev alone." }).getByLabel("The agent wrote")).toBeVisible();
+  await sender.click(); // to the thread of the agent that sent it
+  await expect(page).toHaveURL(/\/\.inbox\/th-r-sender\/notes\/steps\/sender$/);
+  await expect(page.getByRole("article", { name: "Thread on Steps" })).toContainText("how long does the install take?");
 });
 
 test("a thinking ask: its think going on now is the newest step, on a clock", async ({ page }) => {

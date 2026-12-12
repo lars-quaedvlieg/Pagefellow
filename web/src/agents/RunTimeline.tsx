@@ -19,9 +19,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { getRunNow, getRunSteps, problemOf, type AgentRun, type RunNow, type RunStep, type RunSteps } from "@/api";
+import { getRunNow, getRunSteps, problemOf, type AgentRun, type RunNote, type RunNow, type RunStep, type RunSteps } from "@/api";
 import { useNow } from "@/hooks/use-now";
+import { excerpt, inboxPath } from "@/inbox/inbox";
 import { cn } from "@/lib/utils";
+import { PageLink } from "@/router";
 import { bytesOf, clockOf, groupOf, minutesOf, rowsOf, SLOW, startOf, totalsOf, withNow, WRITING_SHOWN, type Row } from "./run-timeline";
 import { isLive } from "./thread-runs";
 
@@ -350,12 +352,7 @@ function NoteRow({
           </>
         )}
       </button>
-      {note.sender && (
-        // Who it's from goes under it, as a note's figures do: the message gets the two lines a folded note shows.
-        <p className="ml-10 truncate text-muted-foreground" title={`A message from another agent (${note.sender})`}>
-          From another agent ({note.sender})
-        </p>
-      )}
+      {note.sender && <SentBy note={note} />}
       {summary && (
         // Under the note, not beside it: the note gets the width, on a phone too. What it heads: a bar for when, how many calls.
         <div className="ml-10 flex items-center gap-2">
@@ -368,6 +365,25 @@ function NoteRow({
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * Who a message is from, under it, as a note's figures are (the message gets the two lines a folded note shows): the
+ * agent by what it was asked, a link to its thread, where its session's name says its run (`sent_by`); else that name.
+ */
+function SentBy({ note }: { note: RunNote }) {
+  const by = note.sent_by;
+  if (!by) return <p className="ml-10 line-clamp-2 text-muted-foreground">From another session: {note.sender}</p>;
+  const ask = excerpt(by.ask.replace(/@agent\b[,:]?/i, ""), 80) || "its ask";
+  return (
+    <p className="ml-10 line-clamp-2 text-muted-foreground" title={`From the agent asked “${ask}” on ${by.title}`}>
+      From the agent asked{" "}
+      <PageLink to={inboxPath({ page: by.path, thread: by.thread })} className="text-foreground underline-offset-2 hover:underline">
+        “{ask}”
+      </PageLink>{" "}
+      on {by.title}
+    </p>
   );
 }
 

@@ -50,10 +50,10 @@ from pagefellow.agents import prompts
 from pagefellow.agents.launcher import Launcher
 from pagefellow.agents.program import Progress, Window
 from pagefellow.agents.prompts import ask_prompt, instructions, scheduled_prompt, unseen
-from pagefellow.agents.run import Run, RunNotFound, now
+from pagefellow.agents.run import Run, RunNotFound, now, session_name
 from pagefellow.agents.schemas import Status
 from pagefellow.agents.steps import short
-from pagefellow.brand import AGENT_HEADER, NAME, RUN_HEADER, SHORT_NAME
+from pagefellow.brand import AGENT_HEADER, RUN_HEADER, SHORT_NAME
 from pagefellow.comments import Thread, ThreadNotFound, UnknownParent, latest_after, new_id, path_to
 from pagefellow.history import Author
 from pagefellow.pages import PageNotFound
@@ -299,7 +299,7 @@ class Worker:
             )
         session = str(uuid.uuid4())
         started = self.program.command(
-            name=f"{NAME}: {due.task.name if due else page.title}",
+            name=session_name(due.task.name if due else page.title, run.id),
             session=session,
             fork=answer.session if answer and fork else None,
             choice=run.choice,

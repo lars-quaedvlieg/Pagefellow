@@ -134,6 +134,16 @@ class RunStep(BaseModel):
     failed: bool = False  # a call whose result was an error
 
 
+class NoteSender(BaseModel):
+    """The run whose agent sent a message (its session's name says, `run.run_of_session`): where it was asked."""
+
+    run: str
+    path: str  # its page
+    thread: str
+    title: str  # its page's
+    ask: str  # what it was asked (its comment; "" if that's gone)
+
+
 class RunNote(BaseModel):
     """What the agent wrote between its steps: how it's getting on (a turn's last is its answer)."""
 
@@ -142,6 +152,7 @@ class RunNote(BaseModel):
     parent: str | None
     writing: float | None = None  # the main agent's: how long its model wrote it, s (just before `at`)
     sender: str | None = None  # a message another agent sent it (its session's name), which its next notes answer
+    sent_by: NoteSender | None = None  # the run that sender is, where its name says (else: a terminal's, an older run's)
 
 
 class RunSteps(BaseModel):

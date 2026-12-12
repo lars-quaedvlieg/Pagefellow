@@ -33,8 +33,9 @@ MOVED = (
 AT_WORK = (
     "You're still at work on this conversation in {runs}. What you see of that work may look stopped or "
     "unfinished, but it goes on, and posts its own reply in its thread when it's done: leave it to that run, "
-    "and do only what you're asked here. If that changes the work, tell the run (ListAgents, then SendMessage; "
-    "say it needn't answer). To the person you're one agent: write “I'm still working on it”, not “another agent”."
+    "and do only what you're asked here. If that changes the work, tell the run (ListAgents: its session's "
+    "name ends in “· <its run>”; then SendMessage, and say it needn't answer). To the person you're one "
+    "agent: write “I'm still working on it”, not “another agent”."
 )
 
 
@@ -149,7 +150,7 @@ def _still_at_work(runs: list[Run], thread: Thread, branch: list[Comment]) -> st
     on_branch = {c.id for c in branch}
     beside = {c.id: short(c.body, 300) for c in thread.comments if c.id not in on_branch}
     each = [
-        f"for comment `{run.comment}`"
+        f"run `{run.id}`, for comment `{run.comment}`"
         + (f" on another branch of this thread, “{beside[run.comment]}”" if run.comment in beside else "")
         + (f" (now: {run.activity})" if run.activity else "")
         for run in runs

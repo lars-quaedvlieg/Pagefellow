@@ -13,6 +13,7 @@ from pagefellow.agents.processes import of_unit, tail
 from pagefellow.agents.program import AgentProgram, Asker, Choice, UnknownChoice
 from pagefellow.agents.run import CantChangeRun, RunNotFound
 from pagefellow.agents.schedules import BadSchedule, ScheduleNotFound
+from pagefellow.agents.steps import Note
 from pagefellow.api import refuse
 from pagefellow.pages import PageNotFound
 
@@ -81,8 +82,12 @@ def router(runs: "AgentRuns") -> APIRouter:
             began=steps.began,
             last=steps.last,
             steps=[schemas.RunStep.model_validate(step, from_attributes=True) for step in steps.steps.values()],
-            notes=[schemas.RunNote.model_validate(note, from_attributes=True) for note in steps.notes],
+            notes=[note_of(note) for note in steps.notes],
         )
+
+    def note_of(note: Note) -> schemas.RunNote:
+        made = schemas.RunNote.model_validate(note, from_attributes=True)
+        return made.model_copy(update={"sent_by": runs.sent_by(note.sender)}) if note.sender else made  # who it's from
 
     @api.get("/agent-runs/{run}/processes", response_model=schemas.RunNow)
     def run_processes(run: str):

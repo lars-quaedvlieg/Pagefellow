@@ -1663,6 +1663,22 @@ export interface components {
             status: ("good" | "warning" | "serious" | "critical" | "unknown") | null;
         };
         /**
+         * NoteSender
+         * @description The run whose agent sent a message (its session's name says, `run.run_of_session`): where it was asked.
+         */
+        NoteSender: {
+            /** Run */
+            run: string;
+            /** Path */
+            path: string;
+            /** Thread */
+            thread: string;
+            /** Title */
+            title: string;
+            /** Ask */
+            ask: string;
+        };
+        /**
          * OfflineIndex
          * @description What a device keeps for offline use, as it is now: it fetches only what changed since.
          */
@@ -1889,6 +1905,7 @@ export interface components {
             writing?: number | null;
             /** Sender */
             sender?: string | null;
+            sent_by?: components["schemas"]["NoteSender"] | null;
         };
         /**
          * RunNow

@@ -10,7 +10,7 @@ from typing import Any
 
 from pagefellow.agents.program import Choice
 from pagefellow.agents.schemas import Effort, Phase, Status
-from pagefellow.brand import SHORT_NAME
+from pagefellow.brand import NAME, SHORT_NAME
 
 UNFINISHED: tuple[Status, ...] = ("waiting", "cold", "limited", "queued", "running")
 OVER: tuple[Status, ...] = ("answered", "failed", "stopped", "declined")  # a helper's: what came of it goes to its lead
@@ -18,6 +18,23 @@ AT_WORK: tuple[Status, ...] = ("queued", "running")  # until it answers: a reply
 # Where a reply asking @agent on its branch reaches it: at work, or answered while its program goes on (a job it left
 # running) and its input is still open (`listens`). One agent per branch: such a reply is its, not a run of its own.
 REACHABLE = f"(status IN ({', '.join(f"'{s}'" for s in AT_WORK)}) OR (status = 'answered' AND listens = 1))"
+
+SESSION_RUN = " · "  # in a session's name, before its run (`session_name`)
+
+
+def session_name(where: str, run_id: str) -> str:
+    """The name its program's session gets (Claude Code's `--name`): where it was asked, and its run. Other sessions
+    see it (`ListAgents`), and a message it sends carries it, so its steps can say which run's agent sent it
+    (`run_of_session`). Until 2026-12-12 it was the page's alone, the same for every agent asked there: the person
+    saw "From another agent (Pagefellow: Home)" and couldn't tell which."""
+    return f"{NAME}: {where}{SESSION_RUN}{run_id}"
+
+
+def run_of_session(name: str) -> str | None:
+    """The run a session's name says it is (`session_name`); None: no run's (a terminal's, an older run's)."""
+    if not name.startswith(f"{NAME}: ") or SESSION_RUN not in name:
+        return None
+    return name.rsplit(SESSION_RUN, 1)[1].strip() or None
 
 
 @dataclass(frozen=True)

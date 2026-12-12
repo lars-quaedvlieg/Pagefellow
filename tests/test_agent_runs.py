@@ -16,7 +16,7 @@ from pagefellow.agents import claude, worker
 from pagefellow.agents.claude.log import ClaudeLog, doing
 from pagefellow.agents.config import AgentsConfig
 from pagefellow.agents.program import AgentProgram
-from pagefellow.agents.run import Run
+from pagefellow.agents.run import Run, run_of_session, session_name
 from pagefellow.agents.runs import AgentRuns, mentions_agent
 from pagefellow.agents.worker import AGENT
 from pagefellow.app import create_app
@@ -60,6 +60,8 @@ def test_what_a_run_is_doing_is_said_in_a_few_words():
     assert doing("Bash", {"command": "uv run pytest -q", "description": "Run the tests"}) == "Running: Run the tests"
     assert doing("Edit", {"file_path": "/home/someone/projects/site/src/api.py"}) == "Editing api.py"
     assert doing(f"mcp__{SHORT_NAME}__edit_page", {"path": "notes/fourier"}) == "Edit page notes/fourier"
+    to = "Pagefellow: Home · 0a1b2c3d4e5f"  # another agent's session: its name says its run
+    assert doing("SendMessage", {"to": to, "message": "Hold dev"}) == f"Messaging {to}"
     assert doing("mcp__weather__get_forecast", {"city": "x"}) == "Get forecast (weather)"
     assert doing("WebSearch", {"query": "stratego"}) == "Searching the web: stratego"
     assert len(doing("Bash", {"command": "x" * 500})) <= 100
@@ -623,8 +625,9 @@ def test_an_ask_beside_one_at_work_is_told_of_it_and_what_it_was_asked(content: 
         ask(local, thread, "@agent and make it blue", parent=answer["id"])
         wait_for(lambda: len(launcher.started) == 3)
         launcher.running.clear()
-    told = launcher.started[-1]["prompt"]
-    assert f"another run of yours, for comment `{busy['id']}` on another branch of this thread, “@agent build a button”" in told
+    told, busy_run = launcher.started[-1]["prompt"], launcher.started[-2]["run"].id
+    said = f"another run of yours, run `{busy_run}`, for comment `{busy['id']}` on another branch of this thread, “@agent build a button”"
+    assert said in told
     assert told.count("build a button") == 1  # not as a part of its own branch
 
 
@@ -834,6 +837,32 @@ def test_what_it_says_to_another_session_after_its_answer_is_not_for_the_thread_
     assert progress.results[-1] == ("Done with the build.", False)
 
 
+def test_a_message_from_another_agent_says_which_run_sent_it_by_its_sessions_name(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(answering("Done."))
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        deploy = local.post(comments_url(), json={"body": "@agent deploy the hub"}).json()
+        wait_for(lambda: len(launcher.started) == 1)
+        local.post(comments_url(), json={"body": "@agent fix the footer"})
+        wait_for(lambda: len(runs_on(local)) == 2 and all(r["status"] == "answered" for r in runs_on(local)))
+        (sender, command), (receiver, _) = ((s["run"], s["command"]) for s in launcher.started)
+        name = command[command.index("--name") + 1]  # where it was asked, and its run: other sessions see it
+        assert name == session_name("Fourier", sender.id) == f"Pagefellow: Fourier · {sender.id}" and run_of_session(name) == sender.id
+        log = tmp_path / "runs" / f"{receiver.id}.jsonl"
+
+        def got(name: str) -> dict:
+            message = {**replay(name), "isSynthetic": True, "origin": {"kind": "peer", "name": name, "body": "Hold dev."}}
+            write(log, INIT, message, *says("Okay, I'll wait.", then_calls=False), result("Okay, I'll wait."))
+            return next(n for n in local.get(f"/api/agent-runs/{receiver.id}/steps").json()["notes"] if n["sender"] == name)
+
+        ask = {"run": sender.id, "path": FOURIER, "thread": deploy["id"], "title": "Fourier", "ask": "@agent deploy the hub"}
+        found = got(name)
+        assert (found["text"], found["sent_by"]) == ("Hold dev.", ask)
+        # A terminal's session, an older run's (named after its page alone), another hub's run: who, by name only.
+        for other in ["Claude sessions failing on hub", "Pagefellow: Home", "Pagefellow: Home · 0a1b2c3d4e5f"]:
+            assert got(other)["sent_by"] is None
+    assert run_of_session("Pagefellow: A · B · 0a1b2c3d4e5f") == "0a1b2c3d4e5f"  # a title with the separator in it
+
+
 def test_after_a_restart_a_steered_run_says_nothing_twice_and_still_takes_replies(content: Path, certs: str, tmp_path: Path):
     launcher = FakeLauncher(lambda run, command: None)
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
@@ -943,7 +972,7 @@ def test_an_ask_on_another_branch_is_told_of_the_work_that_still_goes_on_and_tha
         ask(local, thread, "@agent and now?", parent=first)
         wait_for(lambda: len(comments_of(local, thread)) == 7)
     _, during, after = launcher.started
-    beside = f"another run of yours, for comment `{build['id']}` on another branch of this thread, “@agent build it”"
+    beside = f"another run of yours, run `{run['id']}`, for comment `{build['id']}` on another branch of this thread, “@agent build it”"
     assert f"{beside} (now: Still running: Build the app)" in during["prompt"]
     assert "leave it to that run" in during["prompt"] and "run of yours" not in after["prompt"]
 

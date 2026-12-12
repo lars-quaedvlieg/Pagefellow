@@ -895,8 +895,15 @@ of thumb throughout.
   thread, so the person saw neither. Now the message is a note too (`Note.sender`, the sending session's
   name; its log's `origin`, `peer_message`), with a mail icon and "From another agent (its name):", and
   what the agent wrote back is the note after it. It isn't the agent's own note: not what it's doing now.
-  **Alternative:** link it to the sending run's thread. **Why not yet:** the log names the session and its
-  process, not the run; finding the run from the process is more work than the ask needed.
+  Which agent (the same day, the person: every message said "From another agent (hub: Home)", and they
+  couldn't tell which): a session was named after its page alone (`--name`), the same for every agent asked
+  there, and the log says no more of the sender than that name and its process. Now the name ends in its run
+  (`run.session_name`, "Pagefellow: Home · 2154298735c1"), so the steps say "From the agent asked “…” on
+  Home", the ask a link to its thread (`RunNote.sent_by`, `Runs.sent_by`); a terminal's session, or a run
+  from before, by its name. Other agents see the run in the name too (`ListAgents`), and an agent told of
+  its runs still at work is told their runs, to message the right one.
+  **Alternative:** find the run from the sender's process (its systemd unit). **Why not:** only while it
+  still runs; a past run's message would lose it.
   **Alternative:** notes as a list of their own beside the steps. **Why not:** a note says what comes
   next, so the steps after it are what it's about.
 - **The model and effort** (2026-12-08, the person's ask; `claude --model`, `--effort`): with `@agent` in

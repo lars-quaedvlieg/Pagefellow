@@ -63,10 +63,23 @@ from fastapi import FastAPI
 from pagefellow.agents import CHANGED, Agents, NotAnAnswer, routes, tools
 from pagefellow.agents.config import AgentsConfig
 from pagefellow.agents.program import Asker, Choice, UnknownChoice, Window
-from pagefellow.agents.run import AT_WORK, COLUMNS, OVER, REACHABLE, UNFINISHED, CantChangeRun, Run, RunNotFound, Steer, now, run_of
+from pagefellow.agents.run import (
+    AT_WORK,
+    COLUMNS,
+    OVER,
+    REACHABLE,
+    UNFINISHED,
+    CantChangeRun,
+    Run,
+    RunNotFound,
+    Steer,
+    now,
+    run_of,
+    run_of_session,
+)
 from pagefellow.agents.schedules import Schedules
-from pagefellow.agents.schemas import AgentAsk, AgentChoice, AgentRun, Effort, Status
-from pagefellow.agents.steps import Timeline
+from pagefellow.agents.schemas import AgentAsk, AgentChoice, AgentRun, Effort, NoteSender, Status
+from pagefellow.agents.steps import Timeline, short
 from pagefellow.agents.worker import Worker, key_hash
 from pagefellow.comments import Comment, CommentStore, Origin, Thread, ThreadNotFound, parent_of, path_to
 from pagefellow.history import Author
@@ -358,6 +371,22 @@ class AgentRuns(Agents):
                 if progress:
                     return copy.deepcopy(progress.steps)
         return self.program.read_log(self.config.logs / f"{run.id}.jsonl")
+
+    def sent_by(self, name: str) -> NoteSender | None:
+        """The run whose agent sent a message, from the sending session's name (`run.session_name`): where it was
+        asked. None: no run of this hub's (another hub's, a terminal's, one from before names said the run)."""
+        run_id = run_of_session(name)
+        found = self.select("id = ?", run_id) if run_id else []
+        if not found:
+            return None
+        run = found[0]
+        try:
+            page = self.store.get(run.path)
+            thread = self.comments.thread(page.path, run.thread)
+        except (PageNotFound, ThreadNotFound):
+            return None
+        ask = next((c.body for c in thread.comments if c.id == run.comment), "")
+        return NoteSender(run=run.id, path=page.path, thread=run.thread, title=page.title, ask=short(ask, 300))
 
     # ---- The person decides ------------------------------------------------------------------------------
 

@@ -2,8 +2,10 @@
 // browser when something comes into the inbox, and the service worker shows it while the app isn't on screen
 // (`offline/notifications.js`). Each device is turned on by itself; the person's only.
 import { useEffect } from "react";
-import { addNotificationDevice, forgetNotificationDevice, NotFound, Refused, testNotification, type Schemas } from "@/api";
+import { toast } from "sonner";
+import { addNotificationDevice, forgetNotificationDevice, NotFound, problemOf, Refused, testNotification, type Schemas } from "@/api";
 import { SHORT_NAME } from "@/brand";
+import { connection } from "@/offline/connection";
 import { pathOfUrl } from "@/router";
 
 /** How it is on this device: the browser can't, the person blocked them for this site, off, or on. */
@@ -94,6 +96,44 @@ export async function keepNotifying(key: string): Promise<void> {
   if (!supported() || Notification.permission !== "granted") return;
   const made = await subscription();
   if (made && madeWith(made, key)) await addNotificationDevice(asSent(made)).catch(() => {});
+}
+
+const OFFERED = `${SHORT_NAME}-notifications-offered`; // localStorage: when this device was asked
+const OFFER_AFTER_MS = 3_000; // once the app is on screen
+
+/** Opened from its icon, as an installed app: not a tab in the browser. */
+const installedApp = () =>
+  window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+
+/**
+ * In the installed app, once per device: notifications are off until the person turns them on, which installing
+ * doesn't, and the switch is in Settings. So the app asks, a few seconds in and with a connection (turning them on
+ * needs Pagefellow). Answered either way, it doesn't ask again; Settings still has the switch.
+ */
+export function offerNotifications(key: string): void {
+  if (!supported() || !installedApp() || localStorage.getItem(OFFERED)) return;
+  setTimeout(async () => {
+    const answered = () => localStorage.setItem(OFFERED, new Date().toISOString());
+    const state = await notificationState();
+    if (state === "on") answered(); // nothing to offer, now or later
+    if (state !== "off" || connection.get().reach !== "online") return;
+    toast("Get a notification when an agent answers?", {
+      description: "Also when a guest writes or an ask fails. Settings has the switch.",
+      duration: Infinity,
+      action: {
+        label: "Turn on",
+        onClick: () => {
+          answered();
+          turnOn(key).then(
+            () => toast.success("Notifications are on for this device."),
+            (error) => toast.error(problemOf(error), { duration: 10_000 }),
+          );
+        },
+      },
+      cancel: { label: "Not now", onClick: answered },
+      onDismiss: answered,
+    });
+  }, OFFER_AFTER_MS);
 }
 
 /** What a tap on a notification opens, in the app that's open already (`open` in `offline/notifications.js`); and,

@@ -1125,6 +1125,13 @@ shows on the person's phone or computer, as a chat app's message does; a tap ope
 - **Optional, and per device.** A hub notifies only with `PAGEFELLOW_PUSH_KEY`, and each device is turned on in
   Settings, where the browser asks the person. Hubs on one state share its devices (`push_devices` in state.sqlite),
   so they share the key's file. A comment is written through one of them, so it's told once.
+- **The installed app asks, once per device** (`offerNotifications`): installing doesn't turn them on (a browser
+  asks the person only after a tap), and the switch is in Settings, so on 2026-12-12 the person had installed the
+  app and got nothing. A few seconds in, with a connection and them off: "Get a notification when an agent
+  answers?", Turn on or Not now. Answered either way, it isn't asked again there. Not in a tab: a site that asks
+  in every tab is a nuisance.
+- **A device its push service calls gone** (404, 410: cleared, or expired) is forgotten, and the log says so with
+  the address it was turned on at: until 2026-12-12 they went without a trace.
 - **Not while the app is on screen there:** the service worker shows nothing while one of its windows is visible
   (the inbox shows it); browsers let a push go unshown then, and only then. As the app comes on screen, what was
   shown goes. One notification per thread (`tag`); for a device that's away, the push service keeps only a

@@ -116,6 +116,43 @@ test("turned on in Settings, the device's subscription goes to Pagefellow; turne
   await expect(status).toHaveText("Off");
 });
 
+/** Opened from its icon on the home screen, not in a tab: the browser says it's shown `standalone`. */
+async function asInstalledApp(page: Page) {
+  await page.addInitScript(() => {
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => {
+      const list = matchMedia(query);
+      return query === "(display-mode: standalone)" ? Object.defineProperty(list, "matches", { value: true }) : list;
+    };
+  });
+}
+
+test("the installed app offers notifications once; a tab in the browser doesn't", async ({ page }) => {
+  test.setTimeout(90_000);
+  await standInBrowser(page);
+  await installed(page); // a tab
+  const offer = page.getByText("Get a notification when an agent answers?");
+  await page.waitForTimeout(4_000); // past when it would ask
+  await expect(offer).toHaveCount(0);
+
+  await asInstalledApp(page);
+  await page.reload();
+  await expect(offer).toBeVisible({ timeout: 10_000 });
+  const added = page.waitForRequest((r) => r.url().endsWith("/api/notifications/devices") && r.method() === "PUT");
+  await page.getByRole("button", { name: "Turn on" }).click();
+  expect((await added).postDataJSON().endpoint).toBe(ENDPOINT);
+  await expect(page.getByText("Notifications are on for this device.")).toBeVisible();
+
+  // Asked once: not again, also with them off again.
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("switch", { name: "Notifications on this device" }).click();
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("Off");
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await page.waitForTimeout(4_000);
+  await expect(offer).toHaveCount(0);
+});
+
 test("a message shows while the app is out of sight, not while it's on screen; a tap on one opens its thread", async ({
   page,
   context,

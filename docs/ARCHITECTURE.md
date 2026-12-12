@@ -176,7 +176,7 @@ top-level `index.md`; without one (every page in a folder), it opens the first p
 | `components/ImageViewer.tsx` | A picture full size over the page (a Plotly figure as big as the window); `lib/image-viewer.ts` opens it from anywhere. |
 | `components/PlotlyFigure.tsx`, `FigureFile.tsx` | A Plotly figure, drawn in Pagefellow's look (loads plotly.js with the first one); a figure file from `/.files/`. |
 | `components/PdfFile.tsx`, `MediaFile.tsx`, `OtherFile.tsx`, `FileBar.tsx` | Files in pages (`/file`): a PDF's pages (pdf.js, loaded with the first one), a video or sound player, text highlighted or a card to download; the bar with a file's name and its buttons. |
-| `components/ExplainerFrame.tsx` | An explainer in its sandboxed frame: the page's theme in, its height out, the figure's buttons in its corner. |
+| `components/ExplainerFrame.tsx` | An explainer in its sandboxed frame: the page's theme and the blocks' live data it asks for in, its height out, the figure's buttons in its corner. |
 | `components/PageOutline.tsx` | "On this page": the page's headings beside it on wide screens; jumps to one, marks the one being read. |
 | `components/ui/` | shadcn/ui components, generated (`npx shadcn add …`); edit sparingly. |
 | `blocks/` | Fence views: `BlockView` picks one; `CodeBlock`, `Mermaid`, `Algorithm` (```algorithm, LaTeX's algpseudocode, parsed in `algorithm.ts`), `BlockMessage`. |
@@ -189,7 +189,7 @@ top-level `index.md`; without one (every page in a folder), it opens the first p
 | `components/ConnectionBadge.tsx` | Offline, signed out (a "Sign in" button) or syncing, in the top bar; nothing while all's well. |
 | `theme.ts` | Light or dark: the theme setting, or the device's own for "System"; `useDarkMode` for code that draws its own colours. |
 | `tokens.css` | Pagefellow's colours, light and dark: the app's (`index.css`) and explainers' (the kit). |
-| `../kit/` | The kit explainers load from `/assets/kit/` (`vite.config.ts` builds it): `pagefellow.js` (theme, colours, height, math), `base.css` (plain HTML in Pagefellow's look), and D3, three.js (bundled from `three.js` here) and KaTeX, each in a folder for its version line. |
+| `../kit/` | The kit explainers load from `/assets/kit/` (`vite.config.ts` builds it): `pagefellow.js` (theme, colours, height, math, live data), `base.css` (plain HTML in Pagefellow's look), and D3, three.js (bundled from `three.js` here) and KaTeX, each in a folder for its version line. |
 
 ### The editor — `web/src/editor/`
 
@@ -570,6 +570,14 @@ of thumb throughout.
   (`{pagefellow: "theme"}`) when it changes, so the explainer isn't loaded again; the kit reports the
   height of its `<html>` (`{pagefellow: "height"}`, 60–4000 px; 450 px until it does, or the page's own
   `|600x400`). Messages are checked to come from that frame.
+- **Live data in** (2026-12-12, the person's ask: a map of the agents at work, "I really like three.js for
+  stuff like this"): an explainer has no network, so it couldn't show data that changes. Now it asks the
+  page for a block's (`pagefellow.live(name, config, fn)`, `{pagefellow: "live"}`), and the frame runs
+  that block as the page runs its own (`live.watch`, over the one `/api/live`) and sends each update in
+  (`{pagefellow: "data"}`). It's no new way in: the person's own blocks run anywhere anyway, and a
+  guest's run only if the page has that block with that config (`guests.py`), so an explainer gets
+  what a block in its page would show them. **Alternative:** a three.js view among connectors' views.
+  **Why not:** a connector ships no code (views only); an explainer is where an agent's own drawing goes.
 - **Behind Cloudflare Access:** the frame's own requests (the kit, Pagefellow's files) come from its
   sandboxed origin, so the browser counts them as another site's. Scripts, styles and images carry
   the `CF_Authorization` cookie only if it's `SameSite=None`, so both Access apps have it that way

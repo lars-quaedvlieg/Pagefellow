@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { openNew } from "./files";
 
 /** Keeps an explainer in Pagefellow, as an upload or add_image does; gives its address. */
@@ -176,4 +177,45 @@ test("every kit file the agents' guide names is there", async ({ page }) => {
   const named = [...new Set(guide.match(/\/assets\/kit\/[^\s"'`)<]+/g))].filter((path) => !path.endsWith("/"));
   expect(named.length).toBeGreaterThan(6);
   for (const path of named) expect((await page.request.get(path)).status(), path).toBe(200);
+});
+
+/** A connector as an agent writes one, whose words an explainer shows its own way. */
+const words = (greeting: string) => `
+from pagefellow.connectors import ConnectorConfig, connector
+from pagefellow.views import Note, Panel
+
+
+class WordsConfig(ConnectorConfig):
+    who: str = "world"
+
+
+@connector("words", title="Words")
+def words(config: WordsConfig) -> Panel:
+    return Panel(views=[Note(text=f"${greeting}, {config.who}")])
+`;
+
+const LIVE = `<!doctype html>
+<html lang="en">
+  <head>${KIT}</head>
+  <body>
+    <p id="said">…</p>
+    <p id="wrong"></p>
+    <script>
+      pagefellow.live("words", "who: Ada", (panel) => (said.textContent = panel ? panel.views[0].text : "none"));
+      pagefellow.live("no-such-block", "", (panel, problem) => (wrong.textContent = problem || ""));
+    </script>
+  </body>
+</html>`;
+
+test("an explainer draws a block's live data its own way, again each time it changes", async ({ page }) => {
+  const content = process.env.E2E_CONTENT!;
+  mkdirSync(join(content, ".connectors"), { recursive: true });
+  writeFileSync(join(content, ".connectors", "words.py"), words("Hello"));
+  const url = await add(page, "live.html", LIVE);
+  await openNew(page, "live-explainer", `# Live\n\n![Words, live](${url})\n`);
+  const frame = page.frameLocator('iframe[title="Words, live"]');
+  await expect(frame.locator("#said")).toHaveText("Hello, Ada", { timeout: 15_000 }); // the block isn't in the page: the person may
+  writeFileSync(join(content, ".connectors", "words.py"), words("Hi"));
+  await expect(frame.locator("#said")).toHaveText("Hi, Ada", { timeout: 15_000 }); // it changed: the explainer hears of it
+  await expect(frame.locator("#wrong")).not.toBeEmpty(); // a block Pagefellow doesn't have: why, as words
 });

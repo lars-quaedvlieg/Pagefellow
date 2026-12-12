@@ -43,7 +43,8 @@ It runs in an origin of its own, with no network:
 
 - **Nothing loads from outside.** `fetch`, XHR, WebSockets, and scripts, styles or fonts from
   anywhere but `/assets/kit/` are blocked. Put the data in the file (a `<script
-  type="application/json">` block, or a JS literal). Images: `data:` URLs, or Pagefellow's own
+  type="application/json">` block, or a JS literal), or, for data that changes, take a block's
+  (`pagefellow.live`, below). Images: `data:` URLs, or Pagefellow's own
   files (`add_image` them first, then use their `/.files/…` address).
 - **No storage, no cookies, no access to the page around it.** `localStorage`,
   `sessionStorage` and IndexedDB throw: keep state in variables.
@@ -78,6 +79,12 @@ priority, so your own CSS always wins.
 - `pagefellow.series()` — the eight series colours, in order.
 - `pagefellow.math(element)` — draws `$…$` and `$$…$$` in `element` (the whole page at load) once
   KaTeX is loaded (below). Call it after putting new text with math in the page.
+- `pagefellow.live(name, config, fn)` — a block's live data, to draw your own way (a three.js scene
+  of a connector's numbers): `fn(panel, problem)` now and each time it changes, `panel` as the
+  connector returns it (`{title, views: [...]}`, the views in `connector_guide`), `problem` a
+  sentence when it can't. `config` is the block's YAML, as a page would have it
+  (`pagefellow.live("machine-status", "show: [load]", draw)`). The page runs it as it runs its own
+  blocks; for a guest, only a block that's in the page, with that config.
 
 ### Size
 

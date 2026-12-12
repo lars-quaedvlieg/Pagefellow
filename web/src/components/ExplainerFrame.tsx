@@ -2,6 +2,8 @@ import { Code, Maximize2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { FigureActions } from "@/components/PlotlyFigure";
+import { runsHere, useBlockPage } from "@/connectors/context";
+import { live } from "@/connectors/live";
 import { useDarkMode } from "@/theme";
 
 // What the frame may do; Pagefellow serves the file with the same sandbox (`api.py`, `explainer_policy`).
@@ -21,7 +23,8 @@ interface Props {
  * An explainer (`/.files/….html`: an agent's HTML page, `src/pagefellow/explainers.md`) in a frame of its own:
  * sandboxed, in the page's light or dark (the frame's address says which at first, then a message),
  * as tall as it says it is (the kit, `kit/pagefellow.js`). Its clicks are its own; the figure's actions are
- * buttons in its corner.
+ * buttons in its corner. It may ask for a block's live data (`pagefellow.live`): the page runs that block as it
+ * runs its own (for a guest, only one the page has, `guests.py`), and sends the frame what it shows.
  */
 export function ExplainerFrame({ src, alt, height, actions }: Props) {
   const dark = useDarkMode();
@@ -35,15 +38,43 @@ export function ExplainerFrame({ src, alt, height, actions }: Props) {
   const tellTheme = () => frame.current?.contentWindow?.postMessage({ pagefellow: "theme", dark }, "*"); // its origin is its own
   useEffect(tellTheme, [dark]);
 
+  // Live data it asked for (`pagefellow.live`): kept, so the watches start again if the page's shares change.
+  const page = useBlockPage();
+  const [asked, setAsked] = useState<{ address: string; blocks: Map<string, { connector: string; source: string }> }>({
+    address: loaded.address,
+    blocks: new Map(),
+  });
+  if (asked.address !== loaded.address) setAsked({ address: loaded.address, blocks: new Map() }); // loaded again: it asks again
+
   useEffect(() => {
     const listen = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow || event.data?.pagefellow !== "height") return;
-      const height = Number(event.data.height);
-      if (Number.isFinite(height)) setTold(Math.min(Math.max(Math.ceil(height), SHORTEST), TALLEST));
+      const told = event.data;
+      if (event.source !== frame.current?.contentWindow) return;
+      if (told?.pagefellow === "height") {
+        const height = Number(told.height);
+        if (Number.isFinite(height)) setTold(Math.min(Math.max(Math.ceil(height), SHORTEST), TALLEST));
+      }
+      if (told?.pagefellow === "live" && typeof told.id === "string" && typeof told.connector === "string") {
+        const block = { connector: told.connector, source: typeof told.source === "string" ? told.source : "" };
+        setAsked((was) => ({ ...was, blocks: new Map(was.blocks).set(told.id, block) }));
+      }
     };
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
   }, []);
+
+  useEffect(() => {
+    const send = (id: string, panel: unknown, problem: string | null) =>
+      frame.current?.contentWindow?.postMessage({ pagefellow: "data", id, panel, problem }, "*");
+    const watches = [...asked.blocks].map(([id, { connector, source }]) => {
+      if (!runsHere(page, connector)) {
+        send(id, null, "Live data isn't shared");
+        return null;
+      }
+      return live.watch(connector, source, page.path, (update) => send(id, update.panel, update.problem?.message ?? null));
+    });
+    return () => watches.forEach((watch) => watch?.stop());
+  }, [asked, page]);
 
   return (
     <div className="group/explainer relative" data-explainer>

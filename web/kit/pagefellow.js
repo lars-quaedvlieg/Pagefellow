@@ -9,6 +9,9 @@
  *                      canvas, SVG and three.js; null for a name it doesn't have
  *   pagefellow.series()       the eight chart colours, in order
  *   pagefellow.math(element)  draws $…$ and $$…$$ in element (default: the page), once KaTeX is loaded
+ *   pagefellow.live(name, config, fn)  fn(panel, problem) with a block's data, now and each time it changes:
+ *                      the connector `name` with `config` (its YAML, as a block in a page has it). For a
+ *                      guest, only a block that's in the page, as it is there.
  *
  * The page says light or dark by the frame's address (#dark, #light), then by message; the explainer
  * says its height by message. Links open in a new tab: an explainer can't leave its frame.
@@ -48,6 +51,24 @@
     },
   };
   window.pagefellow = pagefellow;
+
+  // Live data: the page runs the block (as it runs its own blocks) and sends what it shows.
+  const watching = new Map();
+  pagefellow.live = (name, config, listener) => {
+    const id = `live-${watching.size + 1}`;
+    watching.set(id, listener);
+    if (parent !== window) parent.postMessage({ pagefellow: "live", id, connector: name, source: String(config ?? "") }, "*");
+    return id;
+  };
+  addEventListener("message", (event) => {
+    const told = event.data;
+    if (event.source !== parent || told?.pagefellow !== "data" || !watching.has(told.id)) return;
+    try {
+      watching.get(told.id)(told.panel ?? null, told.problem ?? null);
+    } catch (error) {
+      console.error(error);
+    }
+  });
 
   function setDark(dark) {
     root.classList.toggle("dark", dark);

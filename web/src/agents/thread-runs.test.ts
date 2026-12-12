@@ -153,4 +153,6 @@ it("one agent per branch: once it has answered, a reply still reaches it while i
   expect(latestAsk(goingOn, path)?.id).toBe("ask2");
   expect(latestAsk({ ...goingOn, steers: [{ comment: "ans2", taken: null }] }, path)?.id).toBe("ans2");
   expect(latestAsk({ ...goingOn, steers: [{ comment: "ask3", taken: null }] }, path)?.id).toBe("ask2"); // on another branch
+  const before = { ...goingOn, status: "running" as const, steers: [{ comment: "ans2", taken: null }] }; // not answered yet
+  expect(latestAsk(before, path)?.id).toBe("ask2"); // still on its ask, which the reply only adds to
 });

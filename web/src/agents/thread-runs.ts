@@ -27,9 +27,13 @@ export const atWork = (run: AgentRun) => run.status === "queued" || run.status =
  */
 export const reachable = (run: AgentRun) => atWork(run) || (run.status === "answered" && !!run.listens);
 
-/** What a run at work was asked last on the branch shown (`path`): its ask, or a reply that reached it since. */
+/**
+ * What a run at work is on, on the branch shown (`path`): its ask (a reply that reached it before its answer is part
+ * of that); once it has answered and goes on, the latest reply that reached it, which it's on now.
+ */
 export function latestAsk(run: AgentRun, path: Comment[]): Comment | null {
-  const asked = new Set([run.comment, ...(run.steers ?? []).map((steer) => steer.comment)]);
+  const since = run.status === "answered" ? (run.steers ?? []) : [];
+  const asked = new Set([run.comment, ...since.map((steer) => steer.comment)]);
   return [...path].reverse().find((comment) => asked.has(comment.id)) ?? null;
 }
 

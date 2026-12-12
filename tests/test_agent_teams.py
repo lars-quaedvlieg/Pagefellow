@@ -137,6 +137,7 @@ def test_an_agent_asks_another_with_at_agent_in_its_comment_and_answers_once_its
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
         thread = local.post(comments_url(), json={"body": "@agent write it up, and have the proof checked"}).json()["id"]
         lead = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])[0]
+        wait_for(lambda: launcher.started)  # marked running a moment before its process is started
         lead_log, lead_input = tmp_path / "runs" / f"{lead['id']}.jsonl", launcher.started[0]["input"]
         asked = mcp(local, "add_comment", {"page": FOURIER, "body": "@agent check the proof in section 2"}, key_of(launcher.started[0]))
         assert not asked["result"].get("isError"), asked

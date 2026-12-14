@@ -868,6 +868,29 @@
 .page-editor .cm-column {
   min-width: 0;
 }
+/* A block that ends a column grows to the row's height, so cards side by side end level. Each column's
+   page fills the column (CodeMirror lays its scroller out as a row, its own items at the top). */
+.page-editor .cm-column,
+.page-editor .cm-column > .cm-editor,
+.page-editor .cm-column .cm-content {
+  display: flex;
+  flex-direction: column;
+}
+.page-editor .cm-column > .cm-editor,
+.page-editor .cm-column .cm-scroller {
+  flex: 1 1 auto;
+}
+.page-editor .cm-column .cm-content {
+  align-self: stretch;
+}
+.page-editor .cm-column .cm-content > .cm-block:last-child,
+.page-editor .cm-column .cm-content > .cm-block:last-child > [data-slot="card"] {
+  flex: 1 1 auto;
+}
+.page-editor .cm-column .cm-content > .cm-block:last-child {
+  display: flex;
+  flex-direction: column;
+}
 .page-editor .cm-editor .cm-columns-source {
   border-left: 2px solid var(--border);
   padding-left: 0.75rem;

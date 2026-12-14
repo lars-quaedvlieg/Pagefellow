@@ -45,6 +45,22 @@ test("a block's number tiles go by its own width: three in a row, two in a colum
   expect(load).toBeGreaterThan(temperature!);
 });
 
+test("blocks that end columns side by side end level", async ({ page }) => {
+  const block = (show: string) => "```machine-status\nshow: [" + show + "]\n```\n";
+  writeFileSync(
+    join(content, "notes", "level-columns.md"),
+    `# Level columns\n\n::: columns\n::: column\n${block("temperature")}:::\n::: column\n${block("temperature, fan, load, memory, disk")}:::\n:::\n`,
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/notes/level-columns");
+  const cards = page.locator(".cm-column [data-slot=card]");
+  await expect(cards).toHaveCount(2);
+  await expect(page.locator(".cm-column").nth(1).getByText("Memory")).toBeVisible();
+  const [short, tall] = await Promise.all([0, 1].map(async (i) => (await cards.nth(i).boundingBox())!));
+  expect(Math.abs(short!.y + short!.height - (tall!.y + tall!.height))).toBeLessThan(2);
+  expect(short!.height).toBeGreaterThan(200); // grown: one tile alone is far shorter
+});
+
 test("without a top-level page, the root address and Home open the first page in the sidebar", async ({ page }) => {
   // As if every page were in a folder, `projects/` first: the test hub's top-level page hidden.
   await page.route("**/api/tree", async (route) => {

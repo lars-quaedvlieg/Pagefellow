@@ -10,12 +10,13 @@ import { syntaxTree } from "@codemirror/language";
 import { type EditorState, Facet } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
+import { blockInfo, type LiveBlock } from "./fence-config";
 import { focusedNow } from "./interaction";
 
 /**
  * The "/" menu: `/` at the start of a line (or after a space) lists what can go in the page — an
  * image, a file (a PDF, a video, …), a table (its size picked on a grid), columns, math, code, an algorithm, headings, lists, a quote, a
- * divider, a live block, a link to another page — narrowed as you type (`/tab`). Built on
+ * divider, a live block (its settings shown beside it), a link to another page — narrowed as you type (`/tab`). Built on
  * CodeMirror's autocompletion, so the keys are the usual ones: arrows, Enter, Escape.
  */
 
@@ -27,7 +28,7 @@ export interface SlashHandlers {
   pickIcon(at: number): void; // the page's icon (shown beside `at`)
   pages(): { path: string; title: string }[]; // to link to
   linkTo(path: string): string; // the link to a page, from this one
-  connectors(): { name: string; title: string }[]; // live blocks
+  connectors(): LiveBlock[]; // live blocks, with their settings
 }
 
 export const slashHandlers = Facet.define<SlashHandlers, SlashHandlers | null>({ combine: (values) => values[0] ?? null });
@@ -158,11 +159,12 @@ export function slashMenu(context: CompletionContext): CompletionResult | null {
   const typed = context.matchBefore(/(?:^|(?<=\s))\/[^\s/]*$/);
   if (!typed || inLiteral(context.state, typed.from)) return null;
   const handlers = context.state.facet(slashHandlers);
-  const live: Completion[] = (handlers?.connectors() ?? []).map(({ name, title }) => ({
-    label: `/${name} ${title}`,
-    displayLabel: title,
-    detail: name,
-    apply: block(`\`\`\`${name}\n\${}\n\`\`\``),
+  const live: Completion[] = (handlers?.connectors() ?? []).map((liveBlock) => ({
+    label: `/${liveBlock.name} ${liveBlock.title}`,
+    displayLabel: liveBlock.title,
+    detail: liveBlock.name,
+    info: () => blockInfo(liveBlock),
+    apply: block(`\`\`\`${liveBlock.name}\n\${}\n\`\`\``),
     section: LIVE,
   }));
   const links: Completion[] = (handlers?.pages() ?? []).map(({ path, title }) => ({

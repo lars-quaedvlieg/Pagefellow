@@ -99,3 +99,16 @@ test("on a phone, columns go one under another", async ({ page }) => {
   const [a, b] = [(await page.locator(".cm-column").first().boundingBox())!, (await page.locator(".cm-column").nth(1).boundingBox())!];
   expect(b.y).toBeGreaterThan(a.y + a.height - 1);
 });
+
+test("``` and a live block's name: its settings beside it, then offered inside it", async ({ page }) => {
+  const file = await writeIn(page, "fence-settings");
+  await page.keyboard.type("```machine-s");
+  const settings = page.getByLabel("Machine status settings");
+  await expect(settings).toContainText("show");
+  await expect(settings).toContainText("text · default /");
+  await page.getByRole("option", { name: /machine-status/ }).click(); // the name, and on into the block
+  await page.keyboard.type("di");
+  await page.getByRole("option", { name: /disk/ }).click();
+  await page.keyboard.type("/home");
+  await expect.poll(() => read(file)).toContain("```machine-status\ndisk: /home\n```");
+});

@@ -28,12 +28,17 @@ X_FIELDS = ("step", "epoch", "time", "timestamp")  # the x axis, when not chosen
 
 
 class MetricsConfig(ConnectorConfig):
-    file: str  # in the projects folder (`projects_root`), e.g. my-model/runs/7/metrics.jsonl
-    x: str | None = None  # the field along the x axis; by default step, epoch, time or timestamp, else the line number
-    y: list[str] | None = None  # the fields to chart; by default every other one with numbers
+    file: str
+    """In the projects folder (`projects_root`), e.g. my-model/runs/7/metrics.jsonl."""
+    x: str | None = None
+    """The field along the x axis; by default step, epoch, time or timestamp, else the line number."""
+    y: list[str] | None = None
+    """The fields to chart; by default every other one with numbers."""
     type: Literal["line", "area", "bar"] = "line"
-    last: int = Field(1000, ge=2, le=10_000)  # how many points the chart keeps
-    title: str | None = None  # by default the file's name
+    last: int = Field(1000, ge=2, le=10_000)
+    """How many points the chart keeps."""
+    title: str | None = None
+    """By default the file's name."""
     unit: str | None = None
 
 

@@ -19,7 +19,9 @@ HWMON = Path("/sys/class/hwmon")  # where Linux keeps its sensors, a folder per 
 
 class MachineStatusConfig(ConnectorConfig):
     show: list[Part] = ["temperature", "fan", "load", "uptime", "memory", "disk", "power"]
-    disk: str = "/"  # the filesystem whose usage `disk` shows
+    """What to show, in this order."""
+    disk: str = "/"
+    """The filesystem whose usage `disk` shows."""
 
 
 def level(value: float, warning: float, critical: float) -> Status:

@@ -9,6 +9,7 @@ import { classHighlighter, tagHighlighter, tags } from "@lezer/highlight";
 import { boldItalicKeys } from "./bold-italic";
 import { citationCompletions, citeHandlers, type CiteHandlers } from "./citations";
 import { closeFences } from "./close-fences";
+import { fenceMenu } from "./fence-config";
 import { commentHandlers, comments, type CommentHandlers } from "./comments";
 import { blockPortals, drawPage, openLink, type DrawPage, type OpenLink } from "./context";
 import { findInPage } from "./find";
@@ -114,9 +115,10 @@ export function pageEditor({
     blockPortals.of(portals),
     openLink.of(open),
     drawPage.of(drawColumn),
-    // The pop-up menus: "/" for what can go in the page, "\" for LaTeX commands in math, "@" for sources.
+    // The pop-up menus: "/" for what can go in the page, "\" for LaTeX commands in math, "@" for sources,
+    // a live block's name after ``` and its settings inside it.
     autocompletion({
-      override: [slashMenu, latexCompletions, citationCompletions],
+      override: [slashMenu, latexCompletions, citationCompletions, fenceMenu(liveBlocks)],
       icons: false,
       tooltipClass: () => "cm-menu",
       maxRenderedOptions: 60,
@@ -127,6 +129,9 @@ export function pageEditor({
     keepLit, // a `#L` line stays lit through redraws
   ];
 }
+
+/** The live blocks the person may add (a guest: none). */
+const liveBlocks = (state: EditorState) => state.facet(slashHandlers)?.connectors() ?? [];
 
 const fromFile = Annotation.define<boolean>();
 

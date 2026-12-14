@@ -31,6 +31,7 @@ from pagefellow.views import Facts, Panel, Stat, Stats
 class WeatherConfig(ConnectorConfig):
     city: str = "Lausanne"
     days: int = 3
+    """How many days ahead."""
 
 
 @connector("weather", title="Weather", refresh=600)
@@ -50,7 +51,8 @@ def weather(config: WeatherConfig) -> Panel:
   it needs nothing beyond the standard library.
 - **The config** is a `ConnectorConfig` model: its fields are the YAML keys a block can set, with
   defaults. Unknown keys are refused, so a typo in a page explains itself. The function's one
-  parameter is typed as this model.
+  parameter is typed as this model. A docstring under a field (`"""…"""` on the next line) says what
+  it's for: the editor shows it beside the key while a block is written.
 - **The docstring** (or `description=`) says what it shows; `title=` names it in Pagefellow.
 - **`refresh=`**: seconds between runs while a page shows it. Leave it out to run once per view.
 - **Errors**: raise `ConnectorError("…")` when the data can't be had (a missing file, a service

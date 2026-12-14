@@ -213,6 +213,7 @@ top-level `index.md`; without one (every page in a folder), it opens the first p
 | `outline.ts` | The page's headings from the syntax tree (not its title, nothing in code), kept current as it changes; where a heading is on screen, and scrolling one to the top. |
 | `figure.ts` | An image's size and caption, Obsidian's way (`![alt\|50%](src "caption")`): read from its alt text and title, and written by the buttons under an image being edited. |
 | `slash.ts` | The "/" menu (CodeMirror's autocompletion): what can go in the page, live blocks, links to pages; blocks land on lines of their own. The table's size comes from `TableSizePicker`. |
+| `fence-config.ts` | A live block's settings while it's written: after ``` its name (from two letters on, by start: ```c and Enter still makes C code), each with its settings beside it (key, what it takes, default, docstring, from the connector's JSON Schema); inside the block, at the start of a line, the keys not set yet. The "/" menu's live blocks show the same panel. |
 | `latex-completion.ts` | The "\\" menu in math: also in a formula still being typed (it closes the formula and re-parses to tell), never after `\\` (a line break in TeX). The page's macros first; each option drawn by KaTeX beside its name; arguments as snippet fields. Matches names by start, then by containing what's typed: not CodeMirror's fuzzy matching, noisy on short TeX names. Shares the editor's one `autocompletion()` with the "/" menu (`setup.ts`). |
 | `latex-commands.ts` | The commands offered: the common ones, written compactly (`frac{#}{#}`, `mathbb{#R}`); a test has KaTeX draw each. Not all ~900 KaTeX knows (KaTeX has no public list, and rare ones crowd the menu); `codemirror-lang-latex` has a list, but for whole LaTeX documents and under the AGPL. |
 | `bionic.ts` | Bionic reading: the start of each word in running text drawn bold (a setting; never in the Markdown). |
@@ -1331,6 +1332,11 @@ shows on the person's phone or computer, as a chat app's message does; a tap ope
   top bar's image button.
 - Blocks (table, columns, math, code, live blocks) go on lines of their own with a blank line around them,
   so they never run into a paragraph; line things (`## `, `- [ ] `) go at the start of the line.
+- **A live block's settings** show beside it in the menu (and after ``` as its name is typed,
+  `fence-config.ts`): what each key takes, its default and what it's for, from the connector's JSON Schema; a
+  field's docstring is its description (`use_attribute_docstrings`). Picking one doesn't open its settings
+  menu by itself: Enter there would then put a key in instead of a new line. Inside the block, typing at the
+  start of a line offers the keys not set yet.
 
 ### Bold and italic keys: by the syntax tree, not by wrapping text
 - **Why** (2026-12-09): Ctrl+B hid the sidebar and Ctrl+I selected the line. CodeMirror has no

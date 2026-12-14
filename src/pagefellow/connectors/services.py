@@ -13,8 +13,10 @@ UnitName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9@._:-]+$")]
 
 
 class ServicesConfig(ConnectorConfig):
-    user: list[UnitName] = []  # your user services, e.g. pagefellow
-    system: list[UnitName] = []  # system services, e.g. nginx
+    user: list[UnitName] = []
+    """Your user services, e.g. pagefellow."""
+    system: list[UnitName] = []
+    """System services, e.g. nginx."""
 
 
 PROPERTIES = "LoadState,ActiveState,SubState,ActiveEnterTimestamp,Description"

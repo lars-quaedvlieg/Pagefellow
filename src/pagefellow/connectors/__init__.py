@@ -55,9 +55,10 @@ ENTRY_POINT_GROUP = "pagefellow.connectors"
 
 
 class ConnectorConfig(BaseModel):
-    """Base for a connector's config: unknown keys are an error, so typos don't pass silently."""
+    """Base for a connector's config: unknown keys are an error, so typos don't pass silently. A field's
+    docstring (the string under it) is its description: the editor shows it while a block is written."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
 
 class ConfigError(Exception):

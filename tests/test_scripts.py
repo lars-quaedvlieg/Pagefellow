@@ -22,6 +22,7 @@ from pagefellow.views import Panel, Stat, Stats
 
 class CounterConfig(ConnectorConfig):
     start: int = 1
+    """Where it starts."""
     fail: bool = False
 
 
@@ -100,6 +101,7 @@ def test_a_file_is_described_and_runs_in_its_own_process(content: Path):
         assert isinstance(found, ScriptConnector) and scripts.connectors["counter"] is found
         assert (found.title, found.description, found.refresh, found.live) == ("Counter", "Counts, a number a second.", 1, False)
         assert set(found.schema["properties"]) == {"start", "fail"}
+        assert found.schema["properties"]["start"]["description"] == "Where it starts."  # shown while a block is written
         panel = await found.first("start: 7")
         assert panel.views[0].items[0].value == 7  # type: ignore[union-attr]
         # Refreshing: the same process sends a panel each second, until the block is closed.

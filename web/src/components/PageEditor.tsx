@@ -145,7 +145,7 @@ export function PageEditor({
     },
     pages: () => latest.current.pages.filter((p) => p.path !== latest.current.path),
     linkTo: (path) => relativeLink(latest.current.path, path),
-    connectors: () => (latest.current.guest ? [] : [...latest.current.connectors.values()].map(({ name, title }) => ({ name, title }))),
+    connectors: () => (latest.current.guest ? [] : [...latest.current.connectors.values()]),
   }));
   // A pasted URL's name: a hub page's title (linked as pages link to each other), else the web page's.
   const [links] = useState<LinkLookups>(() => ({

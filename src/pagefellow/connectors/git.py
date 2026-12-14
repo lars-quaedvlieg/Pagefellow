@@ -15,8 +15,10 @@ from pagefellow.views import Badge, Cell, Column, Facts, Link, Panel, Table, Tim
 
 
 class GitConfig(ConnectorConfig):
-    repo: str  # a folder in the projects folder (`projects_root`), e.g. pagefellow
+    repo: str
+    """A folder in the projects folder (`projects_root`), e.g. pagefellow."""
     commits: int = Field(5, ge=0, le=50)
+    """How many of the latest commits to list."""
 
 
 def open_repo(folder: str) -> pygit2.Repository:

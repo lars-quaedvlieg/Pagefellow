@@ -18,8 +18,11 @@ Part = Literal["cpu", "memory", "temperature"]
 
 class MachineChartConfig(ConnectorConfig):
     show: list[Part] = ["cpu", "memory", "temperature"]
-    every: float = Field(2, ge=0.5, le=60)  # seconds between samples
-    minutes: float = Field(10, gt=0, le=180)  # how far back the charts go
+    """The charts, in this order."""
+    every: float = Field(2, ge=0.5, le=60)
+    """Seconds between samples."""
+    minutes: float = Field(10, gt=0, le=180)
+    """How far back the charts go."""
 
 
 def busy(before, after) -> float:

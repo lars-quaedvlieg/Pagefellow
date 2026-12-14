@@ -14,7 +14,7 @@ function menu(doc: string) {
     pickIcon: () => {},
     pages: () => [{ path: "notes/pi", title: "The Pi" }],
     linkTo: (path) => path,
-    connectors: () => [{ name: "machine-status", title: "Machine status" }],
+    connectors: () => [{ name: "machine-status", title: "Machine status", description: "", config: {} }],
   });
   const state = pageState(text, { extensions });
   const result = slashMenu(new CompletionContext(state, at, false));

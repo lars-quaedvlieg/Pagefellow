@@ -71,6 +71,12 @@ def test_installed_connectors_are_discovered():
     assert {"machine-status", "services", "git"} <= set(discover())
 
 
+def test_a_config_fields_docstring_is_its_description():
+    """The editor shows it beside the key while a block is written."""
+    config = discover()["machine-status"].schema
+    assert config["properties"]["disk"]["description"] == "The filesystem whose usage `disk` shows."
+
+
 # --- the API
 
 

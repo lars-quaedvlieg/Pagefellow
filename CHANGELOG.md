@@ -22,6 +22,8 @@ The first public version.
 - Live blocks (connectors): built-in ones for the machine (`machine-status`, `machine-chart`), systemd services
   (`services`), a git repository (`git`) and files of numbers that grow (`metrics`); new ones as Python
   files in the content folder, each run in a process of its own.
+- A live block's settings while you write it: typing its name after ``` (or picking it from the "/" menu)
+  shows each key, what it takes, its default and what it's for; inside the block, the keys not set yet.
 - Sources and citations with Pandoc's syntax, references under each page.
 - An MCP server for agents on the same machine, with their changes attributed to them; pages can be locked
   for agents; explainers (an agent's interactive HTML page, sandboxed in the page).

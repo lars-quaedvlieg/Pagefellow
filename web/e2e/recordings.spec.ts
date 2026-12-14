@@ -1,5 +1,5 @@
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SHORT_NAME } from "../src/brand";
 import { BROWSER } from "./browser";
@@ -371,4 +371,63 @@ test("the app's Record shortcut opens it recording, at Home", async ({ page, req
   await panel(page).getByRole("button", { name: "Discard" }).click();
   await page.getByRole("button", { name: "Throw it away" }).click();
   await expect(panel(page)).toBeHidden();
+});
+
+// ---- Dictating: said into a comment box -----------------------------------------------------------------
+
+const dictation = (page: Page) => page.getByRole("status", { name: "Dictation" });
+
+/** Dictates into a box until the better words are in it, and stops; what Pagefellow deleted then (it keeps nothing of it). */
+async function dictate(page: Page, box: Locator, before: string) {
+  await page.getByRole("button", { name: "Dictate", exact: true }).click();
+  await expect(dictation(page)).toBeVisible();
+  await expect(box).toHaveValue(new RegExp(`^${before}Said -?\\d`), { timeout: 15_000 });
+  await expect(box).toHaveAttribute("readonly", ""); // the box is the dictation's until it's written down
+  const deleted = page.waitForResponse(
+    (response) => response.request().method() === "DELETE" && response.url().includes("/api/recordings/"),
+  );
+  await page.getByRole("button", { name: "Stop dictating" }).click();
+  await expect(dictation(page)).toBeHidden({ timeout: 15_000 });
+  await expect(box).not.toHaveAttribute("readonly");
+  const response = await deleted;
+  expect(response.status()).toBe(204);
+  expect(existsSync(join(content, ".recordings", response.url().split("/").at(-1)!))).toBe(false);
+}
+
+test("dictated into a comment: the words go where the cursor was, and nothing of it is kept", async ({ page }) => {
+  mkdirSync(join(content, "notes"), { recursive: true });
+  writeFileSync(join(content, "notes", "dictated.md"), "# Dictated\n\nThe tiles are open.\n");
+  await page.goto("/notes/dictated");
+  await page
+    .locator(".cm-content")
+    .getByText("The tiles", { exact: false })
+    .first()
+    .dblclick({ position: { x: 8, y: 8 } });
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  const box = page.getByLabel("Comment", { exact: true });
+  await box.fill("Look:");
+  await dictate(page, box, "Look: ");
+  await expect(box).toHaveValue(/^Look: Said -?\d[\s\S]*\.$/);
+  await expect(box).toBeFocused(); // typing goes on after what was said
+  await page.keyboard.type(" Right?");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.getByRole("article", { name: "Comment by Ada" })).toContainText(/Look: Said -?\d.*\. Right\?/);
+});
+
+test("the inbox's reply box takes dictation too", async ({ page }) => {
+  mkdirSync(join(content, "notes", "inbox"), { recursive: true });
+  mkdirSync(join(content, ".comments", "notes", "inbox"), { recursive: true });
+  writeFileSync(join(content, "notes", "inbox", "dictated-reply.md"), "# Dictated reply\n\nThe sum telescopes.\n");
+  const created = new Date().toISOString().replace(/\.\d+Z$/, "+00:00");
+  const author = { name: "Ada", agent: false, guest: false };
+  const thread = { id: "th-dictated", anchor: { quote: "telescopes", prefix: "The sum ", suffix: ".", start: 8 }, resolved: false };
+  const comments = [{ id: "c1-dictated", author, created, body: "Why does it telescope?" }];
+  const file = join(content, ".comments", "notes", "inbox", "dictated-reply.json");
+  writeFileSync(file, JSON.stringify({ threads: [{ ...thread, comments }] }));
+  await page.goto("/.inbox");
+  await page.getByRole("link", { name: /Why does it telescope\?/ }).click();
+  const box = page.getByRole("textbox", { name: "Reply" });
+  await dictate(page, box, "");
+  await page.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect.poll(() => JSON.parse(readFileSync(file, "utf8")).threads[0].comments.at(-1).body).toMatch(/^Said -?\d/);
 });

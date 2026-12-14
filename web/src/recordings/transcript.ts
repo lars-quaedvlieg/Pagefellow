@@ -3,7 +3,13 @@ import type { Schemas } from "@/api";
 type Piece = Schemas["RecordingPiece"];
 
 /** What Pagefellow says over a recording's connection (`pagefellow/recordings/schemas.py`). */
-export type FromHub = Schemas["RecordingHave"] | Schemas["RecordingSpeech"] | Schemas["RecordingWords"] | Piece | Schemas["RecordingMade"];
+export type FromHub =
+  | Schemas["RecordingHave"]
+  | Schemas["RecordingSpeech"]
+  | Schemas["RecordingWords"]
+  | Piece
+  | Schemas["RecordingMade"]
+  | Schemas["RecordingDictated"];
 
 /** What's been said: the pieces up to the last pause (heard live, then done better), and the words since. */
 export interface Transcript {
@@ -70,4 +76,12 @@ export function paragraphsOf({ pieces, words }: Transcript): Said[][] {
     paragraphs.at(-1)!.push({ text: words.trim(), sure: false });
   }
   return paragraphs;
+}
+
+/** The transcript as one run of text, as it goes in a box (a dictation): what's been said, and the words since. */
+export function runningText({ pieces, words }: Transcript): string {
+  return [...pieces.map((piece) => piece.text), words]
+    .map((text) => text.trim())
+    .filter(Boolean)
+    .join(" ");
 }

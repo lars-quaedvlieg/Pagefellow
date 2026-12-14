@@ -1143,6 +1143,18 @@ a corrected text, a folder it may belong in, and what in it the person's agent c
   open it. The phone has to be unlocked, with the screen on: a web app can't start recording from the lock
   screen or the background. **Alternative:** a small Android app of its own, which could (a widget, a
   notification's button), sending its sound to `POST /api/recordings/{id}/file`.
+- **Dictation: a microphone in each comment and reply box** (2026-12-14, the person's ask: "a recording button
+  to the text boxes of the inbox and comment section"). What's said goes where the cursor was, as it's said, and
+  is done better after each pause; the box is read-only until the last words are in, then it's the person's to
+  change and send. It's a recording that says so as it starts (`RecordingStart.dictation`), through the same
+  models and the same way to Pagefellow, so it waits its turn for them as any recording does. But it's never a
+  page, and nothing of it is kept: the app keeps its sound in the tab only (its text is no use once the box is
+  gone), Pagefellow sends `dictated` once it's all written down, and the app deletes it then; one whose app
+  never asks is deleted when Pagefellow next tidies, an hour after it was last touched at the earliest. The
+  text is one run, without the page's paragraphs: a pause to think isn't a new paragraph in a comment.
+  **Alternatives:** the browser's own speech recognition (Chrome's mostly sends the sound to Google's servers,
+  Firefox has none); a phone keyboard's microphone, which needs no button here, but is the keyboard maker's
+  service, and isn't there on a computer.
 - **On a phone, two round buttons under the thumb** (record, and a file from another recorder): the top bar is
   full. They stand aside where something else is docked at the bottom of the screen (`data-docked="bottom"`: the
   inbox's reply box, whose Reply they covered; 2026-12-11, the person's ask) and while the person types (the

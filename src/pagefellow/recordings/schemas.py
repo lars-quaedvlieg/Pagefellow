@@ -51,6 +51,9 @@ class RecordingMoved(BaseModel):
 class RecordingStart(BaseModel):
     type: Literal["start"] = "start"
     started: datetime  # when, with the device's time zone: the page says it as it was there
+    # Said into a box in the app (a comment, a reply): its text is for there. It never becomes a page, and
+    # nothing of it is kept once it's all written down.
+    dictation: bool = False
 
 
 class RecordingStop(BaseModel):
@@ -107,5 +110,20 @@ class RecordingMade(BaseModel):
     page: str
 
 
-FromHub = RecordingHave | RecordingSpeech | RecordingWords | RecordingPiece | RecordingMade
-MESSAGES = [RecordingStart, RecordingStop, RecordingHave, RecordingSpeech, RecordingWords, RecordingPiece, RecordingMade]
+class RecordingDictated(BaseModel):
+    """A dictation is all written down: its text is the pieces sent (`better`). The app lets go of it then."""
+
+    type: Literal["dictated"] = "dictated"
+
+
+FromHub = RecordingHave | RecordingSpeech | RecordingWords | RecordingPiece | RecordingMade | RecordingDictated
+MESSAGES = [
+    RecordingStart,
+    RecordingStop,
+    RecordingHave,
+    RecordingSpeech,
+    RecordingWords,
+    RecordingPiece,
+    RecordingMade,
+    RecordingDictated,
+]

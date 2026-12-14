@@ -256,6 +256,57 @@ def test_another_sites_page_cant_listen_in(local: TestClient):
         socket.receive_json()
 
 
+# ---- Dictations: said into a box in the app -------------------------------------------------------------
+
+
+def test_a_dictation_sends_its_text_back_and_is_never_a_page(local: TestClient, content: Path):
+    with local.websocket_connect(f"/api/recordings/{ID}/live") as socket:
+        socket.send_json({**START, "dictation": True})
+        until(socket, "have")
+        socket.send_bytes(at(0, 5, 6, 0, 7))
+        socket.send_json({"type": "stop", "samples": 6400})
+        _, before = until(socket, "dictated")
+    better = [message["text"] for message in before if message["type"] == "piece" and message["better"]]
+    assert better == ["Said 5 6.", "Said 7."]
+    assert not any(message["type"] == "made" for message in before)
+    assert local.get("/api/pages/recordings").status_code == 404  # no page, no folder for them
+    wait_for(lambda: not recorder_of(local).sessions)
+    assert not (content / ".recordings" / ID / "sound.ogg").exists()  # nothing made of it to keep
+    assert local.delete(f"/api/recordings/{ID}").status_code == 204  # the app lets go of it
+    assert not (content / ".recordings" / ID).exists()
+
+
+def test_a_dictation_whose_connection_came_back_after_its_end_still_gets_its_text(local: TestClient):
+    with local.websocket_connect(f"/api/recordings/{ID}/live") as socket:
+        socket.send_json({**START, "dictation": True})
+        socket.send_bytes(at(0, 4, 0))
+        socket.send_json({"type": "stop", "samples": 3200})
+        until(socket, "dictated")
+    wait_for(lambda: not recorder_of(local).sessions)
+    with local.websocket_connect(f"/api/recordings/{ID}/live") as socket:
+        socket.send_json(START)  # whether it's one is what it began as
+        _, before = until(socket, "dictated")
+    assert [message["text"] for message in before if message["type"] == "piece"] == ["Said 4."]
+
+
+def test_a_dictation_goes_once_its_app_has_its_text_or_never_came_back_for_it(content: Path, tmp_path: Path):
+    store, started = RecordingStore(content), datetime.fromisoformat(START["started"])
+    done = store.begin(ID, started, dictation=True)
+    done.add(said(3))
+    done.note(samples=1600, dictated=True)
+    left = store.begin("fedcba9876543210", started, dictation=True)
+    left.add(said(8, 0))
+    with TestClient(app_of(content, tmp_path, config())) as client:
+        tidy = recorder_of(client).tidy
+        wait_for(lambda: not done.folder.exists())  # Pagefellow tidies as it starts
+        now = datetime.now(UTC)
+        client.portal.call(tidy, left, now)
+        assert left.folder.exists()  # its app may come back
+        client.portal.call(tidy, left, now + timedelta(hours=2))
+        assert not left.folder.exists()
+        assert client.get("/api/pages/recordings").status_code == 404  # nothing of either became a page
+
+
 # ---- Looking after what's there ------------------------------------------------------------------------
 
 

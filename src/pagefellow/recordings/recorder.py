@@ -1,5 +1,6 @@
 """Records: takes in the sound of a recording, has it written down while it goes on, and makes its page;
-then has it written up (by Claude), where Pagefellow is set up for it (`pagefellow.recordings.write_up`).
+then has it written up (by Claude), where Pagefellow is set up for it (`pagefellow.recordings.write_up`). A
+dictation (said into a box in the app) goes the same way up to its text, which goes back to the app only.
 
 The sound on disk is what counts. The app sends it, Pagefellow writes it, and says how much it has: whatever
 goes wrong (the connection, the speech program, Pagefellow itself) goes on from there. The speech program
@@ -25,6 +26,7 @@ from pagefellow.recordings.config import RecordingsConfig
 from pagefellow.recordings.program import SpeechFailed, SpeechProgram, kill_all
 from pagefellow.recordings.schemas import (
     FromHub,
+    RecordingDictated,
     RecordingHave,
     RecordingMade,
     RecordingPiece,
@@ -51,6 +53,7 @@ GONE = 60.0  # seconds without the app before the speech program is let go (the 
 # talking now goes before it.
 CAN_WAIT = 60.0
 ABANDONED = timedelta(days=1)  # the app never came back: the page is made of what there is
+DICTATION_KEPT = timedelta(hours=1)  # … for a dictation's text: it's no use any more, and goes
 KEPT_UNLINKED = timedelta(days=7)  # a recording no page has goes after this (an undo within it brings it back)
 TIDY_EVERY = 6 * 3600.0  # seconds
 WRITE_UPS = 3  # times Pagefellow tries a write-up by itself, one each time it tidies
@@ -71,6 +74,8 @@ class Session:
         self.total = recording.about.samples  # how long it is, once it has stopped
         self.page = recording.about.page
         self.unfinished = recording.about.unfinished  # it has its page, and not all of its text
+        self.dictation = recording.about.dictation  # its text is for a box in the app: no page
+        self.dictated = recording.about.dictated  # … and it's all written down
         self.speech = RecordingSpeech(state="starting")
         self.problem: str | None = None  # why there's no text (any more)
         self.apps: list[Callable[[FromHub], None]] = []  # who's looking on (a tab; a second one after a reload)
@@ -86,7 +91,9 @@ class Session:
         send(RecordingHave(samples=self.recording.samples))
         for piece in self.pieces:
             send(piece)
-        if self.page:
+        if self.dictated:
+            send(RecordingDictated())
+        elif self.page:
             send(RecordingMade(page=self.page))
         else:
             send(self.speech)
@@ -102,7 +109,7 @@ class Session:
 
     @property
     def done(self) -> bool:
-        return self.page is not None and not self.unfinished
+        return self.dictated if self.dictation else self.page is not None and not self.unfinished
 
     def leave(self, send: Callable[[FromHub], None]) -> None:
         with contextlib.suppress(ValueError):
@@ -156,7 +163,7 @@ class Session:
             if self.recording.all_shared:
                 self.total = await self.recorder.read_shared(self.recording)
             while not self.done:
-                if not self.page and self._much_left:
+                if not self.page and not self.dictation and self._much_left:
                     await self._make_page(pages_of.TEXT_FOLLOWS, unfinished=True)
                 if await self._write_down():
                     await self._finish()
@@ -315,7 +322,13 @@ class Session:
         return self.page
 
     async def _finish(self) -> None:
-        """It's all written down: its page is made, or gets the text; and what's done with one after that."""
+        """It's all written down: its page is made, or gets the text; and what's done with one after that. A
+        dictation's app has its text then, and lets go of it (or it goes when Pagefellow next tidies)."""
+        if self.dictation:
+            self.dictated = True
+            self.recording.note(dictated=True)
+            self._tell(RecordingDictated())
+            return
         recording, text = self.recording, pages_of.text_of(self.pieces, self.problem)
         made = self.page
         if not made:
@@ -395,11 +408,11 @@ class Recorder(Recordings):
             await asyncio.gather(writing, return_exceptions=True)
         await self.program.stop()
 
-    def open(self, id_: str, started: datetime) -> Session:
-        """The recording with this id: the one being worked on, the one on disk, or a new one."""
+    def open(self, id_: str, started: datetime, dictation: bool = False) -> Session:
+        """The recording with this id: the one being worked on, the one on disk, or a new one (a dictation, or not)."""
         if session := self.sessions.get(id_):
             return session
-        recording = self.store.begin(id_, started)
+        recording = self.store.begin(id_, started, dictation)
         recording.hold()
         session = self.sessions[id_] = Session(self, recording)
         return session
@@ -413,6 +426,7 @@ class Recorder(Recordings):
         """A recording, really gone: its sound and what was written down here. A page made of it keeps its
         text, without the player."""
         recording = self.store.get(id_)
+        dictation = recording.about.dictation  # no page has one
         if writing := self._writing.get(id_):
             writing.cancel()
             await asyncio.gather(writing, return_exceptions=True)
@@ -420,7 +434,8 @@ class Recorder(Recordings):
             await session.close()
         recording.hold()
         await asyncio.to_thread(recording.delete)
-        await asyncio.to_thread(pages_of.unlink, self.pages, recording.address, self.me)
+        if not dictation:
+            await asyncio.to_thread(pages_of.unlink, self.pages, recording.address, self.me)
 
     # ---- Files from other recorders ----------------------------------------------------------------------
 
@@ -622,15 +637,19 @@ class Recorder(Recordings):
 
     async def tidy(self, recording: Recording, now: datetime | None = None) -> None:
         """Finishes a recording whose app never came back, or that Pagefellow was stopped in the middle of; and
-        removes one that no page has any more."""
+        removes one that no page has any more, and a dictation whose app has its text, or never came back for it."""
         now = now or datetime.now(UTC)
         about = recording.about
+        touched = datetime.fromtimestamp(recording.touched, UTC)
+        if about.dictation:
+            if about.dictated or now - touched > DICTATION_KEPT:
+                recording.hold()
+                await asyncio.to_thread(recording.delete)
+            return
         if about.page is None or about.unfinished:
-            files = (recording.wav, recording.shared, recording.folder / "recording.json")
-            touched = max((f.stat().st_mtime for f in files if f.exists()), default=0)
             shared = recording.all_shared
             stopped = shared or (about.samples is not None and recording.samples >= about.samples)
-            if not stopped and now - datetime.fromtimestamp(touched, UTC) < ABANDONED:
+            if not stopped and now - touched < ABANDONED:
                 return
             session = self.open(recording.id, datetime.fromisoformat(about.started))
             if recording.samples == 0 and not shared:

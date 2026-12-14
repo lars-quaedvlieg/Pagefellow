@@ -45,8 +45,9 @@ def router(recorder: "Recorder") -> APIRouter:
     @api.websocket("/recordings/{id_}/live")
     async def live(id_: str, socket: WebSocket):
         """A recording, as long as it goes on: the app says when it started, sends the sound from where
-        Pagefellow has it on, and says when it stopped; Pagefellow sends the words, and then the page. The
-        connection may break and come back: the same id is the same recording."""
+        Pagefellow has it on, and says when it stopped; Pagefellow sends the words, and then the page (or, for
+        a dictation, that it's all written down). The connection may break and come back: the same id is the
+        same recording."""
         if not same_origin(socket):
             return await socket.close(code=1008)
         await socket.accept()
@@ -63,8 +64,8 @@ def router(recorder: "Recorder") -> APIRouter:
                         outbox.put_nowait(RecordingHave(samples=await session.add(int.from_bytes(sound[:4], "little"), sound[4:])))
                     continue
                 match messages.validate_json(message["text"]):
-                    case RecordingStart(started=started) if session is None:
-                        session = recorder.open(id_, started)
+                    case RecordingStart(started=started, dictation=dictation) if session is None:
+                        session = recorder.open(id_, started, dictation)
                         session.join(outbox.put_nowait)
                     case RecordingStop(samples=samples) if session:
                         session.stop(samples)

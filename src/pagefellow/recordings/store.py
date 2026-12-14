@@ -6,7 +6,7 @@ deleting one really deletes it (the pages' git keeps everything it ever had).
 - `shared` — a file from another recorder (shared to Pagefellow, or chosen in it), until `sound.wav` is made of it.
 - `text.jsonl` — what was said, a piece a line, as the better model has it.
 - `recording.json` — when it started, how long it is once it has stopped, its page once that's made, and
-  how writing that up went (`About`).
+  how writing that up went (`About`); or that it's a dictation, said into a box in the app, and never a page.
 - `lock` — held by the hub that's working on it: dev and prod share the pages, and these.
 """
 
@@ -68,6 +68,8 @@ class About:
     tries: int = 0  # times that didn't work
     problem: str | None = None  # … and why, the last time
     place: str | None = None  # the folder Claude would put its page in, until the person says yes or no
+    dictation: bool = False  # said into a box in the app: its text goes back there, and it never becomes a page
+    dictated: bool = False  # … all of it written down and sent: nothing of it needs keeping
 
 
 class Recording:
@@ -188,6 +190,12 @@ class Recording:
                 break
         return pieces
 
+    @property
+    def touched(self) -> float:
+        """When its sound or what's known of it last changed (a timestamp); 0 if neither is there."""
+        files = (self.wav, self.shared, self.folder / "recording.json")
+        return max((file.stat().st_mtime for file in files if file.exists()), default=0)
+
     def delete(self) -> None:
         self.let_go()
         shutil.rmtree(self.folder, ignore_errors=True)
@@ -207,9 +215,10 @@ class RecordingStore:
         _ = recording.about  # RecordingNotFound if it isn't there
         return recording
 
-    def begin(self, id_: str, started: datetime) -> Recording:
+    def begin(self, id_: str, started: datetime, dictation: bool = False) -> Recording:
         """A new recording, or the one that's there (the app's connection came back). The app chooses its
-        id, so that one begun without a connection is the same one later."""
+        id, so that one begun without a connection is the same one later. Whether it's a dictation is said
+        when it begins."""
         folder = self._folder(id_)
         if not self.root.is_dir():
             self.root.mkdir(parents=True)
@@ -217,7 +226,7 @@ class RecordingStore:
         recording = Recording(folder)
         folder.mkdir(exist_ok=True)
         if not (folder / "recording.json").exists():
-            recording.note(started=started.isoformat(timespec="seconds"))
+            recording.note(started=started.isoformat(timespec="seconds"), **({"dictation": True} if dictation else {}))
         return recording
 
     def every(self) -> Iterator[Recording]:

@@ -3,7 +3,8 @@ import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { loudness } from "./recorder";
 import { forgetSounds, protect, sounds, type Part } from "./sound-store";
-import { clock, heard, localIso, NOTHING_SAID, paragraphsOf, type FromHub } from "./transcript";
+import { withSaid } from "./dictation";
+import { clock, heard, localIso, NOTHING_SAID, paragraphsOf, runningText, type FromHub } from "./transcript";
 import { Upload } from "./upload";
 
 const piece = (start: number, end: number, text: string, better = false, quiet = 0): FromHub => ({
@@ -21,6 +22,13 @@ const read = (...messages: FromHub[]) =>
   paragraphsOf(after(...messages)).map((paragraph) => paragraph.map(({ text, sure }) => (sure ? text : `(${text})`)).join(" "));
 
 describe("the transcript", () => {
+  test("as it goes in a box: one run of text, the words since the last pause at its end", () => {
+    expect(runningText(after(piece(0, 2, "Hello world.", true), piece(2, 5, ""), piece(5, 7, "And"), words("and you")))).toBe(
+      "Hello world. And and you",
+    );
+    expect(runningText(NOTHING_SAID)).toBe("");
+  });
+
   test("the better version takes the place of what was heard live, and the words since stay", () => {
     expect(read(words("helo"), words("helo word"))).toEqual(["(helo word)"]);
     expect(read(words("helo word"), piece(0, 2, "helo word"))).toEqual(["(helo word)"]);
@@ -158,15 +166,20 @@ class Socket {
 
 describe("to Pagefellow", () => {
   const have = (samples: number): FromHub => ({ type: "have", samples });
-  const start = { type: "start", started: "2026-12-10T16:40:00+01:00" };
+  const start = { type: "start", started: "2026-12-10T16:40:00+01:00", dictation: false };
   let on: { message: FromHub[]; connected: boolean[]; over: [string | null, Part[]][]; refused: string[] };
-  const upload = (parts: Part[] = [], samples = 0) =>
-    new Upload(about(samples), parts, {
-      message: (message) => on.message.push(message),
-      connected: (connected) => on.connected.push(connected),
-      over: (...over) => on.over.push(over),
-      refused: (why) => on.refused.push(why),
-    });
+  const upload = (parts: Part[] = [], samples = 0, dictation = false) =>
+    new Upload(
+      about(samples),
+      parts,
+      {
+        message: (message) => on.message.push(message),
+        connected: (connected) => on.connected.push(connected),
+        over: (...over) => on.over.push(over),
+        refused: (why) => on.refused.push(why),
+      },
+      dictation,
+    );
   const socket = () => Socket.all.at(-1)!;
 
   beforeEach(() => {
@@ -244,6 +257,22 @@ describe("to Pagefellow", () => {
     expect(socket().sent).toEqual([start, [0, 1]]);
   });
 
+  test("a dictation says it is one, keeps nothing on this device, and is over once it's all written down", async () => {
+    globalThis.indexedDB = new IDBFactory();
+    forgetSounds();
+    const going = upload([], 0, true);
+    socket().open();
+    socket().say(have(0));
+    going.add(sound(1, 2));
+    going.stop();
+    expect(socket().sent).toEqual([{ ...start, dictation: true }, [0, 1, 2], { type: "stop", samples: 2 }]);
+    socket().say(have(2));
+    socket().say({ type: "dictated" });
+    expect(on.over).toEqual([[null, []]]);
+    vi.useRealTimers();
+    expect(await sounds.all()).toEqual([]);
+  });
+
   test("Pagefellow won't have it: no use trying again", () => {
     upload();
     socket().open();
@@ -291,5 +320,16 @@ describe("the microphone's sound", () => {
 
   test("what 16 kHz can't hold is gone, rather than a tone that was never there", async () => {
     expect(level(await captured(48_000, 11_000))).toBeLessThan(0.002);
+  });
+});
+
+describe("dictating into a box", () => {
+  test("what's said goes where the cursor was, a space between where there's none; the cursor after it", () => {
+    expect(withSaid("", "Hello.", "")).toEqual({ text: "Hello.", cursor: 6 });
+    expect(withSaid("Look:", "Hello.", "")).toEqual({ text: "Look: Hello.", cursor: 12 });
+    expect(withSaid("@agent ", "Look it up.", "")).toEqual({ text: "@agent Look it up.", cursor: 18 });
+    expect(withSaid("One", "two", "three")).toEqual({ text: "One two three", cursor: 7 });
+    expect(withSaid("One\n", "two", " three")).toEqual({ text: "One\ntwo three", cursor: 7 });
+    expect(withSaid("One ", "", "three")).toEqual({ text: "One three", cursor: 4 }); // nothing said yet: the box as it was
   });
 });

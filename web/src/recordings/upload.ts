@@ -14,8 +14,9 @@ const FOR_GOOD: Record<number, string> = {
 interface Events {
   message: (message: FromHub) => void;
   connected: (connected: boolean) => void;
-  /** Its page is made, or Pagefellow can't go on with it. `rest`: the sound Pagefellow doesn't have (this
-   *  device was away for so long that Pagefellow finished without it, or Pagefellow lost the beginning). */
+  /** Its page is made (a dictation: it's all written down), or Pagefellow can't go on with it. `rest`: the sound
+   *  Pagefellow doesn't have (this device was away for so long that Pagefellow finished without it, or Pagefellow
+   *  lost the beginning). */
   over: (page: string | null, rest: Part[]) => void;
   /** Pagefellow won't have it: trying again is no use. The sound stays on this device. */
   refused: (why: string) => void;
@@ -26,7 +27,8 @@ interface Events {
 /**
  * A recording's way to Pagefellow. Sound goes in (`add`), is kept on this device, and is sent when there's a
  * connection; Pagefellow says how much it has, and that much is let go here. The connection comes back by
- * itself, and goes on from where Pagefellow is.
+ * itself, and goes on from where Pagefellow is. A dictation (said into a box) is kept in the tab only: its
+ * text is no use once the box is gone.
  */
 export class Upload {
   private socket: WebSocket | null = null;
@@ -44,6 +46,7 @@ export class Upload {
     readonly recording: KeptRecording,
     private parts: Part[], // what Pagefellow doesn't have, in order
     private on: Events,
+    private dictation = false,
   ) {
     window.addEventListener("online", this.now);
     document.addEventListener("visibilitychange", this.now);
@@ -55,7 +58,7 @@ export class Upload {
     const part = { from: this.recording.samples, sound };
     this.recording.samples += sound.length;
     this.parts.push(part);
-    void sounds.add({ ...this.recording }, part).then((kept) => kept || this.on.unkept?.());
+    if (!this.dictation) void sounds.add({ ...this.recording }, part).then((kept) => kept || this.on.unkept?.());
     this.send();
   }
 
@@ -88,7 +91,7 @@ export class Upload {
     this.have = null;
     this.stopSent = false;
     socket.onopen = () => {
-      this.tell({ type: "start", started: this.recording.started });
+      this.tell({ type: "start", started: this.recording.started, dictation: this.dictation });
     };
     socket.onmessage = (event) => this.receive(JSON.parse(event.data as string) as FromHub);
     socket.onclose = ({ code }) => {
@@ -120,13 +123,13 @@ export class Upload {
       this.have = message.samples;
       const before = this.parts.length;
       this.parts = this.parts.filter(({ from, sound }) => from + sound.length > message.samples);
-      if (this.parts.length < before) void sounds.drop(this.recording.id, this.parts[0]?.from ?? message.samples);
+      if (this.parts.length < before && !this.dictation) void sounds.drop(this.recording.id, this.parts[0]?.from ?? message.samples);
       this.send();
     }
     this.on.message(message);
-    if (message.type === "made") {
+    if (message.type === "made" || message.type === "dictated") {
       this.close();
-      this.on.over(message.page, this.parts);
+      this.on.over(message.type === "made" ? message.page : null, this.parts);
     }
   }
 

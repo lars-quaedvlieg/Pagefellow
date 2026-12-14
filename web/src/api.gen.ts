@@ -2473,6 +2473,18 @@ export interface components {
             at: string;
         };
         /**
+         * RecordingDictated
+         * @description A dictation is all written down: its text is the pieces sent (`better`). The app lets go of it then.
+         */
+        RecordingDictated: {
+            /**
+             * Type
+             * @default dictated
+             * @constant
+             */
+            type: "dictated";
+        };
+        /**
          * RecordingHave
          * @description The sound Pagefellow has, on its disk: the app sends what's after it, and may let go of what's before.
          */
@@ -2561,6 +2573,11 @@ export interface components {
              * Format: date-time
              */
             started: string;
+            /**
+             * Dictation
+             * @default false
+             */
+            dictation: boolean;
         };
         /** RecordingStop */
         RecordingStop: {

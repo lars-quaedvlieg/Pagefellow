@@ -73,6 +73,12 @@ describe("inline syntax hides unless the cursor touches it", () => {
     expect(shown("Some **bold** and _em_", 8)).toBe("Some **bold** and em"); // only what it touches
   });
 
+  test("backticks as text: escaped, or in a code span with more backticks; bare, they start code", () => {
+    expect(shown("**Type \\`\\`\\` and a name** (```ma)")).toBe("Type ``` and a name (```ma)");
+    expect(shown("**Type `` ``` `` and a name** (`` ```ma ``)")).toBe("Type  ```  and a name ( ```ma )");
+    expect(shown("**Type ``` and a name** (```ma)")).toBe("**Type  and a name** (ma)"); // what an agent once wrote
+  });
+
   test("inline math becomes a formula", () => {
     expect(shown("Euler: $e^{i\\pi}$ and \\(x\\).")).toBe("Euler: ⟨MathWidget⟩ and ⟨MathWidget⟩.");
     expect(shown("Euler: $e^{i\\pi}$.", 9)).toBe("Euler: $e^{i\\pi}$.");

@@ -137,6 +137,40 @@ def firms(config: ConnectorConfig) -> Panel:
   await expect(drawn(page.getByRole("dialog", { name: "From a connector" }))).toBeVisible();
 });
 
+test("a live connector's figure keeps what the person opened in it as new data comes in", async ({ page }) => {
+  mkdirSync(join(content, ".connectors"), { recursive: true });
+  writeFileSync(
+    join(content, ".connectors", "ticking.py"),
+    `
+import time
+
+from pagefellow.connectors import ConnectorConfig, connector
+from pagefellow.views import Panel, Plotly
+
+
+@connector("ticking", title="Ticking", refresh=1)
+def ticking(config: ConnectorConfig) -> Panel:
+    tiles = {"type": "treemap", "ids": ["all", "a", "a1", "a2", "b"], "parents": ["", "all", "a", "a", "all"],
+             "labels": ["All", "Alpha", "One", "Two", "Beta"], "values": [0, 0, 5, 4, 3 + time.time() % 2]}
+    return Panel(views=[Plotly.of_figure({"data": [tiles], "layout": {"title": {"text": "Ticking"}, "uirevision": "kept"}})])
+`,
+  );
+  writeFileSync(join(content, "fig-ticking.md"), "# Ticking\n\n```ticking\n```\n");
+  await page.goto("/fig-ticking");
+  const figure = page.getByRole("figure", { name: "Ticking" });
+  await expect(drawn(figure)).toBeVisible({ timeout: 15_000 });
+  const level = () => figure.evaluate((plot) => (plot as HTMLElement & { _fullData: { level?: string }[] })._fullData[0].level ?? "");
+  await figure
+    .locator(".slice", { hasText: "Alpha" })
+    .first()
+    .click({ position: { x: 20, y: 8 } }); // its header
+  await expect.poll(level).toBe("a");
+  const updates = () => figure.evaluate((plot) => (plot as HTMLElement & { data: { values: number[] }[] }).data[0].values[4]);
+  const before = await updates();
+  await expect.poll(updates, { timeout: 10_000 }).not.toBe(before); // new data came in
+  expect(await level()).toBe("a"); // and Alpha is still open
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 400, height: 800 }, hasTouch: true, isMobile: true });
 

@@ -190,6 +190,8 @@ def test_one_layer_deep_a_reply_goes_on_with_the_same_agent_and_stopping_the_lea
         with agents.asked_by(key_of(launcher.started[1])):  # a helper's @agent starts nothing
             agents.comments.start(FOURIER, "@agent draft section 3 for me", AGENT, None)
         agents.comments.start(FOURIER, "@agent an agent without a run's key", AGENT, None)  # nor one Pagefellow doesn't run
+        wait_for(lambda: not run_of(local, helper.id)["listens"])  # its input ends a moment after its answer
+        launcher.running.discard(helper.id)  # and its program with it
         with agents.asked_by(key_of(launcher.started[0])):  # a reply under the helper's answer: the same agent goes on
             agents.comments.reply(FOURIER, first.id, "@agent now section 2", AGENT, parent=answer["id"])
         wait_for(lambda: len(launcher.started) == 3)

@@ -67,6 +67,9 @@ AGENT = Author("Agent", agent=True)  # who answers: the name on its replies and 
 POLL_SECONDS = 5.0  # how often to look for asks made by another hub (dev), besides being woken
 FOLLOW_SECONDS = 1.0  # how often to read a running agent's log
 LINGER_SECONDS = 5.0  # how often, once it has answered but goes on (a job left running in the background)
+# How long its log stays quiet, once it has answered, before its input may end: Claude Code may take a turn by
+# itself right after its answer (a job of its ended while it wrote it), and logs that turn's start a moment later.
+QUIET_SECONDS = 3.0
 LINGER_DAYS = 1  # after a restart, answered runs this recent whose unit still runs are followed again
 ACTIVITY_EVERY = 2.0  # at most this often, tell open pages what a run is doing
 KEEP_LOGS_DAYS = 30  # a run's prompt and log (its conversation is the program's own to keep)
@@ -96,6 +99,7 @@ class Following:
     posted: int = 0  # turns' messages it posted before Pagefellow restarted, which its log is read again for
     early: float | None = None  # when a turn's message was posted that wasn't its answer: a message to it was on its way
     input_open: bool = True  # its input hasn't ended (`_close_input`, `_end_input`): a message written to it reaches it
+    heard: float = 0.0  # when its log last grew (monotonic): its input ends only once it has been quiet a moment
     # Its log is read in a thread of its own, and what it said is asked in others (routes): one at a time.
     reading: threading.Lock = field(default_factory=threading.Lock)
 
@@ -411,6 +415,8 @@ class Worker:
                 read += len(line)
                 if not whole and (progress.results or progress.replies):
                     break
+            if lines:
+                following.heard = time.monotonic()
         return offset + read, changed
 
     # ---- What it's told while it works --------------------------------------------------------------------
@@ -499,11 +505,15 @@ class Worker:
         """It has answered: once nothing goes on (no turn, no job left running, no message it took in and hasn't
         acted on, none on its way), its input ends, and its program with it. Until then a reply asking @agent on
         its branch reaches it (`listens`): one agent per branch. One statement: a reply noted before reaches it
-        first, and keeps its input open; one noted after is an ask of its own."""
+        first, and keeps its input open; one noted after is an ask of its own.
+
+        Only from `_follow`, with its whole log read and quiet a moment (`QUIET_SECONDS`): a turn it takes by
+        itself right after its answer is in the log just after it (2026-12-14, 33 ms: its input ended as the
+        answer was posted, the turn went on deaf, and a reply under the answer started a second agent)."""
         if not self.program.takes_messages or not following.input_open:
             return
         with following.reading:
-            idle = following.progress.idle()
+            idle = following.progress.idle() and time.monotonic() - following.heard >= QUIET_SECONDS
         if not idle:
             return
         state = self.runs.state
@@ -592,9 +602,9 @@ class Worker:
         return self.runs.get(run.id).status == "answered"
 
     def _post_answer(self, run: Run, text: str, following: Following) -> bool:
-        """It answered (`_answered`): its answer goes in the thread, and its input ends unless it goes on."""
+        """It answered (`_answered`): its answer goes in the thread. Its input ends once nothing goes on
+        (`_close_input`, as it's followed)."""
         following.early = None
-        self._close_input(run, following)
         try:
             self._answer(run, text)
         except (PageNotFound, ThreadNotFound):

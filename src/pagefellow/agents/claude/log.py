@@ -122,8 +122,8 @@ class Steps(Timeline):
             return True
         if kind == "system" and subtype == "task_notification":
             step = self.steps.get(f"job:{event.get('task_id')}")
-            if step and step.end is None:
-                step.end = at or self.last
+            if step and step.end is None:  # it ended, also if the log gives no time for it
+                step.end = at if at is not None else max(self.last or step.start, step.start)
                 step.output = step.output or event.get("output_file") or None
                 return True
             return False
@@ -271,7 +271,6 @@ class ClaudeLog(Progress):
     `uuid`), and what it said to one it took in while it worked: what it writes right after, before its next
     call. If that ends its turn, it's the turn's message instead (one reply, not two)."""
 
-    background: dict[str, str] = field(default_factory=dict)  # jobs it left running in the background: id → what
     answering: str | None = None  # a message it took in while it worked, that it hasn't written anything after yet
     # Its turn began with another Claude session's message (`SendMessage`), and nothing from the thread came in
     # since: what it says is for that session, not the thread (posted, it read as an answer to the person).
@@ -300,11 +299,6 @@ class ClaudeLog(Progress):
         if kind == "rate_limit_event":
             self._limits(event.get("rate_limit_info"))
             return False
-        if kind == "system" and subtype == "task_started" and event.get("is_backgrounded"):
-            self.background[str(event.get("task_id"))] = short(event.get("description") or "a job", 80)
-            return True
-        if kind == "system" and subtype == "task_notification":
-            return self.background.pop(str(event.get("task_id")), None) is not None
         if kind == "user" and event.get("isReplay"):
             taken = event.get("uuid")
             if not isinstance(taken, str):
@@ -377,7 +371,9 @@ class ClaudeLog(Progress):
         self.limited = float(resets) if reached and isinstance(resets, int | float) else None
 
     def waiting_for(self) -> str:
-        return f"Still running: {next(iter(self.background.values()))}" if self.background else ""
+        """Its steps' jobs: started in the background, or moved there as they ran past their time limit."""
+        jobs = [step.label for step in self.steps.running() if step.kind == "background"]
+        return f"Still running: {jobs[0]}" if jobs else ""
 
     def idle(self) -> bool:
         return super().idle() and self.answering is None  # a message it took in starts a turn, or goes on with one

@@ -808,7 +808,13 @@ of thumb throughout.
   reply to that and its next message are posted at the branch's end, and it stays answered (its answer can be
   gone on from; Stop stops only what it's at). Its input ends once it has answered and nothing goes on: no
   turn, no job, no message it took in and hasn't acted on, none on its way (`Worker._close_input`, one
-  statement against `runs._steer`'s). Pagefellow restarted: one whose program ended meanwhile no longer
+  statement against `runs._steer`'s). That's decided only with its whole log read, quiet for a few seconds
+  (`QUIET_SECONDS`), not as the answer is posted: on 2026-12-14 a job ended while an agent wrote its answer,
+  Claude Code took a turn by itself to tell it and logged its start 33 ms after the answer, but the input had
+  ended as the answer was posted, read only up to it; the agent worked on for twenty minutes, and the person's
+  next reply under its answer started a second one, two spinners. Jobs count from the steps (`ClaudeLog.waiting_for`):
+  besides those started in the background, a command Claude Code moves there as it runs past its time limit,
+  which says so only in its result (`backgroundTaskId`), not with a backgrounded `task_started`. Pagefellow restarted: one whose program ended meanwhile no longer
   listens (`Worker._lingering`). In the app the reply box says it reaches the agent at work, the steer shows
   "On its way" / "Read", and the status at the end names the latest thing it was asked (`thread-runs.reachable`,
   `latestAsk`); there's no "Ask separately" for it, as a question of its own would be a second agent on the

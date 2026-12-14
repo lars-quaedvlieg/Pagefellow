@@ -105,6 +105,30 @@ def test_its_log_says_which_jobs_it_left_running_and_a_turn_that_did_nothing_is_
     assert progress.results == [("Deploying.", False)]
 
 
+def test_a_command_moved_to_the_background_as_it_ran_long_is_a_job_it_left_running():
+    """Claude Code moves a command that runs past its time limit to the background: it says so in the call's
+    result (and with `task_updated`), not with a backgrounded `task_started`."""
+    progress = ClaudeLog()
+    call = {"type": "tool_use", "id": "c1", "name": "Bash", "input": {"command": "deploy/check.sh", "description": "Run every check"}}
+    moved = {
+        "type": "user",
+        "timestamp": "2026-12-14T15:10:00Z",
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "c1", "content": "…"}]},
+        "tool_use_result": {"backgroundTaskId": "t1", "backgroundOutputPath": "/tmp/t1.output", "timedOutAfterMs": 600000},
+    }
+    for event in [
+        {"type": "system", "subtype": "init", "session_id": "s-1"},
+        {"type": "assistant", "timestamp": "2026-12-14T15:00:00Z", "message": {"content": [call]}},
+        started("t1", "Run every check", background=False),
+        {"type": "system", "subtype": "task_updated", "task_id": "t1", "patch": {"is_backgrounded": True}},
+        moved,
+        result("Checking."),
+    ]:
+        progress.read(json.dumps(event))
+    assert progress.waiting_for() == "Still running: Run every check" and not progress.idle()
+    assert progress.read(json.dumps(ended("t1"))) and progress.waiting_for() == "" and progress.idle()
+
+
 # ---- Running, with a launcher that writes what Claude Code would ---------------------------------------
 
 
@@ -539,6 +563,7 @@ def test_a_report_comes_after_what_was_written_meanwhile_and_a_follow_up_to_it_i
         ask(local, going.thread, "Only for one person, please")
         write(going.log, result("Built: try it."))
         report = wait_for(lambda: (c := comments_of(local, going.thread))[3:] and c[3])
+        wait_for(lambda: not going.run["listens"])  # nothing goes on: its input ends, and its program with it
         going.ends()
         comments = comments_of(local, going.thread)
         ask(local, going.thread, "@agent it doesn't work", parent=report["id"])
@@ -684,6 +709,7 @@ def test_a_reply_asking_the_agent_while_it_works_reaches_it_and_it_says_what_it_
         write(steered.log, {**result("Built it, in blue."), "session_id": "sess-1"})
         wait_for(lambda: steered.now()["status"] == "answered")
         comments = comments_of(local, steered.thread)
+        wait_for(lambda: lines_of(steered.input)[-2:] == ["", ""])  # its input ends once its log is quiet a moment
         launcher.running.clear()
     assert [c["body"] for c in comments] == [
         "@agent build the page",
@@ -717,6 +743,7 @@ def test_a_reply_after_it_answered_is_an_ask_of_its_own_that_is_not_told_the_rep
             steered.log, replay(steered.sent["uuid"]), *says("Blue it is."), {**result("Done, in blue."), "session_id": steered.run["id"]}
         )
         wait_for(lambda: steered.now()["status"] == "answered")
+        wait_for(lambda: not steered.now()["listens"])  # its input ends a moment after its answer, and its program with it
         launcher.running.clear()
         ask(local, steered.thread, "@agent and now a footer")
         wait_for(lambda: len(launcher.started) == 2 and len(steered.bodies()) == 6)
@@ -767,6 +794,35 @@ def test_one_agent_per_branch_a_reply_after_its_answer_reaches_it_while_a_job_of
     assert {c["run"] for c in comments if c["author"]["agent"]} == {going.id}  # one agent
     command = launcher.started[1]["command"]
     assert command[command.index("--resume") + 1] == "sess-1"
+
+
+def test_a_turn_it_takes_by_itself_right_after_its_answer_keeps_its_input_open(content: Path, certs: str, tmp_path: Path):
+    """Its job ends as it writes its answer: Claude Code then takes a turn by itself, to tell it, and logs its
+    start a moment after the answer. A reply under the answer still reaches it, not a second agent."""
+    launcher = FakeLauncher(first_goes_on())
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        thread = local.post(comments_url(), json={"body": "@agent deploy it"}).json()["id"]
+        [run] = wait_for(lambda: [r for r in runs_on(local) if r["status"] == "running"])
+        log, given = tmp_path / "runs" / f"{run['id']}.jsonl", launcher.started[0]["input"]
+        prompt = json.loads(lines_of(given)[0])["uuid"]
+        write(log, INIT, replay(prompt), started("t1", "Wait for the deploy"), ended("t1"), result("Waiting for the deploy."), INIT)
+        wait_for(lambda: len(comments_of(local, thread)) == 2)
+        time.sleep(worker.QUIET_SECONDS + 2 * worker.FOLLOW_SECONDS)
+        assert runs_on(local)[0]["listens"] and lines_of(given)[-1] == ""  # its turn goes on: so does its input
+        reply = ask(local, thread, "@agent and the docs after?")
+        sent = wait_for(lambda: len(lines_of(given)) == 3 and json.loads(lines_of(given)[1]))
+        assert sent["uuid"] == worker.message_id(reply["id"]) and len(launcher.started) == 1  # it reached the one there
+        write(log, replay(sent["uuid"]), *says("Okay: the docs next."), result("Deployed, and the docs are up."))
+        wait_for(lambda: not runs_on(local)[0]["listens"])  # nothing goes on: its input ends
+        assert lines_of(given)[-2:] == ["", ""]
+        launcher.running.clear()
+    assert [c["body"] for c in comments_of(local, thread)] == [
+        "@agent deploy it",
+        "Waiting for the deploy.",
+        "@agent and the docs after?",
+        "Okay: the docs next.",
+        "Deployed, and the docs are up.",
+    ]
 
 
 def test_a_reply_on_its_way_keeps_an_answered_agents_input_open_until_it_takes_it_in(content: Path, certs: str, tmp_path: Path):

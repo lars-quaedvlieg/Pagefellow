@@ -70,8 +70,9 @@ async function serviceWorker(context: BrowserContext): Promise<Worker> {
     scope.shown = [];
     // How often it has looked at which windows are on screen, which comes before it decides to show a message.
     scope.looked = 0;
-    const matchAll = self.clients.matchAll.bind(self.clients);
-    self.clients.matchAll = async (options) => {
+    const worker = self as unknown as { clients: { matchAll: (options?: object) => Promise<unknown[]> } };
+    const matchAll = worker.clients.matchAll.bind(worker.clients);
+    worker.clients.matchAll = async (options?: object) => {
       const windows = await matchAll(options);
       scope.looked++;
       return windows;

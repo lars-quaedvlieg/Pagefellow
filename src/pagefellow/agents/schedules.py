@@ -424,9 +424,7 @@ class Schedules:
                 )
             )
         except Exception:  # no run came of it: the task keeps what it had
-            self.state.run(
-                ("UPDATE schedules SET last = ?, last_run = ? WHERE id = ?", (task.last, task.last_run, task.id))
-            )
+            self.state.run(("UPDATE schedules SET last = ?, last_run = ? WHERE id = ?", (task.last, task.last_run, task.id)))
             raise
         self.changed()
         return run

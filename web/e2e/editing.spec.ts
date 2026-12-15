@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { settled } from "./settled";
 
 const content = process.env.E2E_CONTENT!;
 
@@ -49,6 +50,7 @@ async function doubleClickWord(page: Page, root: string, word: string) {
 
 test("text in a table, a diagram or columns can be selected and copied; a click shows the Markdown", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.clock.install(); // the click's wait to show the Markdown runs when the test says
   const columns = "::: columns\n::: column\nLeft words.\n:::\n::: column\nRight words.\n:::\n:::";
   const diagram = "```mermaid\ngraph TD\n  A[Delta echo] --> B[Foxtrot]\n```";
   const file = await openNew(
@@ -62,14 +64,14 @@ test("text in a table, a diagram or columns can be selected and copied; a click 
 
   await doubleClickWord(page, ".cm-table", "charlie");
   await page.keyboard.press("Control+c");
-  await page.waitForTimeout(500); // longer than a click waits to show the Markdown
+  await page.clock.runFor(1_000); // longer than a click waits to show the Markdown
   expect(await selected()).toBe("charlie");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("charlie");
   await doubleClickWord(page, ".cm-block", "Delta");
-  await page.waitForTimeout(500);
+  await page.clock.runFor(1_000);
   expect(await selected()).toBe("Delta");
   await doubleClickWord(page, ".cm-columns", "Right");
-  await page.waitForTimeout(500);
+  await page.clock.runFor(1_000);
   expect(await selected()).toBe("Right");
   await expect(page.locator(".cm-table, .cm-block svg, .cm-columns")).toHaveCount(3); // all still drawn
 
@@ -214,12 +216,17 @@ test("Ctrl+F finds text anywhere in a long page, also parts not drawn yet", asyn
 
 test("Ctrl+F while editing: what's typed right after goes into the find bar, not into the page", async ({ page }) => {
   const markdown = "# Find\n\nSome words to find.\n";
+  await page.clock.install(); // autosave's wait runs when the test says
+  const saves: string[] = [];
+  page.on("request", (r) => r.method() === "PUT" && r.url().includes("/api/pages/") && saves.push(r.url()));
   const file = await openNew(page, "find-editing", markdown);
   await page.getByText("Some words").click();
   await page.keyboard.press("Control+f");
   await page.keyboard.type("words"); // no waiting for the bar
   await expect(page.getByLabel("Find in page")).toHaveValue("words");
   await expect(page.getByRole("status", { name: "Matches" })).toHaveText("1 of 1");
-  await page.waitForTimeout(1500); // longer than autosave takes
+  await page.clock.runFor(10_000); // far longer than autosave takes
+  await settled(page);
+  expect(saves).toEqual([]); // nothing was sent
   expect(read(file)).toBe(markdown);
 });

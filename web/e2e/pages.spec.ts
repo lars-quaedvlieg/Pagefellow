@@ -110,9 +110,10 @@ test("connector blocks show live data, and config mistakes explain themselves", 
 test("a page updates by itself when its file changes", async ({ page }) => {
   const file = join(content, "live.md");
   writeFileSync(file, "# Live\n\nFirst version.\n");
+  const connected = page.waitForResponse((r) => r.url().endsWith("/api/events")); // Pagefellow's side of the event stream
   await page.goto("/live");
   await expect(page.getByText("First version.")).toBeVisible();
-  await page.waitForTimeout(500); // the event stream is connected
+  await connected;
   writeFileSync(file, "# Live\n\nSecond version.\n");
   await expect(page.getByText("Second version.")).toBeVisible();
   // …and a new page shows up in the sidebar the same way.

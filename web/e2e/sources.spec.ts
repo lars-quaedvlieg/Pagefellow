@@ -8,8 +8,11 @@ const content = process.env.E2E_CONTENT!;
 async function pick(page: Page, name: RegExp) {
   const option = page.getByRole("option", { name });
   await expect(option).toBeVisible();
-  await page.waitForTimeout(150);
-  await option.click();
+  // Until the click has taken (the option's gone): an early one does nothing, and is made again.
+  await expect(async () => {
+    await option.click({ timeout: 1_000 });
+    await expect(option).toHaveCount(0, { timeout: 1_000 });
+  }).toPass();
 }
 
 const library = () =>

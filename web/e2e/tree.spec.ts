@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { drag } from "./drag";
+import { settled } from "./settled";
 
 const content = process.env.E2E_CONTENT!;
 const read = (path: string) => readFileSync(join(content, path), "utf8");
@@ -117,12 +118,14 @@ test("renaming a page with pages inside changes its title and address together, 
 
 test("a title typed in the page takes the address along once you're done with it; the old address still opens it", async ({ page }) => {
   writeFileSync(join(content, "first-draft.md"), "# First draft\n\nThe body.\n");
+  await page.clock.install(); // the page's timers (autosave) run when the test says
   await page.goto("/first-draft");
   const heading = page.getByRole("main").getByRole("heading", { level: 1 });
   await heading.click();
   await page.keyboard.press("End");
   await page.keyboard.type(" of the plan");
-  await page.waitForTimeout(1500); // saved meanwhile: still being typed, so it stays where it is
+  await page.clock.runFor(10_000); // saved meanwhile (well past autosave): still being typed, so it stays where it is
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
   await expect(page).toHaveURL(/\/first-draft$/);
   await page.getByText("The body.").click(); // done with the title
   await expect(page).toHaveURL(/\/first-draft-of-the-plan$/);
@@ -154,7 +157,7 @@ test("a right-click's own release picks nothing from the menu, even when it open
   await page.goto("/");
   await page.getByRole("list", { name: "Page tree" }).getByRole("link", { name: "Context box", exact: true }).click({ button: "right" });
   await expect(page.getByRole("menu")).toBeVisible();
-  await page.waitForTimeout(300);
+  await settled(page); // the release has been handled
   await expect(page.getByRole("menu")).toBeVisible(); // still open: nothing was picked
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
@@ -194,10 +197,13 @@ test.describe(() => {
     mkdirSync(join(content, "outer", "inner"), { recursive: true });
     writeFileSync(join(content, "outer", "index.md"), "# Outer\n");
     writeFileSync(join(content, "outer", "inner", "index.md"), "# Inner\n");
+    const moves: string[] = [];
+    page.on("request", (r) => r.method() === "PATCH" && moves.push(r.url()));
     await page.goto("/outer/inner/");
     const tree = page.getByRole("list", { name: "Page tree" });
     await drag(page, tree.getByRole("link", { name: "Outer", exact: true }), tree.getByRole("link", { name: "Inner", exact: true }));
-    await page.waitForTimeout(500);
+    await settled(page);
+    expect(moves).toEqual([]); // nothing was asked of Pagefellow
     expect(existsSync(join(content, "outer", "inner", "index.md"))).toBe(true);
     await expect(page.getByText(/Moved/)).toHaveCount(0);
   });

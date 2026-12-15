@@ -181,6 +181,29 @@ def test_a_task_missed_while_the_hub_was_off_comes_due_once_late(content: Path, 
     assert "runs late (the hub was off, or the task paused, at that time)" in launcher.started[0]["prompt"]
 
 
+def test_a_task_has_its_planned_time_before_its_run_exists(content: Path, certs: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The worker may start a run the moment it's added: by then the task must say when it planned it, or the run can't be told it runs late."""
+    app = make_hub(content, certs, tmp_path, FakeLauncher(answering()))
+    with TestClient(app) as local:
+        runs = app.state.agents
+        schedules = runs.schedules
+        made = local.post("/api/schedules", json={**WEEKLY, "cron": "0 9 * * *"}).json()
+        seen = []
+        add = runs.add
+
+        def add_and_look(run):
+            task = schedules.get(run.schedule)
+            seen.append((task.last_run, task.last))
+            return add(run)
+
+        monkeypatch.setattr(runs, "add", add_and_look)
+        late = datetime.fromisoformat(made["next"]) + timedelta(days=3, hours=2)
+        (run,) = schedules.come_due(late)
+        assert seen == [(run.id, made["next"])]
+        due = schedules.due_of(run)
+        assert due and due.late and due.planned == datetime.fromisoformat(made["next"])
+
+
 def test_a_task_skips_its_time_while_its_run_before_is_still_at_work(content: Path, certs: str, tmp_path: Path):
     launcher = FakeLauncher(lambda run, command: None)  # keeps going until stopped
     app = make_hub(content, certs, tmp_path, launcher)

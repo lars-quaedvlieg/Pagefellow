@@ -1,7 +1,7 @@
 import { EditorView, runScopeHandlers, WidgetType } from "@codemirror/view";
 import type { Block } from "@/blocks/block";
-import { figureKind, type FigureKind } from "@/lib/figures";
-import { viewImage } from "@/lib/image-viewer";
+import { figureKind, type FigureKind } from "@/files/figures";
+import { viewImage } from "@/files/image-viewer";
 import type { Column } from "./columns-syntax";
 import { drawPage, openLink } from "./context";
 import { focusedNow, showNow } from "./interaction";

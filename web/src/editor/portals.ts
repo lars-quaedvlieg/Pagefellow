@@ -1,5 +1,5 @@
 import type { Block } from "@/blocks/block";
-import type { FigureActions } from "@/components/PlotlyFigure";
+import type { FigureActions } from "@/files/PlotlyFigure";
 
 /** What React draws into a portal: a fenced block's view, or a Plotly figure from Pagefellow's files. */
 export type Drawn = { block: Block } | { figure: { src: string; alt: string; height: string | null; actions: FigureActions } };

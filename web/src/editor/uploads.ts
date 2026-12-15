@@ -1,6 +1,6 @@
 import { type EditorState, type Extension, Facet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType, dropCursor } from "@codemirror/view";
-import { isFileSrc } from "@/lib/figures";
+import { isFileSrc } from "@/files/figures";
 
 /**
  * Files into a page: pasted, dropped, or chosen with `/image` or `/file`. Each is uploaded (by the

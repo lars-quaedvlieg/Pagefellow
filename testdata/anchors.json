@@ -1,5 +1,5 @@
 {
-  "_about": "Where an anchor is found again (resolve), in Python (src/pagefellow/anchors.py) and in the browser (web/src/editor/anchors.ts): both run these cases.",
+  "_about": "Where an anchor is found again (resolve), in Python (src/pagefellow/comments/anchors.py) and in the browser (web/src/editor/anchors.ts): both run these cases.",
   "resolve": [
     {
       "name": "the quote, where it was",

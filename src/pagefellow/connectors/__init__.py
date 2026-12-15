@@ -27,7 +27,7 @@ async generator instead, yielding a new Panel whenever there's something new:
         async for change in watch(config.file):
             yield Panel(...)
 
-Either way Pagefellow runs a block once for everyone looking at it (`pagefellow.live`).
+Either way Pagefellow runs a block once for everyone looking at it (`pagefellow.connectors.live`).
 
 Where connectors come from:
 - a package's pyproject.toml, under the `pagefellow.connectors` entry point group (the
@@ -132,7 +132,7 @@ class Connector:
         """Run once with a parsed config: the panel it returns."""
         run = self.run
         if yields(run):
-            raise TypeError(f"connector {self.name!r} is live: use `first`, or follow it with pagefellow.live")
+            raise TypeError(f"connector {self.name!r} is live: use `first`, or follow it with pagefellow.connectors.live")
         return run(config)
 
     def updates(self, config: typing.Any) -> AsyncGenerator[Panel]:

@@ -15,7 +15,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pagefellow.agents.program import UnknownChoice
 from pagefellow.agents.schedules import BadSchedule, ScheduleNotFound
 from pagefellow.agents.schemas import ScheduledTask
-from pagefellow.mcp_server import READS, REPLACES, WRITES, agent_of, page_path
+from pagefellow.tooling import READS, REPLACES, WRITES, agent_of, page_path
 
 if TYPE_CHECKING:
     from mcp_types import ToolAnnotations

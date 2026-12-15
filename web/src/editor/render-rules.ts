@@ -1,4 +1,4 @@
-import { isFigureSrc } from "@/lib/figures";
+import { isFigureSrc } from "@/files/figures";
 import { readProperties } from "@/lib/front-matter";
 import type { EditorState, Range, SelectionRange } from "@codemirror/state";
 import { Decoration, type DecorationSet } from "@codemirror/view";

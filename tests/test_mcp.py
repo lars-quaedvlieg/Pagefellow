@@ -16,8 +16,9 @@ from pagefellow.connectors import ConnectorConfig, connector
 from pagefellow.connectors.scripts import ScriptConnectors
 from pagefellow.files import FileStore
 from pagefellow.history import AGENT_EMAIL, Author, History
-from pagefellow.mcp_server import agent_of, build
+from pagefellow.mcp_server import build
 from pagefellow.pages import PageStore
+from pagefellow.tooling import agent_of
 from pagefellow.views import Note, Panel
 
 PERSON = Author("Ada", agent=False)

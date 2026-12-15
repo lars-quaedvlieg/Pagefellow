@@ -216,7 +216,7 @@ first.
 |---|---|
 | [docs/USING.md](docs/USING.md) | Using Pagefellow: editing, links, images, history, comments, sharing, math, the sidebar |
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Every setting |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together, and every decision with the alternatives weighed |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together, and the core's decisions with the alternatives weighed; each feature's are in its folder's `README.md` |
 | [deploy/README.md](deploy/README.md) | An example of running it for good: services, a dev hub beside the live one, a tunnel |
 | [SECURITY.md](SECURITY.md) | Security, and how to report a problem |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Setting up to work on it, every check, the conventions |

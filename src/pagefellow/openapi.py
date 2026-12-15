@@ -7,9 +7,9 @@ from pathlib import Path
 
 from pydantic.json_schema import models_json_schema
 
-from pagefellow import schemas
 from pagefellow.agents.config import AgentsConfig
 from pagefellow.app import create_app
+from pagefellow.connectors import schemas
 from pagefellow.notifications.config import NotificationsConfig
 from pagefellow.recordings.config import RecordingsConfig
 from pagefellow.recordings.schemas import MESSAGES as RECORDING_MESSAGES

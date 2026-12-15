@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "react";
-import { FigureFile } from "@/components/FigureFile";
+import { FigureFile } from "@/files/FigureFile";
 import { ConnectorBlock } from "@/connectors/ConnectorBlock";
 import { useConnectors } from "@/connectors/context";
 import type { Block } from "@/blocks/block";

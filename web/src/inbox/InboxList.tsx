@@ -21,7 +21,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { problemOf, setResolved } from "@/api";
 import { SHORT_NAME } from "@/brand";
-import { branchCount } from "@/components/comments/branches";
+import { branchCount } from "@/comments/branches";
 import { PageIcon } from "@/components/PageIcon";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";

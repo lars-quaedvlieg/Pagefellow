@@ -6,8 +6,8 @@ from fastapi.testclient import TestClient
 
 from pagefellow.app import create_app
 from pagefellow.history import Author, History
+from pagefellow.history.versions import PageVersions, VersionNotFound
 from pagefellow.pages import PageStore
-from pagefellow.versions import PageVersions, VersionNotFound
 
 ADA = Author("Ada", agent=False)
 AGENT = Author("Claude Code", agent=True)

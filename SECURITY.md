@@ -42,7 +42,7 @@ itself to `127.0.0.1` reaches this port too, but the browser sends it none of Pa
 token it can send is its author's own: it gets no more than they have anyway. A sign-in that believes a
 plain header is another matter (below).
 
-**Guests.** A guest reaches an app of its own (`src/pagefellow/guests.py`) with a short list of routes, each
+**Guests.** A guest reaches an app of its own (`src/pagefellow/sharing/guests.py`) with a short list of routes, each
 checking their shares. Everything else is not there for them: settings, sharing, the MCP server, the
 history of pages they can't see, other pages' comments, recordings, agents' runs and logs. A page they
 can't see answers exactly as a page that doesn't exist. A file (`/.files/…`) is served to them only if a

@@ -7,7 +7,7 @@ import pytest
 from pagefellow.connectors import ConfigError, ConnectorError
 from pagefellow.connectors import machine_chart as pc
 from pagefellow.connectors import metrics as m
-from pagefellow.live import LiveRuns
+from pagefellow.connectors.live import LiveRuns
 from pagefellow.views import Chart, Note, Panel
 
 # --- metrics: the file as it grows

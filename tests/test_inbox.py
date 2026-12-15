@@ -7,9 +7,9 @@ from fastapi.testclient import TestClient
 from people import ADA, visitor
 from test_agent_runs import FakeLauncher, answering, make_hub, wait_for
 
-from pagefellow import api
 from pagefellow.app import create_app
 from pagefellow.comments import CommentStore, Origin
+from pagefellow.comments import routes as comments_routes
 from pagefellow.history import Author
 from pagefellow.index import Index
 from pagefellow.pages import PageStore
@@ -105,7 +105,7 @@ def test_a_thread_the_device_has_already_is_only_named(hub):
 
 
 def test_resolved_threads_only_the_latest(hub, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(api, "RESOLVED_IN_INBOX", 1)
+    monkeypatch.setattr(comments_routes, "RESOLVED_IN_INBOX", 1)
     _, local = hub
     threads = [local.post(comments_url("loose"), json={"body": f"Thread {n}"}).json() for n in range(3)]
     for thread in threads[:2]:

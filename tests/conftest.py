@@ -15,7 +15,7 @@ from pagefellow.app import create_app
 
 @pytest.fixture(autouse=True)
 def no_cloudflare(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tests never reach the real guest group at Cloudflare (`pagefellow.guest_list`), whatever the environment has."""
+    """Tests never reach the real guest group at Cloudflare (`pagefellow.sharing.guest_list`), whatever the environment has."""
     monkeypatch.delenv("PAGEFELLOW_CLOUDFLARE_TOKEN", raising=False)
 
 

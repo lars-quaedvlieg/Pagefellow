@@ -12,8 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pagefellow.app import create_app
-from pagefellow.guest_list import GuestList
 from pagefellow.sharing import Settings, Shares
+from pagefellow.sharing.guest_list import GuestList
 from pagefellow.signin import SignIn
 from pagefellow.signin.cloudflare import NOBODY, AccessConfig, CloudflareAccess, GuestGroup, GuestListError
 from pagefellow.state import State

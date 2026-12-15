@@ -11,4 +11,4 @@
 
 - [ ] Every check passes (`CONTRIBUTING.md`, "Checks")
 - [ ] Tests for the change
-- [ ] Docs where it touches them: README, `docs/USING.md`, `docs/SETTINGS.md`, a decision in `docs/ARCHITECTURE.md`, `CHANGELOG.md`
+- [ ] Docs where it touches them: README, `docs/USING.md`, `docs/SETTINGS.md`, a decision in `docs/ARCHITECTURE.md` or the feature's `README.md`, `CHANGELOG.md`

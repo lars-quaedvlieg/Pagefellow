@@ -138,7 +138,7 @@ test("an explainer can't reach Pagefellow: no API, cookies, storage, page around
     await expect(alone.locator("li").filter({ hasText: `${what}:` })).toHaveText(`${what}: blocked`);
 });
 
-const guide = readFileSync(new URL("../../src/pagefellow/explainers.md", import.meta.url), "utf8");
+const guide = readFileSync(new URL("../../src/pagefellow/files/explainers.md", import.meta.url), "utf8");
 
 test("the libraries load the way the agents' guide says, and each request carries the sign-in's cookie", async ({ page, context }) => {
   // Cloudflare's sign-in knows a visitor by a cookie like this one, and stops what comes without it. The browser

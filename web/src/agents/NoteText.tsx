@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { NOT_A_MENU } from "@/components/comments/Clamped";
+import { NOT_A_MENU } from "@/comments/Clamped";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 

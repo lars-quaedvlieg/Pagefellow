@@ -9,7 +9,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from pagefellow.app import create_app
 from pagefellow.connectors import ConnectorConfig, ConnectorError, connector
-from pagefellow.live import LiveRuns, Update
+from pagefellow.connectors.live import LiveRuns, Update
 from pagefellow.views import Note, Panel
 
 runs: list[str] = []  # what the fake connectors did, in order

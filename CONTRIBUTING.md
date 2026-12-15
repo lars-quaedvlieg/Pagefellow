@@ -95,10 +95,10 @@ The full list is in [AGENTS.md](AGENTS.md), "Conventions" and "Working". The one
   `web/src/api.ts`, and says what it does offline.
 - **The optional parts stay optional:** a hub without agents, without a sign-in or without recordings must
   keep working, and each has tests for that.
-- **Guests reach only `src/pagefellow/guests.py`.** A new route for the person goes in `api.py`; give guests one
+- **Guests reach only `src/pagefellow/sharing/guests.py`.** A new route for the person goes in `api.py`; give guests one
   only on purpose, checking their shares, with a test that they can't reach what they shouldn't.
 - **Status is always icon + word, never colour alone.** Check UI changes in both themes and at phone width.
-- **Decisions are recorded** in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), "Decisions": what was chosen,
+- **Decisions are recorded** in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), "Decisions", or in the feature's own `README.md`: what was chosen,
   the alternatives weighed and why not, with the date. A change that reverses one says so there.
 - **Plain words** in code comments, docs and messages: short sentences, common words, and why.
 - **Editor settings** come from [.editorconfig](.editorconfig): 4 spaces for Python, 2 for everything else,
@@ -141,7 +141,7 @@ The agent's own name and model, and its own address. A commit a person wrote wit
 - The description says what changed and why, how you tried it, and what you didn't check (the template
   asks).
 - Docs follow the code: the README, [docs/USING.md](docs/USING.md), [docs/SETTINGS.md](docs/SETTINGS.md)
-  and the decisions in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) where the change touches them, and a
+  and the decisions in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) or the feature's README where the change touches them, and a
   line in [CHANGELOG.md](CHANGELOG.md) under the version not yet released.
 
 Contributions are under the project's licence, MIT ([LICENSE](LICENSE)).

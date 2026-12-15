@@ -4,7 +4,6 @@ from pathlib import Path
 import pygit2
 import pytest
 
-from pagefellow.anchors import anchor_at, resolve
 from pagefellow.comments import (
     AmbiguousQuote,
     CommentStore,
@@ -15,6 +14,7 @@ from pagefellow.comments import (
     ThreadNotFound,
     latest_after,
 )
+from pagefellow.comments.anchors import anchor_at, resolve
 from pagefellow.history import Author, History
 from pagefellow.pages import PageStore
 

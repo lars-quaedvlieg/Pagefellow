@@ -4,7 +4,7 @@ import { isWithin } from "@/lib/pages";
 
 const MeContext = createContext<Me>({ guest: false, email: null, signin: null, agents: false, recordings: false, adding_in: [] });
 
-/** Who's using Pagefellow: the person (everything), or a guest (only what's shared with them: `pagefellow.guests`). */
+/** Who's using Pagefellow: the person (everything), or a guest (only what's shared with them: `pagefellow.sharing.guests`). */
 export const MeProvider = MeContext.Provider;
 export const useMe = () => useContext(MeContext);
 

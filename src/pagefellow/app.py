@@ -13,33 +13,42 @@ from pagefellow.agents.config import AgentsConfig
 from pagefellow.agents.runs import AgentRuns
 from pagefellow.brand import NAME
 from pagefellow.comments import CommentStore
+from pagefellow.comments import routes as comments_routes
 from pagefellow.connectors import Connector, discover
+from pagefellow.connectors import routes as connectors_routes
+from pagefellow.connectors.live import LiveRuns
 from pagefellow.connectors.scripts import ScriptConnectors
+from pagefellow.context import Context
 from pagefellow.etags import ETags
 from pagefellow.events import CONNECTORS_CHANGED, ContentWatcher
 from pagefellow.files import FileStore
+from pagefellow.files import routes as files_routes
 from pagefellow.front_door import FrontDoor, OtherSites
-from pagefellow.guest_list import GuestList
-from pagefellow.guests import guest_app
 from pagefellow.history import Author, History
+from pagefellow.history import routes as history_routes
+from pagefellow.history.versions import PageVersions
 from pagefellow.link_titles import LinkTitles
-from pagefellow.live import LiveRuns
 from pagefellow.notifications import Notifications
 from pagefellow.notifications.config import NotificationsConfig
 from pagefellow.notifications.push import WebPush
+from pagefellow.offline import routes as offline_routes
 from pagefellow.pages import PageStore
 from pagefellow.recordings import Recordings
 from pagefellow.recordings.config import RecordingsConfig
 from pagefellow.recordings.recorder import Recorder
 from pagefellow.recordings.store import RecordingStore
 from pagefellow.sharing import Shares
+from pagefellow.sharing import routes as sharing_routes
+from pagefellow.sharing.guest_list import GuestList
+from pagefellow.sharing.guests import guest_app
 from pagefellow.signin import SignIn
 from pagefellow.signin.config import from_environment as signin_from_environment
 from pagefellow.sources import SourceLookup, SourceStore
+from pagefellow.sources import routes as sources_routes
 from pagefellow.state import State
 from pagefellow.state import locate as locate_state
 from pagefellow.trash import keep_tidy
-from pagefellow.versions import PageVersions
+from pagefellow.trash import routes as trash_routes
 
 
 def create_app(
@@ -55,8 +64,8 @@ def create_app(
     """Pagefellow, for the person (and agents on this machine). With a sign-in (`signin`, else from the
     environment: `PAGEFELLOW_SIGNIN`; `pagefellow.signin`), `app.state.front_door` is the app for the port its traffic
     comes in on: the person gets this one, guests the routes of what's shared with them
-    (`pagefellow.front_door`, `pagefellow.guests`), and the sign-in is kept told of the people the shares name
-    (`pagefellow.guest_list`). Comments can ask @agent where Pagefellow
+    (`pagefellow.front_door`, `pagefellow.sharing.guests`), and the sign-in is kept told of the people the shares name
+    (`pagefellow.sharing.guest_list`). Comments can ask @agent where Pagefellow
     is set up for it (`agents_config`, else from the environment: `PAGEFELLOW_AGENTS`; `pagefellow.agents`), and the
     person can record where it has speech models (`recordings_config`, else `PAGEFELLOW_SPEECH`; `pagefellow.recordings`),
     and their devices get notifications where it has a key for them (`notifications_config`, else `PAGEFELLOW_PUSH_KEY`;
@@ -136,7 +145,7 @@ def create_app(
         lifespan=lifespan,
         exception_handlers=api.ERROR_HANDLERS,
     )
-    hub = api.Context(
+    hub = Context(
         store=store,
         comments=comments,
         files=files,
@@ -161,8 +170,12 @@ def create_app(
     agents.mount(app)  # before it too
     recordings.mount(app)
     notifications.mount(app)  # the person's alone: the guests' app never gets it
-    app.include_router(api.router(hub, shares, guest_list), prefix="/api")
-    app.include_router(api.files_router(hub))  # /.files/…: before the frontend, which takes every other path
+    # Each feature's routes (its folder's `routes.py`), then the core's, which end in the catch-all for unknown paths.
+    app.include_router(sharing_routes.router(hub, shares, guest_list), prefix="/api")
+    for feature in (trash_routes, comments_routes, offline_routes, history_routes, files_routes, sources_routes, connectors_routes):
+        app.include_router(feature.router(hub), prefix="/api")
+    app.include_router(api.router(hub), prefix="/api")
+    app.include_router(files_routes.files_router(hub))  # /.files/…: before the frontend, which takes every other path
     dist = web_dist or environment.web_dist()
     frontend.mount(app, dist)  # after the API: it catches every other path
     app.state.recordings = recordings

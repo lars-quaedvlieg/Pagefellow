@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 from mcp import Client
 from mcp_types import Implementation
 
-from pagefellow import api
 from pagefellow.app import create_app
 from pagefellow.comments import CommentStore
 from pagefellow.files import FileNotFound, FileStore, NotAnImage, file_kind, kind_of, links_in, stem_of
+from pagefellow.files import routes as files_routes
 from pagefellow.history import Author, History
 from pagefellow.mcp_server import build
 from pagefellow.pages import PageStore
@@ -238,7 +238,7 @@ def test_any_file_is_uploaded_with_file_and_served_as_what_it_is(client: TestCli
 
 def test_uploads_that_arent_images_or_are_too_big_are_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     assert upload(client, b"hello", "notes.txt").status_code == 415
-    monkeypatch.setattr(api, "MAX_BYTES", 10)
+    monkeypatch.setattr(files_routes, "MAX_BYTES", 10)
     assert upload(client, PNG, "dot.png").status_code == 413
     assert client.get("/.files/nothing-00000000.png").status_code == 404
 

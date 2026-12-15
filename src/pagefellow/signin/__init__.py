@@ -10,8 +10,8 @@ the one it ships with: `pagefellow.signin.cloudflare`), and Pagefellow asks it t
 
 Everything after that is Pagefellow's own, and the same for every sign-in: the person's email gets the
 whole hub, any other email the guest routes, with what's shared with it (`pagefellow.front_door`,
-`pagefellow.guests`, `pagefellow.sharing`); the sign-in is told of the shares' people after each change and every
-minute (`pagefellow.guest_list`).
+`pagefellow.sharing.guests`, `pagefellow.sharing`); the sign-in is told of the shares' people after each change and every
+minute (`pagefellow.sharing.guest_list`).
 
 As it is here, `SignIn` is a hub without one: nobody comes in from outside, and Pagefellow is the
 person's, on the machine itself. Which one a hub has is `pagefellow.signin.config` (`PAGEFELLOW_SIGNIN`); only what

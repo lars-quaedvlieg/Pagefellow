@@ -1,5 +1,5 @@
 /*
- * Pagefellow's kit for explainers (src/pagefellow/explainers.md): an explainer that loads it looks like Pagefellow, in
+ * Pagefellow's kit for explainers (src/pagefellow/files/explainers.md): an explainer that loads it looks like Pagefellow, in
  * the page's light or dark, and its frame in the page is as tall as it is. Served at /assets/kit/pagefellow.js.
  *
  *   pagefellow.dark           whether the page is dark now

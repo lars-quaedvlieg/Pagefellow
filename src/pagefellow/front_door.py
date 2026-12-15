@@ -2,7 +2,7 @@
 
 Traffic that came through Pagefellow's sign-in (`pagefellow.signin`) reaches Pagefellow on a port of its own
 (`PAGEFELLOW_PUBLIC_PORT`), served by the `FrontDoor`. Every request there is asked who it's from: the
-person's email goes to the full hub; any other to the guest routes (`pagefellow.guests`), which only show
+person's email goes to the full hub; any other to the guest routes (`pagefellow.sharing.guests`), which only show
 what's shared with that email; one the sign-in doesn't vouch for is refused, never taken for the
 person. Agents and tools on the machine itself keep using the local port, as the person.
 
@@ -78,7 +78,7 @@ def from_another_site(asked: Headers) -> bool:
 class OtherSites:
     """What another site open in the same browser can't do here, though the browser sends the sign-in's
     cookie along with its requests (`SameSite=None`, which explainers' frames need: "Explainers" in
-    docs/ARCHITECTURE.md): change anything (every method but GET, HEAD and OPTIONS), open a WebSocket,
+    files/README.md): change anything (every method but GET, HEAD and OPTIONS), open a WebSocket,
     or show Pagefellow in a frame of its own, where a click meant for its page lands on a button of
     Pagefellow's. On both ports: on the person's own, a page in a browser on the machine is another site too.
 

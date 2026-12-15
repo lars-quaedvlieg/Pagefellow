@@ -1,7 +1,7 @@
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { markdownParser, mathTex, type Source } from "./markdown";
 import { safeHref } from "@/lib/safe-href";
-import { isFigureSrc } from "@/lib/figures";
+import { isFigureSrc } from "@/files/figures";
 import { citationElement, citedParts, onCitationClicks, type Cites } from "./citation-view";
 import { sizeOf, titleText } from "./figure";
 import { renderMath, type Macros } from "./math";

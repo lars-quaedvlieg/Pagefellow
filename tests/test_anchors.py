@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from pagefellow.anchors import Anchor, anchor_at, follow, resolve
+from pagefellow.comments.anchors import Anchor, anchor_at, follow, resolve
 
 CASES = json.loads((Path(__file__).parent.parent / "testdata" / "anchors.json").read_text())["resolve"]
 

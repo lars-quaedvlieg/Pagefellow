@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import type { ChartTokens } from "./chart-tokens";
-import { figureKind, figureTitle, isFigureSrc, isFileSrc } from "./figures";
+import { figureKind, figureTitle, isFigureSrc, isFileSrc } from "@/files/figures";
 import { divergingScale, figureHeight, hubFigure, sequentialScale, type FigureJson } from "./plotly-theme";
 
 // Figures as plotly.py 7 writes them (testdata/figures: Plotly Express and graph_objects).

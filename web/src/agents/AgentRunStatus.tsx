@@ -26,8 +26,8 @@ import {
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { type AgentHelper, type AgentRun, type Comment, getRunHelpers, problemOf, type RunAction } from "@/api";
-import { ThreadLink } from "@/components/comments/BranchParts";
-import { NOT_A_MENU } from "@/components/comments/Clamped";
+import { ThreadLink } from "@/comments/BranchParts";
+import { NOT_A_MENU } from "@/comments/Clamped";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useNow } from "@/hooks/use-now";

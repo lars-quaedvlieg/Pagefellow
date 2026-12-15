@@ -2,7 +2,7 @@ import { CalendarCheck, CalendarClock, CircleAlert, MessagesSquare, Pause, Play,
 import { useState } from "react";
 import { toast } from "sonner";
 import { changeSchedule, deleteSchedule, problemOf, runSchedule, type ScheduledTask } from "@/api";
-import { Clamped } from "@/components/comments/Clamped";
+import { Clamped } from "@/comments/Clamped";
 import { RenderedMarkdown } from "@/components/RenderedMarkdown";
 import {
   AlertDialog,

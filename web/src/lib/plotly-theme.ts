@@ -1,6 +1,6 @@
 import type { Layout, Template } from "plotly.js-dist-min";
 import type { ChartTokens } from "./chart-tokens";
-import { figureTitle } from "./figures";
+import { figureTitle } from "@/files/figures";
 
 /**
  * Plotly figures in Pagefellow's look (`PlotlyFigure` draws them). A figure as plotly.py saves it

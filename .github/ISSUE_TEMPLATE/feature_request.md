@@ -13,4 +13,4 @@ labels: enhancement
 **What you do now instead**
 
 
-<!-- docs/ARCHITECTURE.md, "Decisions", may already say why something is the way it is: say if your idea changes one of them. -->
+<!-- docs/ARCHITECTURE.md, "Decisions" (and each feature's README), may already say why something is the way it is: say if your idea changes one of them. -->

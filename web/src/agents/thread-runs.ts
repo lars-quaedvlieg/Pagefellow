@@ -1,5 +1,5 @@
 import type { AgentAsk, AgentChoice, AgentRun, Comment, Thread } from "@/api";
-import { pathTo } from "@/components/comments/branches";
+import { pathTo } from "@/comments/branches";
 
 // A thread's asks of @agent: how far they are as Pagefellow tells of it, and what they mean for its
 // comments: what a follow-up runs with, and which answers can be gone on from.

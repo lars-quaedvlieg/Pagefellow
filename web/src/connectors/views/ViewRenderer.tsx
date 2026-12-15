@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CodeBlock } from "@/blocks/CodeBlock";
 import { formatNumber } from "@/lib/format";
-import { viewImage } from "@/lib/image-viewer";
+import { viewImage } from "@/files/image-viewer";
 import { cn } from "@/lib/utils";
 import { CellView } from "./CellView";
 import { PlotlyView } from "./PlotlyView";

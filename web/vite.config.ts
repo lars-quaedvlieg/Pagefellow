@@ -52,7 +52,7 @@ function emojibase(): Plugin {
 }
 
 /**
- * The kit explainers load (`kit/`; how to use it: `src/pagefellow/explainers.md`), served by Pagefellow at
+ * The kit explainers load (`kit/`; how to use it: `src/pagefellow/files/explainers.md`), served by Pagefellow at
  * `/assets/kit/…`: Pagefellow's colours (`src/tokens.css`), look and runtime, and the libraries
  * explainers may use, each in a folder named for its version line (`d3@7`), so an explainer made
  * today keeps working until that line is dropped. In the build, and by `npm run dev`.
@@ -126,7 +126,7 @@ function kit(): Plugin {
 }
 
 /**
- * What pdf.js fetches as it draws a PDF (`components/PdfFile.tsx`), served by Pagefellow at
+ * What pdf.js fetches as it draws a PDF (`src/files/PdfFile.tsx`), served by Pagefellow at
  * `/assets/pdfjs/…`: the standard fonts a PDF may use without embedding them, character maps for
  * Chinese, Japanese and Korean text, colour profiles, and the WebAssembly image decoders. In the
  * build, and by `npm run dev`.

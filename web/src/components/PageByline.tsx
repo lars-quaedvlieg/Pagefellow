@@ -2,7 +2,7 @@ import { Sparkles } from "lucide-react";
 import { type ReactNode, useCallback } from "react";
 import { getHistory, type Page } from "@/api";
 import { Byline } from "@/components/Byline";
-import { aiRole, changeVerb } from "@/components/history/labels";
+import { aiRole, changeVerb } from "@/history/labels";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useResource } from "@/hooks/use-resource";
 import { formatDateTime, timeAgo } from "@/lib/format";

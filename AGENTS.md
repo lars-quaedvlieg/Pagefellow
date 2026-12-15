@@ -1,8 +1,13 @@
 # Pagefellow — notes for coding agents
 
 The notes for any coding agent working on this repository (Claude Code reads them through `CLAUDE.md`).
-How the code fits together and why: `docs/ARCHITECTURE.md`. Read it before larger changes. Setting up
-and every check: `CONTRIBUTING.md`.
+How the code fits together and why: `docs/ARCHITECTURE.md`, and each feature's `README.md` in its folder.
+Read them before larger changes. Setting up and every check: `CONTRIBUTING.md`.
+
+**The code is laid out by feature** (`docs/ARCHITECTURE.md`, "How the code is laid out"): a feature keeps
+what it needs in a folder of its own, named the same on the server (`src/pagefellow/<feature>/`: `__init__.py`,
+`routes.py`, `schemas.py`, `tools.py`, `README.md`) and in the app (`web/src/<feature>/`). Working on a feature,
+start in its folder and its README; the core (pages, folders, the index, the app's frame) is at the top of both.
 
 ## Working
 
@@ -12,10 +17,10 @@ and every check: `CONTRIBUTING.md`.
 - **A checkout deployed the `deploy/` way** (two checkouts side by side, `deploy/README.md`) has a few
   more rules, in `CLAUDE.md`, "A checkout deployed the deploy/ way". Read them there if `git worktree list`
   shows a `prod` checkout beside this one.
-- **Sharing** (`docs/ARCHITECTURE.md`, "Sharing"): guests reach only `src/pagefellow/guests.py`. A new route
-  for the person goes in `api.py` and guests don't get it; give guests one only on purpose, checking
+- **Sharing** (`src/pagefellow/sharing/README.md`): guests reach only `src/pagefellow/sharing/guests.py`. A new route
+  for the person goes in its feature's `routes.py` (or `api.py`) and guests don't get it; give guests one only on purpose, checking
   their shares (and test that they can't reach what they shouldn't, `tests/test_sharing.py`).
-- **The sign-in can be swapped** (`src/pagefellow/signin/`; `docs/ARCHITECTURE.md`, "Sign-in"): the rest of Pagefellow
+- **The sign-in can be swapped** (`src/pagefellow/signin/`, its README): the rest of Pagefellow
   asks `SignIn` (`signin/__init__.py`) who a request is from and nothing else, and knows no sign-in by name;
   Cloudflare Access is `signin/cloudflare.py`, found by its entry point (`PAGEFELLOW_SIGNIN=cloudflare`). The app
   says the sign-in's name from `useMe().signin`. A hub without one must keep working (`tests/test_signin.py`).
@@ -31,7 +36,7 @@ and every check: `CONTRIBUTING.md`.
 - Change pages through Pagefellow's MCP tools when you can (attributed, merged with whoever's typing).
   Commit page changes you make in the content folder directly with an agent's address, so the version
   history shows them as an agent's: `--author "Claude <noreply@anthropic.com>"` for Claude, or any name
-  with `agent@pagefellow.invalid` (`history.py`, `AGENT_EMAILS`). Changes made through Pagefellow are committed by 
+  with `agent@pagefellow.invalid` (`history/__init__.py`, `AGENT_EMAILS`). Changes made through Pagefellow are committed by 
   Pagefellow itself.
 
 ## Checks
@@ -54,15 +59,17 @@ checkouts can run theirs side by side.
 - **Prefer existing, maintained libraries** over hand-written equivalents when they keep enough
   generality; say why in the commit when you don't.
 - **Step back regularly**: remove duplication, keep modules small and named for what they do.
-- Backend: `app.py` only assembles; routes in `api.py` stay thin; response shapes in `schemas.py`
-  (the agents': `agents/schemas.py`, recordings': `recordings/schemas.py`); what connectors return in `views.py`.
+- Backend: `app.py` only assembles; routes stay thin, in their feature's `routes.py` (the core's in `api.py`);
+  response shapes beside them, in the feature's `schemas.py` (the core's in `schemas.py`); what connectors
+  return in `views.py`. A new feature gets a folder of its own, copied from the one that fits it best
+  (`trash/` small, `comments/` full, `agents/` optional), and a README with its decisions.
 - Frontend: build UI from shadcn/ui (`npx shadcn@4 add <component>`, files in `src/components/ui/`)
   and Tailwind classes; page text uses `prose`, blocks use `not-prose`. Imports via `@/…`.
 - The page editor (`web/src/editor/`): how a kind of Markdown shows is one rule in `render-rules.ts`
   (unit-test it there); block views are plain React (`blocks/`), drawn in by portals. Editor lines get
   padding, never margins (the editor measures heights). Links go through `safeHref`.
-- After changing `schemas.py` or `views.py`: `cd web && npm run gen:api` and commit `src/api.gen.ts`.
-- **The person's app works offline** (`docs/ARCHITECTURE.md`, "Offline"): every API call goes through
+- After changing any `schemas.py` or `views.py`: `cd web && npm run gen:api` and commit `src/api.gen.ts`.
+- **The person's app works offline** (`src/pagefellow/offline/README.md`): every API call goes through
   `web/src/api.ts`, which keeps what arrives on the device and falls back to it. A new read the app
   should have offline: keep it there (`keptOr`); a new write: say what it does offline (kept and sent
   later, like comments, or "needs a connection"). Not for guests (`offline.enabled`).
@@ -72,9 +79,10 @@ checkouts can run theirs side by side.
 
 ## Agents' tools (MCP)
 
-`src/pagefellow/mcp_server.py`: each tool is a plain function over the stores; pass `by=agent_of(ctx)` to
+A feature's tools are in its `tools.py` (`add_tools`, called by `src/pagefellow/mcp_server.build`; the pages'
+own are in `mcp_server.py`): each tool is a plain function over the stores; pass `by=agent_of(ctx)` to
 anything that writes, so it's attributed. Store refusals reach the agent as tool errors through
-`explained` (add new refusal types to `REFUSALS`). Test tools through the in-process client
+`explained` (add new refusal types to `REFUSALS`, both in `tooling.py`). Test tools through the in-process client
 (`tests/test_mcp.py`). Tool descriptions are what agents read: say what it does and when to use it.
 
 ## Adding a connector
@@ -89,5 +97,5 @@ A decorated function with a `ConnectorConfig` parameter, returning a `Panel` of 
 from the config that reaches the system (paths, unit names); raise `ConfigError` for the reader's
 mistakes and `ConnectorError` when the data source fails. Test it with fakes (`tests/test_connectors.py`).
 Data that arrives by itself (a file growing, a job reporting): make it an async generator that yields
-a new `Panel` each time (`src/pagefellow/connectors/metrics.py`); `pagefellow.live` runs it once for every viewer.
+a new `Panel` each time (`src/pagefellow/connectors/metrics.py`); `pagefellow.connectors.live` runs it once for every viewer.
 Values over time go in a `Chart` view.

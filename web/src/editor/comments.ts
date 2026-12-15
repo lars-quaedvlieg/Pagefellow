@@ -5,7 +5,7 @@ import { anchorAt, type Anchor } from "./anchors";
 /**
  * Comments in the editor: their text highlighted (following it through edits, like any range),
  * a "Comment" button on a selection, and a click on highlighted text opening its thread. Where
- * comments come from and how they're shown beside the page is the app's (components/comments).
+ * comments come from and how they're shown beside the page is the app's (src/comments).
  */
 export function comments(): Extension {
   return [placed, commentButton, openOnClick];

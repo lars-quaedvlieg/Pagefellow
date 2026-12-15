@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useLayoutEffect, useRef } from "react";
 import type { Schemas } from "@/api";
 import { Skeleton } from "@/components/ui/skeleton";
-import { figureTitle } from "@/lib/figures";
-import { viewImage } from "@/lib/image-viewer";
+import { figureTitle } from "@/files/figures";
+import { viewImage } from "@/files/image-viewer";
 import type { FigureJson } from "@/lib/plotly-theme";
 
-const PlotlyFigure = lazy(() => import("@/components/PlotlyFigure")); // Plotly is big: loaded with the first figure
+const PlotlyFigure = lazy(() => import("@/files/PlotlyFigure")); // Plotly is big: loaded with the first figure
 
 /** A connector's Plotly figure, interactive, in Pagefellow's look; its toolbar opens it full size. */
 export function PlotlyView({ view }: { view: Schemas["Plotly"] }) {

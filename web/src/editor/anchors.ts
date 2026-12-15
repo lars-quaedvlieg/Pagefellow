@@ -2,7 +2,7 @@ import type { Schemas } from "@/api";
 
 /**
  * Where a comment sits in a page's text: the text, some context around it, and where it was (a
- * hint). The same as Pagefellow's `anchors.py` — both run the cases in `testdata/anchors.json`.
+ * hint). The same as Pagefellow's `comments/anchors.py` — both run the cases in `testdata/anchors.json`.
  */
 export type Anchor = Schemas["Anchor"];
 

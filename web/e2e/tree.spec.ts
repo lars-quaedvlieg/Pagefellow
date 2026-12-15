@@ -53,9 +53,9 @@ test("a page with pages inside goes into the trash with them", async ({ page }) 
   writeFileSync(join(content, "doomed", "page.md"), "# Inside\n");
   await page.goto("/doomed/page");
   await clickOnHover(
-    page.getByRole("list", { name: "Page tree" }).getByRole("link", { name: "Doomed", exact: true }),
+    page.getByRole("list", { name: "Page tree" }).getByRole("link", { name: "Doomed", exact: true }), // a folder shows its page's title
     page.getByRole("button", { name: "More for Doomed", exact: true }),
-  ); // a folder shows its page's title
+  );
   await page.getByRole("menuitem", { name: "Move to trash" }).click();
   await expect(page.getByText("Moved “Doomed” to the trash with the page inside")).toBeVisible();
   await expect(page).toHaveURL(/\/$/);

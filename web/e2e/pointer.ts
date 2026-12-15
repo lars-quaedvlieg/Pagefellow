@@ -7,6 +7,6 @@ import { expect, type Locator } from "@playwright/test";
  */
 export const clickOnHover = (target: Locator, button: Locator) =>
   expect(async () => {
-    await target.hover();
+    await target.hover({ timeout: 2_000 });
     await button.click({ timeout: 2_000 });
   }).toPass({ timeout: 15_000 });

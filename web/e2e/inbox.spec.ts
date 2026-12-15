@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { settled } from "./settled";
 
 // The inbox: every thread of every page in one place. Other tests' threads are in it too (one hub
 // for all of them), so each test finds its own by what it says.
@@ -223,6 +224,7 @@ test.describe("on a phone", () => {
   });
 
   test("a thread opened by its address shows its end, and stays there as it's drawn", async ({ page }) => {
+    await page.clock.install(); // CodeMirror's timers run when the test says
     answered("theta", long("It starts with the sum.", "And that's the first half."));
     says("theta", "c3", long("The second half is by symmetry.", "Which proves the whole of it."));
     await page.goto("/.inbox/th-theta/notes/inbox/theta");
@@ -232,7 +234,8 @@ test.describe("on a phone", () => {
     await page.reload(); // read now
     const end = thread.getByText("Which proves the whole of it.");
     await expect(end).toBeInViewport();
-    await page.waitForTimeout(500); // CodeMirror measures what came into view: see the page's `minimum-scale`
+    await page.clock.runFor(2_000); // CodeMirror measures what came into view (see the page's `minimum-scale`) on timers
+    await settled(page);
     await expect(end).toBeInViewport();
   });
 });

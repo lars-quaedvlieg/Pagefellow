@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { settled } from "./settled";
 import { NAME, SHORT_NAME, STATE } from "../src/brand";
 
 // What an ask's agent did, step by step on a clock (from its log), and, while it runs, what it's
@@ -265,6 +266,7 @@ test("a running ask's long note: its first lines, and all of it on a click", asy
 test("an agent's step shows as Pagefellow tells of it, in the inbox and in the thread, with nothing loaded for it", async ({ page }) => {
   setUp("told", "r-told", { running: true });
   // Pagefellow's events are the test's to tell: one, and the app doesn't ask for more.
+  await page.clock.install(); // the inbox's wait to load runs when the test says
   let tell = (_: object) => {};
   const told = new Promise<object>((resolve) => (tell = resolve));
   await page.route("**/api/events", async (route) => {
@@ -284,7 +286,8 @@ test("an agent's step shows as Pagefellow tells of it, in the inbox and in the t
   tell({ paths: [], asks: [{ page: "notes/steps/told", thread: "th-r-told", run }] });
   await expect(status.getByLabel("Now")).toContainText("Running: Install the package");
   await expect(row).toContainText("Working: Running: Install the package");
-  await page.waitForTimeout(1000); // after a change, the inbox waits half a second before it loads
+  await page.clock.runFor(5_000); // after a change, the inbox waits half a second before it loads: that's long past
+  await settled(page);
   expect(loaded.filter((path) => path === "/api/comments" || path === "/api/inbox")).toEqual([]);
 });
 

@@ -1,7 +1,12 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect as plain, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { handOver, openNew } from "./files";
+
+// Plotly is a 4.5 MB script that loads when the first figure shows, and draws after it: seconds on a busy machine. What's
+// waited for (a figure drawn, a file written) is waited for as long as it takes, up to this; a quick one doesn't wait longer.
+const expect = plain.configure({ timeout: 30_000 });
+test.describe.configure({ timeout: 90_000 });
 
 const content = process.env.E2E_CONTENT!;
 // A Plotly Express bar chart as plotly.py writes it (`fig.write_json`): Plotly's template and colours in it.
@@ -23,7 +28,10 @@ const plotState = (plot: Locator) =>
     const layout = (element as HTMLElement & { _fullLayout: { dragmode: unknown; xaxis: { autorange: boolean } } })._fullLayout;
     return { dragmode: layout.dragmode, autorange: layout.xaxis.autorange };
   });
-const toolbar = (plot: Locator) => plot.locator(".modebar-btn").evaluateAll((buttons) => buttons.map((b) => b.getAttribute("data-title")));
+const toolbar = async (plot: Locator) => {
+  await expect(plot.locator(".modebar-btn").first()).toBeAttached(); // Plotly builds its toolbar once it has drawn
+  return plot.locator(".modebar-btn").evaluateAll((buttons) => buttons.map((b) => b.getAttribute("data-title")));
+};
 
 test("a Plotly figure in a page draws interactive, in Pagefellow's colours, light or dark", async ({ page, request }) => {
   const url = await uploaded(request);
@@ -32,7 +40,7 @@ test("a Plotly figure in a page draws interactive, in Pagefellow's colours, ligh
   await expect(drawn(figure)).toBeVisible();
   await expect(figure.locator("figcaption")).toHaveText("Source: test numbers");
   await expect(figure.getByRole("figure", { name: "Firms by sector" })).toBeVisible();
-  expect(await firstBarFill(figure)).toBe(SERIES_1.light); // Plotly's #636efa, swapped for Pagefellow's
+  await expect.poll(() => firstBarFill(figure)).toBe(SERIES_1.light); // Plotly's #636efa, swapped for Pagefellow's
 
   const bar = (await figure.locator(".trace.bars .point path").first().boundingBox())!;
   await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
@@ -130,8 +138,8 @@ def firms(config: ConnectorConfig) -> Panel:
   writeFileSync(join(content, "fig-connector.md"), "# Connector\n\n```firms\n```\n");
   await page.goto("/fig-connector");
   const figure = page.getByRole("figure", { name: "From a connector" });
-  await expect(drawn(figure)).toBeVisible({ timeout: 15_000 }); // a connector file's first run may take a moment
-  expect(await firstBarFill(figure)).toBe(SERIES_1.light);
+  await expect(drawn(figure)).toBeVisible(); // a connector file's first run may take a moment
+  await expect.poll(() => firstBarFill(figure)).toBe(SERIES_1.light);
   await figure.hover();
   await figure.locator('[data-title="View full size"]').click();
   await expect(drawn(page.getByRole("dialog", { name: "From a connector" }))).toBeVisible();
@@ -158,7 +166,7 @@ def ticking(config: ConnectorConfig) -> Panel:
   writeFileSync(join(content, "fig-ticking.md"), "# Ticking\n\n```ticking\n```\n");
   await page.goto("/fig-ticking");
   const figure = page.getByRole("figure", { name: "Ticking" });
-  await expect(drawn(figure)).toBeVisible({ timeout: 15_000 });
+  await expect(drawn(figure)).toBeVisible();
   const level = () => figure.evaluate((plot) => (plot as HTMLElement & { _fullData: { level?: string }[] })._fullData[0].level ?? "");
   await figure
     .locator(".slice", { hasText: "Alpha" })
@@ -182,13 +190,13 @@ test.describe("on a phone", () => {
     await openNew(page, "fig-phone", `# Phone\n\n![Firms by sector](${url})\n`);
     const plot = page.locator(".cm-figure .js-plotly-plot");
     await expect(drawn(page)).toBeVisible();
-    expect((await plotState(plot)).dragmode).toBe(false);
+    await expect.poll(async () => (await plotState(plot)).dragmode).toBe(false);
     expect(await toolbar(plot)).toEqual(["View full size", "Download plot as a PNG"]);
 
     await page.locator('.cm-figure [data-title="View full size"]').tap();
     const full = page.getByRole("dialog", { name: "Firms by sector" }).locator(".js-plotly-plot");
     await expect(drawn(full)).toBeVisible();
-    expect((await plotState(full)).dragmode).toBe("zoom");
+    await expect.poll(async () => (await plotState(full)).dragmode).toBe("zoom");
     expect(await toolbar(full)).toContain("Zoom");
   });
 });

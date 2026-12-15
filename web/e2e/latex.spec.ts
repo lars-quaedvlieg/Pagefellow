@@ -55,15 +55,16 @@ test("an environment goes on lines of its own in display math", async ({ page })
 });
 
 test("no menu for \\ outside math, or after \\\\", async ({ page }) => {
+  await page.clock.install(); // the menu's wait to open (CodeMirror's) runs when the test says
   await writeIn(page, "latex-plain");
   await page.keyboard.type("A backslash \\fr in text");
-  await page.waitForTimeout(200);
+  await page.clock.runFor(1_000); // well past when it would open
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await page.keyboard.type("$$");
   await page.keyboard.press("Enter");
   await page.keyboard.type("a \\\\");
-  await page.waitForTimeout(200);
+  await page.clock.runFor(1_000);
   await expect(page.getByRole("listbox")).toHaveCount(0);
 });

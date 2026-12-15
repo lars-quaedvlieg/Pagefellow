@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { settled } from "./settled";
 
 const content = process.env.E2E_CONTENT!;
 const commentsOf = (name: string) => join(content, ".comments", `${name}.json`);
@@ -127,8 +128,14 @@ test("an agent's comment shows up by itself, marked as AI", async ({ page }) => 
 
 test("what was said while the connection was gone shows once it's back", async ({ page }) => {
   // Cloudflare answers for Pagefellow while it restarts: the browser gives up on the connection then.
-  await page.route("**/api/events", (route) => route.fulfill({ status: 502, contentType: "text/html", body: "Bad gateway" }));
+  let refused = 0;
+  await page.route("**/api/events", (route) => {
+    refused++;
+    return route.fulfill({ status: 502, contentType: "text/html", body: "Bad gateway" });
+  });
+  const loaded = page.waitForResponse((r) => r.url().includes("/api/comments?page=c-gap")); // what the page starts with
   await openNew(page, "c-gap", "# Gap\n\nA claim without proof.\n");
+  await loaded; // the comments are written only now: only the event stream could tell of them
   const thread = {
     id: "t1",
     anchor: { quote: "without proof", prefix: "A claim ", suffix: ".\n", start: 16 },
@@ -137,7 +144,8 @@ test("what was said while the connection was gone shows once it's back", async (
   };
   writeFileSync(commentsOf("c-gap"), JSON.stringify({ threads: [thread] }));
   await expect.poll(async () => (await (await page.request.get("/api/comments?page=c-gap")).json()).length).toBe(1);
-  await page.waitForTimeout(1000);
+  await expect.poll(() => refused).toBeGreaterThan(0); // the page asked to be told, and wasn't
+  await settled(page);
   await expect(page.locator(".cm-comment")).toHaveCount(0); // nothing told the page
   await page.unroute("**/api/events");
   await expect(page.locator(".cm-comment")).toHaveText("without proof", { timeout: 15_000 });

@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { drag } from "./drag";
+import { clickOnHover } from "./pointer";
 
 const content = process.env.E2E_CONTENT!;
 const read = (path: string) => readFileSync(join(content, path), "utf8");
@@ -54,8 +55,7 @@ test("starring a page puts it at the top of the sidebar, on every device", async
   await expect(other.getByRole("list", { name: "Starred" }).getByRole("link", { name: "Keeper" })).toBeVisible();
   await other.close();
 
-  await starred.getByRole("link", { name: "Keeper" }).hover();
-  await page.getByRole("button", { name: "Unstar Keeper" }).click();
+  await clickOnHover(starred.getByRole("link", { name: "Keeper" }), page.getByRole("button", { name: "Unstar Keeper" }));
   await expect(page.getByRole("button", { name: "Star page" })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("list", { name: "Starred" }).getByRole("link", { name: "Keeper" })).toHaveCount(0);
 });
@@ -85,8 +85,10 @@ test("a space has a page tree of its own, chosen from the switcher", async ({ pa
   const starred = page.getByRole("list", { name: "Starred" });
   await expect(starred.getByRole("link", { name: "Elsewhere" })).toBeVisible();
   const tree = treeOf(page);
-  await tree.getByRole("link", { name: "Orbit project", exact: true }).hover();
-  await page.getByRole("button", { name: "More for Orbit project", exact: true }).click();
+  await clickOnHover(
+    tree.getByRole("link", { name: "Orbit project", exact: true }),
+    page.getByRole("button", { name: "More for Orbit project", exact: true }),
+  );
   await page.getByRole("menuitem", { name: "Make it a space" }).click();
   await expect.poll(() => read("orbit/.folder.yaml")).toContain("space: true");
 

@@ -65,8 +65,7 @@ test("editing, the figure takes its own clicks and drags; its toolbar shows its 
   await expect.poll(async () => (await plotState(plot)).autorange).toBe(false); // zoomed in
   await expect(page.locator(".cm-content").first()).not.toContainText("![Firms"); // not edited
 
-  await plot.hover();
-  await page.locator('.cm-figure [data-title="Edit its Markdown"]').click();
+  await clickOnHover(plot, page.locator('.cm-figure [data-title="Edit its Markdown"]'));
   await expect(page.locator(".cm-content").first()).toContainText(`![Firms by sector](${url})`);
   const tools = page.getByRole("toolbar", { name: "Image size and caption" });
   await tools.getByRole("button", { name: "50%" }).click();
@@ -78,8 +77,7 @@ test("full size, a figure fills the window; a click on it is the figure's, besid
   const url = await uploaded(request);
   await openNew(page, "fig-full", `# Full\n\n![Firms by sector](${url} "Source: test numbers")\n`);
   await expect(drawn(page)).toBeVisible();
-  await page.locator(".cm-figure .js-plotly-plot").hover();
-  await page.locator('.cm-figure [data-title="View full size"]').click();
+  await clickOnHover(page.locator(".cm-figure .js-plotly-plot"), page.locator('.cm-figure [data-title="View full size"]'));
   const viewer = page.getByRole("dialog", { name: "Firms by sector" });
   await expect(drawn(viewer)).toBeVisible();
   await expect(viewer.getByText("Source: test numbers")).toBeVisible();
@@ -140,8 +138,7 @@ def firms(config: ConnectorConfig) -> Panel:
   const figure = page.getByRole("figure", { name: "From a connector" });
   await expect(drawn(figure)).toBeVisible(); // a connector file's first run may take a moment
   await expect.poll(() => firstBarFill(figure)).toBe(SERIES_1.light);
-  await figure.hover();
-  await figure.locator('[data-title="View full size"]').click();
+  await clickOnHover(figure, figure.locator('[data-title="View full size"]'));
   await expect(drawn(page.getByRole("dialog", { name: "From a connector" }))).toBeVisible();
 });
 
@@ -151,6 +148,7 @@ test("a live connector's figure keeps what the person opened in it as new data c
     join(content, ".connectors", "ticking.py"),
     `
 import time
+import { clickOnHover } from "./pointer";
 
 from pagefellow.connectors import ConnectorConfig, connector
 from pagefellow.views import Panel, Plotly

@@ -120,9 +120,10 @@ test("a connection that leads nowhere: the app opens from the device after a few
   let asked = 0;
   await context.route("**/api/**", () => void asked++); // never answered
   await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000)); // from here on, also in the page reloaded below
+  asked = 0;
   await page.reload();
   await expect.poll(() => asked).toBeGreaterThan(0); // the app is waiting for Pagefellow
-  await page.clock.pauseAt(new Date(Date.now() + 1_000));
   await expect(editor).toHaveCount(0); // still waiting: its 5 s haven't passed
   await page.clock.runFor(5_000); // the one wait for Pagefellow
   // Then it's offline: the other requests don't wait (their patience is none), so a few milliseconds are enough. Were

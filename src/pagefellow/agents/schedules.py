@@ -397,35 +397,27 @@ class Schedules:
         """Its thread, with its prompt as the person's ask, and the run that answers it, made at `moment`."""
         thread = self.runs.comments.start(task.path, task.prompt, self.runs.person, None, schedule=task.id)
         choice = self.runs.offered(task.model, task.effort) or self.runs.defaults()["person"]
-        run_id = secrets.token_hex(6)
-        # The task says it planned this run before the run exists: the worker may start it the moment it's added,
-        # and `due_of` then needs the planned time (not the run's own) to tell it it runs late.
-        self.state.run(
-            (
-                "UPDATE schedules SET next = ?, last = ?, last_run = ?, note = '' WHERE id = ?",
-                (moved_on, _utc(planned), run_id, task.id),
-            )
+        run = Run(
+            secrets.token_hex(6),
+            self.runs.store.get(task.path).path,
+            thread.id,
+            thread.comments[0].id,
+            self.runs.person.name,
+            False,
+            "queued",
+            _utc(moment),
+            "",
+            model=choice.model,
+            effort=choice.effort,
+            schedule=task.id,
         )
-        try:
-            run = self.runs.add(
-                Run(
-                    run_id,
-                    self.runs.store.get(task.path).path,
-                    thread.id,
-                    thread.comments[0].id,
-                    self.runs.person.name,
-                    False,
-                    "queued",
-                    _utc(moment),
-                    "",
-                    model=choice.model,
-                    effort=choice.effort,
-                    schedule=task.id,
-                )
-            )
-        except Exception:  # no run came of it: the task keeps what it had
-            self.state.run(("UPDATE schedules SET last = ?, last_run = ? WHERE id = ?", (task.last, task.last_run, task.id)))
-            raise
+        # The run and the task's word that it planned it are kept in one go: the worker may start the run the moment it
+        # exists, and `due_of` then needs the planned time (not the run's own) to tell it it runs late.
+        planned_it = (
+            "UPDATE schedules SET next = ?, last = ?, last_run = ?, note = '' WHERE id = ?",
+            (moved_on, _utc(planned), run.id, task.id),
+        )
+        self.runs.add(run, planned_it)
         self.changed()
         return run
 

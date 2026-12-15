@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { clickOnHover } from "./pointer";
 
 const content = process.env.E2E_CONTENT!;
 const trash = join(content, ".trash");
@@ -15,8 +16,10 @@ test("Move to trash takes a page away at once, and Undo brings it back where it 
   writeFileSync(join(content, "bin-trip", "day.md"), "# Bin day\n\nSunny.\n");
   await page.goto("/bin-trip/day");
   const tree = page.getByRole("list", { name: "Page tree" });
-  await tree.getByRole("link", { name: "Bin trip", exact: true }).hover();
-  await page.getByRole("button", { name: "More for Bin trip", exact: true }).click();
+  await clickOnHover(
+    tree.getByRole("link", { name: "Bin trip", exact: true }),
+    page.getByRole("button", { name: "More for Bin trip", exact: true }),
+  );
   await page.getByRole("menuitem", { name: "Move to trash" }).click();
   const notice = page.getByText("Moved “Bin trip” to the trash with the page inside");
   await expect(notice).toBeVisible();

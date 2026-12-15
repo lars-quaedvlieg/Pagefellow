@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { handOver, openNew } from "./files";
+import { clickOnHover } from "./pointer";
 
 const content = process.env.E2E_CONTENT!;
 // A 1×1 PNG.
@@ -199,8 +200,7 @@ test("an image in columns opens full size too: the corner button or Ctrl/⌘ + c
   const viewer = page.getByRole("dialog", { name: "A dot" });
   const inColumn = page.locator(".cm-column .cm-image img");
 
-  await inColumn.hover();
-  await page.getByRole("button", { name: "View full size" }).click();
+  await clickOnHover(inColumn, page.getByRole("button", { name: "View full size" }));
   await expect(viewer.getByRole("img", { name: "A dot" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(viewer).toBeHidden();

@@ -90,11 +90,10 @@ class Looks:
     def __init__(self) -> None:
         self.rounds: Counter[str] = Counter()
 
-    def looked(self, runs, rounds: int = 3, follows: bool = False, seconds: float = 0.0) -> None:
-        """Waits until the worker has looked for asks `rounds` more times (the first may have begun before this:
-        so the others are whole), and until nothing is followed any more if `follows` (every run it carried out is over).
-        `seconds`: a time the code itself waits for (a deadline), which has to pass first: a lower bound, never a guess."""
-        time.sleep(seconds)
+    def looked(self, runs, rounds: int = 3, follows: bool = False) -> None:
+        """Waits until the worker has begun to look for asks `rounds` more times, so `rounds - 1` whole looks began
+        after this (the first may have begun before), and until nothing is followed any more if `follows` (every
+        run it carried out is over)."""
         start = self.rounds["poll"]
         wait_for(lambda: self.rounds["poll"] >= start + rounds)
         if follows:

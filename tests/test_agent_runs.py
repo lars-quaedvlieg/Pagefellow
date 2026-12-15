@@ -792,12 +792,10 @@ def test_one_agent_per_branch_a_reply_after_its_answer_reaches_it_while_a_job_of
 def test_a_turn_it_takes_by_itself_right_after_its_answer_keeps_its_input_open(
     content: Path, certs: str, tmp_path: Path, looks, monkeypatch
 ):
-    monkeypatch.setattr(
-        worker, "QUIET_SECONDS", 0.3
-    )  # the quiet after which a turn that hasn't begun is over: no need to wait three seconds
-    # (the test waits it out)
     """Its job ends as it writes its answer: Claude Code then takes a turn by itself, to tell it, and logs its
     start a moment after the answer. A reply under the answer still reaches it, not a second agent."""
+    # The quiet after which a turn that hasn't begun is over, which the test waits out: 0.3 s, not the 3 s it is.
+    monkeypatch.setattr(worker, "QUIET_SECONDS", 0.3)
     launcher = FakeLauncher(first_goes_on())
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
         thread = local.post(comments_url(), json={"body": "@agent deploy it"}).json()["id"]

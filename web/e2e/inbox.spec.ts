@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { settled } from "./settled";
+import { clickOnHover } from "./pointer";
 
 // The inbox: every thread of every page in one place. Other tests' threads are in it too (one hub
 // for all of them), so each test finds its own by what it says.
@@ -50,6 +51,10 @@ const onRow = (page: Page, group: string, said: RegExp, name: string) =>
 
 /** Its row in the inbox, in the group it's in. */
 const row = (page: Page, group: string, said: RegExp) => page.getByRole("list", { name: group }).getByRole("link", { name: said });
+
+/** Clicks a row's button (it shows while the pointer is on the row). */
+const clickOnRow = (page: Page, group: string, said: RegExp, name: string) =>
+  clickOnHover(row(page, group, said), onRow(page, group, said, name));
 
 test("an agent's answer waits in the inbox until it's read; a reply there goes to the thread on its page", async ({ page }) => {
   answered("alpha", "Each term **cancels** the next one.");
@@ -161,17 +166,14 @@ test("marked read, unread again, and resolved from the list", async ({ page }) =
   const unread = row(page, "Needs you", /New: beta: agent: Because/);
   await expect(unread).toBeVisible({ timeout: 10_000 });
 
-  await unread.hover();
-  await onRow(page, "Needs you", /New: beta: agent: Because/, "Mark read").click();
+  await clickOnRow(page, "Needs you", /New: beta: agent: Because/, "Mark read");
   const read = row(page, "Open", /^beta: agent: Because/);
   await expect(read).toBeVisible();
 
-  await read.hover();
-  await onRow(page, "Open", /^beta: agent: Because/, "Mark unread").click();
+  await clickOnRow(page, "Open", /^beta: agent: Because/, "Mark unread");
   await expect(unread).toBeVisible();
 
-  await unread.hover();
-  await onRow(page, "Needs you", /New: beta: agent: Because/, "Resolve").click();
+  await clickOnRow(page, "Needs you", /New: beta: agent: Because/, "Resolve");
   await expect(page.getByText("Resolved, on beta")).toBeVisible();
   await page.getByRole("button", { name: /Resolved, the latest/ }).click();
   await expect(row(page, "Resolved", /beta: agent: Because/)).toBeVisible();

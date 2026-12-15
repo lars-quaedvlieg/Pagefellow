@@ -27,8 +27,10 @@ const record = (page: Page) => page.getByRole("button", { name: "Record", exact:
 const panel = (page: Page) => page.getByRole("region", { name: "Recording" });
 /** Seconds the panel says it has recorded: the sound's own length, which only the (pretend) microphone moves. */
 const recorded_s = async (page: Page) => {
-  const [, minutes, seconds] = (await panel(page).textContent())!.match(/Recording (\d+):(\d\d)/) ?? [];
-  return minutes === undefined ? -1 : Number(minutes) * 60 + Number(seconds);
+  const text = (await panel(page).textContent())!;
+  const [, minutes, seconds] = text.match(/Recording (\d+):(\d\d)/) ?? [];
+  if (minutes === undefined) throw new Error(`The panel doesn't say how long it has recorded: ${text}`);
+  return Number(minutes) * 60 + Number(seconds);
 };
 const said = (page: Page) => page.getByRole("log", { name: "What's been said" });
 

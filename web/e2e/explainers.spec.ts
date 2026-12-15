@@ -2,6 +2,7 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openNew } from "./files";
+import { clickOnHover } from "./pointer";
 
 /** Keeps an explainer in Pagefellow, as an upload or add_image does; gives its address. */
 async function add(page: Page, name: string, html: string): Promise<string> {
@@ -57,15 +58,13 @@ test("an explainer runs in the page, as tall as it is, in the page's theme; full
   await expect(frame.locator("#theme")).toHaveText("dark #3987e5");
   await expect(frame.locator("#count")).toHaveText("2"); // told, not loaded again
 
-  await box.hover();
-  await page.getByRole("button", { name: "View full size" }).click();
+  await clickOnHover(box, page.getByRole("button", { name: "View full size" }));
   const viewed = page.getByRole("dialog").frameLocator("iframe");
   await expect(viewed.locator("#theme")).toHaveText("dark #3987e5");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await box.hover();
-  await page.getByRole("button", { name: "Edit its Markdown" }).click();
+  await clickOnHover(box, page.getByRole("button", { name: "Edit its Markdown" }));
   await expect(page.locator(".cm-line").filter({ hasText: "![Counting, interactive](" })).toBeVisible();
 });
 

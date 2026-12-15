@@ -248,10 +248,11 @@ class AgentRuns(Agents):
         )
         self.add(run)
 
-    def add(self, run: Run) -> Run:
-        """A new ask, as it's kept."""
+    def add(self, run: Run, *with_it: tuple[str, tuple]) -> Run:
+        """A new ask, as it's kept; `with_it`: statements kept in the same transaction (the worker may start the run
+        as soon as it exists, so what it needs to know of the run is there by then)."""
         kept = tuple(getattr(run, column) for column in COLUMNS)
-        self.state.run((f"INSERT INTO agent_runs ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})", kept))
+        self.state.run((f"INSERT INTO agent_runs ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})", kept), *with_it)
         self.changed(run)
         return run
 

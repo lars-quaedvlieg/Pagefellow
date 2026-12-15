@@ -179,7 +179,7 @@ test("a message shows while the app is out of sight, not while it's on screen; a
 
   await push(worker, message("Seen already"));
   await expect.poll(() => looked(worker)).toBe(1); // it has looked, and seen the app on screen …
-  expect(await shown(worker)).toEqual([]); // … and showed nothing // the app's on screen: its inbox shows it
+  expect(await shown(worker)).toEqual([]); // … and showed nothing: the app's inbox shows it
 
   await page.close();
   await push(worker, message("While you were away"));

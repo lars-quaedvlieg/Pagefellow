@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { drag } from "./drag";
 import { settled } from "./settled";
+import { clickOnHover } from "./pointer";
 
 const content = process.env.E2E_CONTENT!;
 const read = (path: string) => readFileSync(join(content, path), "utf8");
@@ -24,8 +25,7 @@ test("renaming a page changes its title and its address with it — and links to
   writeFileSync(join(content, "links-to-it.md"), "# Links to it\n\nSee [it](old-name).\n");
   await page.goto("/old-name");
   const tree = page.getByRole("list", { name: "Page tree" });
-  await tree.getByRole("link", { name: "Old name" }).hover();
-  await page.getByRole("button", { name: "More for Old name" }).click();
+  await clickOnHover(tree.getByRole("link", { name: "Old name" }), page.getByRole("button", { name: "More for Old name" }));
   await page.getByRole("menuitem", { name: "Rename…" }).click();
   await page.getByLabel("Title").fill("New name");
   await expect(page.getByRole("dialog").getByText("/new-name")).toBeVisible(); // the address it gets
@@ -52,8 +52,10 @@ test("a page with pages inside goes into the trash with them", async ({ page }) 
   writeFileSync(join(content, "doomed", "index.md"), "# Doomed\n");
   writeFileSync(join(content, "doomed", "page.md"), "# Inside\n");
   await page.goto("/doomed/page");
-  await page.getByRole("list", { name: "Page tree" }).getByRole("link", { name: "Doomed", exact: true }).hover(); // a folder shows its page's title
-  await page.getByRole("button", { name: "More for Doomed", exact: true }).click();
+  await clickOnHover(
+    page.getByRole("list", { name: "Page tree" }).getByRole("link", { name: "Doomed", exact: true }),
+    page.getByRole("button", { name: "More for Doomed", exact: true }),
+  ); // a folder shows its page's title
   await page.getByRole("menuitem", { name: "Move to trash" }).click();
   await expect(page.getByText("Moved “Doomed” to the trash with the page inside")).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
@@ -66,8 +68,7 @@ test("Move to… puts a page in another folder, and Undo puts it back", async ({
   writeFileSync(join(content, "loose.md"), "# Loose\n");
   await page.goto("/loose");
   const tree = page.getByRole("list", { name: "Page tree" });
-  await tree.getByRole("link", { name: "Loose" }).hover();
-  await page.getByRole("button", { name: "More for Loose" }).click();
+  await clickOnHover(tree.getByRole("link", { name: "Loose" }), page.getByRole("button", { name: "More for Loose" }));
   await page.getByRole("menuitem", { name: "Move to…" }).click();
   await page.getByPlaceholder("Move inside…").fill("shelf");
   await page.getByRole("option", { name: /^Shelf/ }).click();
@@ -83,8 +84,7 @@ test("Add page inside turns a page into one with pages inside: the same page at 
   writeFileSync(join(content, "plan.md"), "# Plan\n\nBack to [the trip](trip).\n");
   await page.goto("/trip");
   const tree = page.getByRole("list", { name: "Page tree" });
-  await tree.getByRole("link", { name: "Trip", exact: true }).hover();
-  await page.getByRole("button", { name: "More for Trip" }).click();
+  await clickOnHover(tree.getByRole("link", { name: "Trip", exact: true }), page.getByRole("button", { name: "More for Trip" }));
   await page.getByRole("menuitem", { name: "Add page inside" }).click();
   await expect(page.getByRole("dialog")).toContainText("Inside “Trip”.");
   await page.getByLabel("Title").fill("Day one");
@@ -105,8 +105,10 @@ test("renaming a page with pages inside changes its title and address together, 
   writeFileSync(join(content, "meetups", "first.md"), "# First\n");
   await page.goto("/meetups/first");
   const tree = page.getByRole("list", { name: "Page tree" });
-  await tree.getByRole("link", { name: "Meetups", exact: true }).hover();
-  await page.getByRole("button", { name: "More for Meetups", exact: true }).click();
+  await clickOnHover(
+    tree.getByRole("link", { name: "Meetups", exact: true }),
+    page.getByRole("button", { name: "More for Meetups", exact: true }),
+  );
   await page.getByRole("menuitem", { name: "Rename…" }).click();
   await page.getByLabel("Title").fill("Talks 2026");
   await page.getByRole("button", { name: "Rename" }).click();

@@ -38,6 +38,7 @@ from pagefellow.signin.config import from_environment as signin_from_environment
 from pagefellow.sources import SourceLookup, SourceStore
 from pagefellow.state import State
 from pagefellow.state import locate as locate_state
+from pagefellow.trash import keep_tidy
 from pagefellow.versions import PageVersions
 
 
@@ -114,8 +115,10 @@ def create_app(
         notifications.start()
         await scripts.start()
         guest_list.start()
+        tidying = asyncio.create_task(keep_tidy(store.trash))  # what's been in the trash a week goes for good
         async with mcp.session_manager.run():
             yield
+        tidying.cancel()
         await guest_list.stop()
         await recordings.stop_working()
         await notifications.stop_working()

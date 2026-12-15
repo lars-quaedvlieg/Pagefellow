@@ -1,22 +1,13 @@
 import { FileText, Folder as FolderIcon, House } from "lucide-react";
 import { useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
-import { createPage, deleteFolder, deletePage, EditConflict, followTitle, getPage, problemOf, savePage, type Folder } from "@/api";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { createPage, EditConflict, followTitle, getPage, problemOf, savePage, type Folder } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { folderOf, inFolder, isWithin, slugify, withTitle } from "@/lib/pages";
-import { allPages, allPlaces, canMoveInto, findFolder, ownPageOf, pathOf, type Entry } from "@/lib/tree";
+import { allPlaces, canMoveInto, ownPageOf, pathOf, type Entry } from "@/lib/tree";
 import { HOME, urlOf, useNavigate } from "@/router";
 import { nameOf, useMoveInto } from "./moving";
 import type { DialogAction } from "./TreeMenus";
@@ -39,8 +30,6 @@ export function TreeActionDialog({ action, tree, current, onClose }: DialogProps
       return <RenameDialog entry={action.entry} current={current} onClose={onClose} />;
     case "move":
       return <MoveDialog entry={action.entry} tree={tree} current={current} onClose={onClose} />;
-    case "delete":
-      return <DeleteDialog entry={action.entry} tree={tree} current={current} onClose={onClose} />;
   }
 }
 
@@ -231,50 +220,4 @@ async function retitle(path: string, title: string) {
       if (!(error instanceof EditConflict) || attempt === 3) throw error; // it changed meanwhile: read it again
     }
   }
-}
-
-function DeleteDialog({ entry, tree, current, onClose }: { entry: Entry; tree: Folder | null; current: string; onClose: () => void }) {
-  const navigate = useNavigate();
-  const [problem, setProblem] = useState<string | null>(null);
-  const path = pathOf(entry);
-  const inside = entry.kind === "folder" ? allPages(entry.folder).filter(({ page }) => page.path !== ownPageOf(entry.folder)).length : 0;
-
-  const remove = async () => {
-    try {
-      await (entry.kind === "folder" ? deleteFolder(path) : deletePage(path));
-      // Off the page that's gone: to the page it was inside (the top's, home).
-      if (isWithin(current, path)) {
-        const around = tree && findFolder(tree, folderOf(path));
-        navigate(around ? ownPageOf(around) : HOME);
-      }
-      onClose();
-    } catch (error) {
-      setProblem(problemOf(error));
-    }
-  };
-
-  return (
-    <AlertDialog open onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete “{nameOf(entry)}”?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {inside > 0 && `The ${inside === 1 ? "page" : `${inside} pages`} inside it go${inside === 1 ? "es" : ""} too. `}
-            The page history keeps a copy, so it can be brought back.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {problem && (
-          <p role="alert" className="text-sm text-status-critical">
-            {problem}
-          </p>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <Button variant="destructive" onClick={remove}>
-            Delete
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
 }

@@ -17,6 +17,8 @@ The first public version.
   page while you type.
 - The history of every change in the content folder's git, one commit per editing session; a page's
   versions, compared and restored.
+- A trash: a deleted page (with the pages inside it and their comments) waits there 7 days, to be restored, deleted
+  for good or emptied; Move to trash happens at once, with Undo.
 - Comments on a passage, with replies and branches; suggested changes to accept or reject; an inbox of
   every thread.
 - Live blocks (connectors): built-in ones for the machine (`machine-status`, `machine-chart`), systemd services

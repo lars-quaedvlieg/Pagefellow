@@ -1,4 +1,4 @@
-import { BookMarked, Clock, Search, Settings, Star, StarOff, TextSearch, Users } from "lucide-react";
+import { BookMarked, Clock, Search, Settings, Star, StarOff, TextSearch, Trash2, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { changeFolder, problemOf, setLocked, type Folder, type Info, type PageLink as PageRef, type Shared, type ShareTarget } from "@/api";
@@ -8,6 +8,7 @@ import { PageListGroup } from "@/components/PageListGroup";
 import { SpaceSwitcher } from "@/components/SpaceSwitcher";
 import { PagesGroup } from "@/components/tree/PagesGroup";
 import { TreeActionDialog } from "@/components/tree/TreeDialogs";
+import { useMoveToTrash } from "@/components/tree/trashing";
 import type { DialogAction, TreeAction } from "@/components/tree/TreeMenus";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ import { InboxNav } from "@/inbox/NeedsYouDot";
 import { isScheduled } from "@/agents/schedules";
 import { ScheduledNav } from "@/agents/SchedulesView";
 import { useSourcesUi } from "@/sources/SourcesUi";
+import { isTrash, TRASH } from "@/trash/trash";
 
 const RECENT = 5; // pages in Recent
 
@@ -73,9 +75,12 @@ export function AppSidebar({
   // On phones the sidebar is a drawer: close it once a page is chosen.
   useEffect(() => setOpenMobile(false), [current, setOpenMobile]);
 
+  const moveToTrash = useMoveToTrash(tree, current);
   const failed = (error: unknown) => toast.error(problemOf(error));
   const act = (action: TreeAction) => {
     switch (action.kind) {
+      case "delete":
+        return void moveToTrash(action.entry).catch(failed);
       case "star":
         return void personal.star(action.page.path, action.starred).catch(failed);
       case "share":
@@ -205,6 +210,23 @@ export function AppSidebar({
               </Button>
             </TooltipTrigger>
             <TooltipContent>Shared with others{shares.length > 0 && ` (${shares.length})`}</TooltipContent>
+          </Tooltip>
+        )}
+        {!me.guest && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant={isTrash(current) ? "secondary" : "ghost"}
+                size="icon"
+                onClick={() => navigate(TRASH)}
+                aria-label="Trash"
+                aria-current={isTrash(current) ? "page" : undefined}
+                className="text-muted-foreground"
+              >
+                <Trash2 />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Trash: deleted pages, kept a week</TooltipContent>
           </Tooltip>
         )}
         <Tooltip>

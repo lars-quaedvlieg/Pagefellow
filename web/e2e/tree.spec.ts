@@ -46,18 +46,17 @@ test("a name that's taken is explained, not overwritten", async ({ page }) => {
   expect(read("taken.md")).toBe("# Taken\n");
 });
 
-test("deleting a page with pages inside asks first, then they go with it", async ({ page }) => {
+test("a page with pages inside goes into the trash with them", async ({ page }) => {
   mkdirSync(join(content, "doomed"), { recursive: true });
   writeFileSync(join(content, "doomed", "index.md"), "# Doomed\n");
   writeFileSync(join(content, "doomed", "page.md"), "# Inside\n");
   await page.goto("/doomed/page");
   await page.getByRole("list", { name: "Page tree" }).getByRole("link", { name: "Doomed", exact: true }).hover(); // a folder shows its page's title
   await page.getByRole("button", { name: "More for Doomed", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Delete…" }).click();
-  await expect(page.getByRole("alertdialog")).toContainText("The page inside it goes too.");
-  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("menuitem", { name: "Move to trash" }).click();
+  await expect(page.getByText("Moved “Doomed” to the trash with the page inside")).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
-  expect(existsSync(join(content, "doomed"))).toBe(false);
+  expect(existsSync(join(content, "doomed"))).toBe(false); // the trash has it: e2e/trash.spec.ts
 });
 
 test("Move to… puts a page in another folder, and Undo puts it back", async ({ page }) => {

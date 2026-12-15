@@ -26,6 +26,7 @@ export type AgentRun = Schemas["AgentRun"];
 export type AgentChoice = Schemas["AgentChoice"]; // what an @agent ask runs with: model and effort
 export type AgentSettings = Schemas["AgentSettings"];
 export type AgentAsk = Schemas["AgentAsk"]; // an ask that moved on, as it is now, and where it is
+export type Trashed = Schemas["Trashed"]; // a deleted page in the trash, where it waits a week
 export type ScheduledTask = Schemas["ScheduledTask"]; // an ask of @agent that comes by itself, once or again and again
 export type ScheduledTaskChange = Schemas["ScheduledTaskChange"];
 export type InboxThread = Omit<Schemas["InboxThread"], "thread"> & { thread: Thread }; // in the person's inbox: with its page, and when they read it
@@ -263,7 +264,8 @@ export const createPage = async (path: string, content: string): Promise<Page> =
 
 export const movePage = (path: string, to: string) => request<void>(pageUrl(path), json("PATCH", { to }));
 
-export const deletePage = (path: string) => request<void>(pageUrl(path), { method: "DELETE" });
+/** Into the trash (where it waits a week): needs a connection. */
+export const deletePage = (path: string) => request<Trashed>(pageUrl(path), { method: "DELETE" });
 
 /** A recording's sound, really gone; its page keeps the text (`pagefellow/recordings/`). */
 export const deleteRecording = (id: string) => request<void>(recordingUrl(id), { method: "DELETE" });
@@ -292,7 +294,17 @@ const folderUrl = (path: string) => `/api/folders/${encodePath(path)}`;
 
 export const moveFolder = (path: string, to: string) => request<void>(folderUrl(path), json("PATCH", { to }));
 
-export const deleteFolder = (path: string) => request<void>(folderUrl(path), { method: "DELETE" });
+export const deleteFolder = (path: string) => request<Trashed>(folderUrl(path), { method: "DELETE" });
+
+const trashUrl = (id?: string) => `/api/trash${id ? `/${encodeURIComponent(id)}` : ""}`;
+
+/** What's in the trash, newest first; offline, as this device last saw it. */
+export const listTrash = () => metaOr("trash", () => request<Trashed[]>(trashUrl()));
+
+/** Back where it was (or numbered beside it, if that's taken now): its page's path. These need a connection. */
+export const restoreFromTrash = (id: string) => request<Schemas["Restored"]>(`${trashUrl(id)}/restore`, { method: "POST" });
+export const deleteForGood = (id: string) => request<void>(trashUrl(id), { method: "DELETE" });
+export const emptyTrash = () => request<void>(trashUrl(), { method: "DELETE" });
 
 export const searchPages = (query: string) =>
   keptOr(

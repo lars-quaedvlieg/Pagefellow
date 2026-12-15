@@ -12,9 +12,11 @@ from pagefellow.comments import FOLDER as COMMENTS
 from pagefellow.folders import FILE as FOLDER_SETTINGS
 from pagefellow.sources import FOLDER as SOURCES
 from pagefellow.state import FOLDER as STATE
+from pagefellow.trash import FOLDER as TRASH
 
 CONNECTORS_CHANGED = ".connectors"  # what open pages are told when a connector comes, changes or goes
 SOURCES_CHANGED = SOURCES  # … and when the sources (`pagefellow.sources`) change
+TRASH_CHANGED = TRASH  # … and when something goes into the trash (`pagefellow.trash`), or out of it
 
 
 class ContentWatcher:
@@ -37,8 +39,8 @@ class ContentWatcher:
 
     def path_of(self, file: Path) -> str | None:
         """The page (or folder) path a changed file stands for — a page's comments stand for the
-        page, a folder's settings for the folder ("" for the top), Pagefellow's state for `.pagefellow`, the sources for `.sources`;
-        None for other hidden files, like .git/, and for anything outside the folder."""
+        page, a folder's settings for the folder ("" for the top), Pagefellow's state for `.pagefellow`, the sources for `.sources`,
+        the trash for `.trash`; None for other hidden files, like .git/, and for anything outside the folder."""
         # As the watcher names it, links not followed: a page that's a link to a file elsewhere is still that
         # page (resolved, it was outside the folder, and the error ended the watcher for everyone).
         absolute = Path(os.path.abspath(file))  # noqa: PTH100  # resolve() follows links
@@ -52,6 +54,8 @@ class ContentWatcher:
             return relative.relative_to(COMMENTS).with_suffix("").as_posix()
         if relative.parts[:1] == (SOURCES,):
             return SOURCES_CHANGED
+        if relative.parts[:1] == (TRASH,):
+            return TRASH_CHANGED
         if relative.name == FOLDER_SETTINGS:
             return relative.parent.as_posix().removeprefix(".")
         if not relative.parts or any(part.startswith(".") for part in relative.parts):

@@ -7,11 +7,13 @@ its folder when the first page goes inside (`_make_room`). A folder always has i
 it's written, a blank one with the folder's name (`_blank`).
 
 A page's address is made from its title (`address_of`) and follows it when it changes
-(`follow_title`); its old addresses still lead to it (`forward`, kept by `pagefellow.state`)."""
+(`follow_title`); its old addresses still lead to it (`forward`, kept by `pagefellow.state`).
+
+A deleted page goes into the trash (`pagefellow.trash`), with the pages inside it, and can be restored
+from there for a week (`restore`)."""
 
 import hashlib
 import re
-import shutil
 import threading
 import unicodedata
 from collections.abc import Callable
@@ -25,6 +27,8 @@ from pagefellow.history import Author, History
 from pagefellow.index import SEGMENT, Index, name_of, title_of
 from pagefellow.links import retarget
 from pagefellow.properties import icon_of, is_locked, with_lock
+from pagefellow.trash import FOLDER as TRASH
+from pagefellow.trash import Trash, Trashed
 
 # Refusals carry a message for the person (or agent) who asked; the API passes it on.
 
@@ -124,7 +128,15 @@ class PageObserver(Protocol):
 
     def saved(self, page: str, before: str, after: str) -> list[Path]: ...
     def moved(self, pages: list[str], moved: Callable[[str], str]) -> list[Path]: ...
-    def deleted(self, pages: list[str]) -> list[Path]: ...
+
+    def deleted(self, pages: list[str], trash: Path) -> list[Path]:
+        """The pages went into the trash, to the item folder `trash` (laid out like the content folder):
+        what should come back with them goes there too."""
+        ...
+
+    def restored(self, pages: list[str], trash: Path, moved: Callable[[str], str]) -> list[Path]:
+        """The pages came back from the trash's item folder `trash`, each to `moved(page)`."""
+        ...
 
 
 class PageStore:
@@ -135,6 +147,7 @@ class PageStore:
         self.forward: Callable[[str], str | None] = lambda path: None  # where a page that moved went (`pagefellow.state`)
         self.index = Index(self.root)  # questions about all the pages: the tree, search
         self._writing = threading.Lock()  # routes run in threads: check-then-write must not interleave
+        self.trash = Trash(self.root / TRASH, history, self._writing)  # where deleted pages wait a week
 
     def _location(self, path: str, suffix: str = ".md") -> Path:
         """Where `path` lives, whether or not it exists. Every path from outside becomes a file here."""
@@ -264,25 +277,66 @@ class PageStore:
         self._record(summary or f"Edit {path}", file, *alongside, by=by)
         return self._read(path, file)
 
-    def delete(self, path: str, *, by: Author | None = None) -> None:
+    def delete(self, path: str, *, by: Author | None = None) -> Trashed:
+        """Moves the page into the trash, with its comments (`pagefellow.trash`)."""
         file = self._file(path)
-        with self._writing:
-            self._begin(by)
-            file.unlink()
-            alongside = [f for observer in self.observers for f in observer.deleted([path])]
-            reordered = self._tidy_orders()
-        self._record(f"Delete {path}", file, *alongside, *reordered, by=by)
+        return self._to_trash(path, file, lambda: [path], f"Delete {path}", by)
 
-    def delete_folder(self, path: str) -> None:
-        """The folder and everything in it."""
+    def delete_folder(self, path: str, *, by: Author | None = None) -> Trashed:
+        """Moves the folder and everything in it into the trash."""
         directory = self._directory(path)
+        inside = lambda: [page.path for page in self.index.pages() if page.path.startswith(f"{path}/")]
+        return self._to_trash(path, directory, inside, f"Delete folder {path}", by)
+
+    def _to_trash(self, path: str, source: Path, pages_in: Callable[[], list[str]], change: str, by: Author | None) -> Trashed:
         with self._writing:
-            pages = [page.path for page in self.index.pages() if page.path.startswith(f"{path}/")]
-            self._begin(None)
-            shutil.rmtree(directory)
-            alongside = [f for observer in self.observers for f in observer.deleted(pages)]
+            pages = pages_in()
+            folder = source.is_dir()
+            own = source / "index.md" if folder else source
+            title = title_of(read_page(own), name_of(path)) if own.is_file() else name_of(path)
+            self._begin(by)
+            item = self.trash.make(path, title, folder=folder, pages=max(len(pages), 1))
+            item.source.parent.mkdir(parents=True, exist_ok=True)
+            source.rename(item.source)
+            alongside = [f for observer in self.observers for f in observer.deleted(pages, item.root)]
             reordered = self._tidy_orders()
-        self._record(f"Delete folder {path}", directory, *alongside, *reordered)
+        self._record(change, source, item.root, *alongside, *reordered, by=by)
+        return item
+
+    def restore(self, id_: str, *, by: Author | None = None) -> str:
+        """Brings a page back from the trash, with the pages inside it and their comments: where it was, or
+        numbered beside it if that address is taken now (`notes-2`). Returns its page's path."""
+        item = self.trash.get(id_)
+        to = self._free(item.path)
+        self._make_room(to, by)
+        with self._writing:
+            item = self.trash.get(id_)  # still there (not restored or deleted meanwhile)
+            if self._taken(to):
+                raise AlreadyExists(to)
+            target = self._location(to, suffix="" if item.folder else ".md")
+            pages = item.page_paths()
+            self._begin(by)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            item.source.rename(target)
+            moved = _moving(item.path, to, folder=item.folder)
+            alongside = [f for observer in self.observers for f in observer.restored(pages, item.root, moved)]
+            self.trash.remove(item)
+        self._record(f"Restore {to} from the trash", item.root, target, *alongside, by=by)
+        return f"{to}/index" if item.folder else to
+
+    def _free(self, path: str) -> str:
+        """`path`, or the first numbered address beside it nobody has (`notes-2`)."""
+        if path.endswith("/index"):  # a folder's own page, deleted by itself: back in its folder, if that has none now
+            _addressable(path, own=True)
+            if self._location(path).exists():
+                raise AlreadyExists(path)
+            return path
+        _addressable(path)
+        for n in range(1, 1000):
+            candidate = path if n == 1 else f"{path}-{n}"
+            if not self._taken(candidate):
+                return candidate
+        raise AlreadyExists(path)
 
     def move(self, path: str, to: str, *, by: Author | None = None) -> None:
         """Moves (or renames) a page, and the pages inside it; links to it, and its own relative

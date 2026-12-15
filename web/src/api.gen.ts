@@ -376,7 +376,10 @@ export interface paths {
         /** Save Page */
         put: operations["save_page_api_pages__path__put"];
         post?: never;
-        /** Delete Page */
+        /**
+         * Delete Page
+         * @description Into the trash, where it waits a week.
+         */
         delete: operations["delete_page_api_pages__path__delete"];
         options?: never;
         head?: never;
@@ -411,12 +414,70 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Folder */
+        /**
+         * Delete Folder
+         * @description Into the trash with everything in it, where it waits a week.
+         */
         delete: operations["delete_folder_api_folders__path__delete"];
         options?: never;
         head?: never;
         /** Move Folder */
         patch: operations["move_folder_api_folders__path__patch"];
+        trace?: never;
+    };
+    "/api/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trash
+         * @description What's in the trash, newest first.
+         */
+        get: operations["trash_api_trash_get"];
+        put?: never;
+        post?: never;
+        /** Empty Trash */
+        delete: operations["empty_trash_api_trash_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trash/{id_}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore */
+        post: operations["restore_api_trash__id___restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trash/{id_}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete For Good */
+        delete: operations["delete_for_good_api_trash__id___delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/page-lock": {
@@ -1881,6 +1942,11 @@ export interface components {
             parent?: string | null;
             agent?: components["schemas"]["AgentChoice"] | null;
         };
+        /** Restored */
+        Restored: {
+            /** Path */
+            path: string;
+        };
         /** RunJob */
         RunJob: {
             /** Label */
@@ -2398,6 +2464,32 @@ export interface components {
              * Format: date-time
              */
             at: string;
+        };
+        /**
+         * Trashed
+         * @description A deleted page in the trash (`pagefellow.trash`), with the pages inside it if it had any.
+         */
+        Trashed: {
+            /** Id */
+            id: string;
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
+            /** Folder */
+            folder: boolean;
+            /** Pages */
+            pages: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -3533,11 +3625,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Trashed"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -3628,11 +3722,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Trashed"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -3659,6 +3755,104 @@ export interface operations {
                 "application/json": components["schemas"]["Move"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trash_api_trash_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trashed"][];
+                };
+            };
+        };
+    };
+    empty_trash_api_trash_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restore_api_trash__id___restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Restored"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_for_good_api_trash__id___delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {

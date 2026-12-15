@@ -7,7 +7,8 @@ export const NOW = "now";
 export function changeLabel(version: Version): string {
   if (version.restored) return "Restored an earlier version";
   if (version.change === "created") return "Created";
-  if (version.change === "moved") return `Moved from ${version.moved_from}`;
+  if (version.change === "moved")
+    return version.moved_from?.startsWith(".trash/") ? "Restored from the trash" : `Moved from ${version.moved_from}`;
   return "Edited";
 }
 

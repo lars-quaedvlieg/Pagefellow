@@ -129,7 +129,7 @@ def test_a_task_follows_its_page_and_goes_with_it(content: Path, certs: str, tmp
         local.post("/api/schedules", json=WEEKLY)
         assert local.patch(f"/api/pages/{FOURIER}", json={"to": "notes/deep/fourier"}).status_code == 204
         assert [t["page"] for t in local.get("/api/schedules").json()] == ["notes/deep/fourier"]
-        assert local.delete("/api/pages/notes/deep/fourier").status_code == 204
+        assert local.delete("/api/pages/notes/deep/fourier").status_code == 200  # into the trash: the task goes, and stays gone
         assert local.get("/api/schedules").json() == []
 
 

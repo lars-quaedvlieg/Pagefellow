@@ -18,6 +18,7 @@ link to it comes back (undo, an older version restored), so does the image, from
 until then it's served from there. Without a history, nothing is deleted.
 """
 
+import contextlib
 import hashlib
 import json
 import re
@@ -28,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pagefellow.history import Author
-from pagefellow.pages import PageStore, write_whole
+from pagefellow.pages import PageNotFound, PageStore, write_whole
 
 FOLDER = ".files"
 MAX_BYTES = 25 * 1024 * 1024
@@ -263,8 +264,17 @@ class FileStore:
     def moved(self, pages: list[str], moved: Callable[[str], str]) -> list[Path]:
         return []  # links are root-relative: nothing to do
 
-    def deleted(self, pages: list[str]) -> list[Path]:
-        """Pages went: so do images no page links to anymore (not ones added just now)."""
+    def restored(self, pages: list[str], trash: Path, moved: Callable[[str], str]) -> list[Path]:
+        """Pages came back from the trash: the images they link to come back too."""
+        texts = []
+        for page in pages:
+            with contextlib.suppress(PageNotFound):
+                texts.append(self.pages.get(moved(page)).content)
+        return self._bring_back({name for text in texts for name in links_in(text)})
+
+    def deleted(self, pages: list[str], trash: Path) -> list[Path]:
+        """Pages went (into the trash): so do images no page links to anymore (not ones added just now).
+        They're in the history first, and come back from there if a page that links to them does."""
         if not self.root.is_dir():
             return []
         settled = time.time() - FRESH_SECONDS

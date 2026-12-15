@@ -48,6 +48,7 @@ from pagefellow.sharing import InvalidEmail, Settings, Share, Shares, blocks_of
 from pagefellow.signin import SignIn
 from pagefellow.sources import AlreadyThere, InvalidSource, LookupFailed, SourceLookup, SourceNotFound, SourceStore
 from pagefellow.state import State
+from pagefellow.trash import NotInTrash
 from pagefellow.versions import PageVersions, VersionNotFound
 from pagefellow.views import Panel
 
@@ -291,17 +292,36 @@ def router(hub: Context, shares: Shares, guest_list: GuestList) -> APIRouter:
     def move_page(path: str, move: schemas.Move):
         hub.store.move(path, move.to)
 
-    @api.delete("/pages/{path:path}", status_code=204)
+    @api.delete("/pages/{path:path}", response_model=schemas.Trashed)
     def delete_page(path: str):
-        hub.store.delete(path)
+        """Into the trash, where it waits a week."""
+        return hub.store.delete(path, by=hub.me)
 
     @api.patch("/folders/{path:path}", status_code=204)
     def move_folder(path: str, move: schemas.Move):
         hub.store.move_folder(path, move.to)
 
-    @api.delete("/folders/{path:path}", status_code=204)
+    @api.delete("/folders/{path:path}", response_model=schemas.Trashed)
     def delete_folder(path: str):
-        hub.store.delete_folder(path)
+        """Into the trash with everything in it, where it waits a week."""
+        return hub.store.delete_folder(path, by=hub.me)
+
+    @api.get("/trash", response_model=list[schemas.Trashed])
+    def trash():
+        """What's in the trash, newest first."""
+        return hub.store.trash.items()
+
+    @api.post("/trash/{id_}/restore", response_model=schemas.Restored)
+    def restore(id_: str):
+        return schemas.Restored(path=hub.store.restore(id_, by=hub.me))
+
+    @api.delete("/trash/{id_}", status_code=204)
+    def delete_for_good(id_: str):
+        hub.store.trash.purge(id_, by=hub.me)
+
+    @api.delete("/trash", status_code=204)
+    def empty_trash():
+        hub.store.trash.empty(by=hub.me)
 
     @api.put("/page-lock", response_model=schemas.Page)
     def lock_page(page: str, lock: schemas.Lock):
@@ -763,6 +783,7 @@ async def _conflict(_: Request, error: Exception) -> JSONResponse:
 # What the stores' refusals mean over HTTP, so routes don't each translate them.
 ERROR_HANDLERS: Handlers = {
     PageNotFound: refuse(404),
+    NotInTrash: refuse(404),
     ThreadNotFound: refuse(404),
     UnknownParent: refuse(422),
     NotAnAnswer: refuse(422),

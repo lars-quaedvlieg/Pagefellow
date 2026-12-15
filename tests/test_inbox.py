@@ -62,7 +62,7 @@ def test_a_deleted_pages_threads_are_gone_also_if_their_file_stayed(hub, content
     _, local = hub
     local.post(comments_url("loose"), json={"body": "Hm"})
     kept = (content / ".comments" / "loose.json").read_bytes()
-    assert local.delete("/api/pages/loose").status_code == 204
+    assert local.delete("/api/pages/loose").status_code == 200  # into the trash
     (content / ".comments" / "loose.json").write_bytes(kept)  # left behind, as when the page is deleted outside the app
     assert inbox(local) == []
 

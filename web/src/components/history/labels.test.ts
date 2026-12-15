@@ -17,6 +17,7 @@ describe("version labels", () => {
     expect(changeLabel(version("created"))).toBe("Created");
     expect(changeLabel(version("edited"))).toBe("Edited");
     expect(changeLabel(version("moved", { moved_from: "pi" }))).toBe("Moved from pi");
+    expect(changeLabel(version("moved", { moved_from: ".trash/20261215-120000-pi/pi.md" }))).toBe("Restored from the trash");
     expect(changeLabel(version("edited", { restored: true }))).toBe("Restored an earlier version");
   });
 

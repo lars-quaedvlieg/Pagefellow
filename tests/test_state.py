@@ -31,7 +31,7 @@ def test_follows_pages_that_move_or_go(tmp_path: Path):
         state.star(page)
         state.visited(page)
     state.moved(["notes/a", "notes/b", "other"], lambda page: page.replace("notes/", "old/"))
-    state.deleted(["other"])
+    state.deleted(["other"], tmp_path)
     assert state.starred() == ["old/a", "old/b"]
     assert sorted(state.recent()) == ["old/a", "old/b"]
 
@@ -124,7 +124,7 @@ def test_threads_read_follow_their_page_and_can_be_unread(tmp_path: Path):
     state.read("b", "t2", "2026-12-08T09:00:00+00:00")
     assert state.reads() == {("a", "t1"): "2026-12-08T11:00:00+00:00", ("b", "t2"): "2026-12-08T09:00:00+00:00"}
     state.moved(["a"], lambda path: "c" if path == "a" else path)
-    state.deleted(["b"])
+    state.deleted(["b"], tmp_path)
     assert state.reads() == {("c", "t1"): "2026-12-08T11:00:00+00:00"}
     state.read("c", "t1", None)
     assert state.reads() == {}

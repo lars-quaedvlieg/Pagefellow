@@ -222,7 +222,7 @@ def test_creates_moves_and_deletes_pages(client: TestClient):
     assert client.post("/api/pages", json={"path": "loose", "content": "# Loose"}).status_code == 201
     assert client.patch("/api/pages/loose", json={"to": "new/loose"}).status_code == 204
     assert client.get("/api/pages/new/loose").json()["title"] == "Loose"
-    assert client.delete("/api/pages/new/loose").status_code == 204
+    assert client.delete("/api/pages/new/loose").json()["path"] == "new/loose"  # into the trash
     assert client.get("/api/pages/new/loose").status_code == 404
     # A page with pages inside moves with them, whether named by its own page or its folder.
     assert client.post("/api/pages", json={"path": "new/folder/inside", "content": "# Inside"}).status_code == 201
@@ -248,7 +248,7 @@ def test_moves_and_deletes_folders(client: TestClient):
     assert client.get("/api/pages/archive/notes").json()["title"] == "Notes"
     into_itself = client.patch("/api/folders/archive", json={"to": "archive/inside"})
     assert (into_itself.status_code, into_itself.json()["detail"]) == (422, "Can't use 'archive/inside': a page can't move inside itself")
-    assert client.delete("/api/folders/archive").status_code == 204
+    assert client.delete("/api/folders/archive").json()["pages"] == 4  # into the trash, with the pages inside
     assert client.get("/api/pages/archive/notes").status_code == 404
 
 

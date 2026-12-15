@@ -35,7 +35,7 @@ export type TreeAction =
   | { kind: "create"; folder: string; inside?: string } // a page in `folder` ("" is the top): inside the page titled `inside`
   | { kind: "rename"; entry: Entry }
   | { kind: "move"; entry: Entry }
-  | { kind: "delete"; entry: Entry }
+  | { kind: "delete"; entry: Entry } // into the trash, with Undo
   | { kind: "star"; page: PageLink; starred: boolean }
   | { kind: "lock"; page: PageLink; locked: boolean } // for agents: they may read it, not change it
   | { kind: "share"; target: ShareTarget } // with people (guests): the Share dialog
@@ -43,7 +43,7 @@ export type TreeAction =
   | { kind: "step"; entry: Entry; parent: Folder; step: -1 | 1 }; // one place up or down in its folder
 
 /** The actions that open a dialog (the others happen at once). */
-export type DialogAction = Extract<TreeAction, { kind: "create" | "rename" | "move" | "delete" }>;
+export type DialogAction = Extract<TreeAction, { kind: "create" | "rename" | "move" }>;
 
 type OnAction = (action: TreeAction) => void;
 
@@ -101,7 +101,7 @@ function pageItems(page: PageLink, parent: Folder | undefined, starred: boolean)
     { icon: Pencil, label: "Rename…", action: { kind: "rename", entry }, separated: true },
     ...(own ? [] : [{ icon: FolderInput, label: "Move to…", action: { kind: "move", entry } } satisfies Item]),
     ...(own ? [] : stepItems(entry, parent)),
-    { icon: Trash2, label: "Delete…", action: { kind: "delete", entry }, destructive: true, separated: true },
+    { icon: Trash2, label: "Move to trash", action: { kind: "delete", entry }, destructive: true, separated: true },
   ];
 }
 
@@ -122,7 +122,7 @@ function folderItems(folder: Folder, parent: Folder | undefined, starred: boolea
     { icon: Pencil, label: "Rename…", action: { kind: "rename", entry }, separated: true },
     { icon: FolderInput, label: "Move to…", action: { kind: "move", entry } },
     ...stepItems(entry, parent),
-    { icon: Trash2, label: "Delete…", action: { kind: "delete", entry }, destructive: true, separated: true },
+    { icon: Trash2, label: "Move to trash", action: { kind: "delete", entry }, destructive: true, separated: true },
   ];
 }
 

@@ -365,12 +365,22 @@ class CommentStore:
                     files += [source, target]
         return files
 
-    def deleted(self, pages: list[str]) -> list[Path]:
-        """Pages were deleted: so are their comments (the history keeps a copy)."""
+    def deleted(self, pages: list[str], trash: Path) -> list[Path]:
+        """Pages went into the trash: their comments go with them, to come back with them."""
+        return self._carry({self.file_of(page): trash / FOLDER / f"{page}.json" for page in pages})
+
+    def restored(self, pages: list[str], trash: Path, moved: Callable[[str], str]) -> list[Path]:
+        """Pages came back from the trash: so do their comments."""
+        return self._carry({trash / FOLDER / f"{page}.json": self.file_of(moved(page)) for page in pages})
+
+    def _carry(self, moves: dict[Path, Path]) -> list[Path]:
+        files = []
         with self._lock:
-            files = [file for file in map(self.file_of, pages) if file.exists()]
-            for file in files:
-                file.unlink()
+            for source, target in moves.items():
+                if source.exists():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    source.rename(target)
+                    files += [source, target]
         return files
 
     # ---- Reading and writing a page's comments ----------------------------------------------

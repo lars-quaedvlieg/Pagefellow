@@ -17,8 +17,9 @@ sets up).
 browser → Cloudflare Access → tunnel → cloudflared on the machine     (with a sign-in; README, "Sign-in")
   → hub backend (FastAPI, 127.0.0.1:8790 prod / :8791 dev)
       /api/tree, /api/pages/…, /api/search    pages: Markdown files in the content folder
-      PUT/POST/PATCH/DELETE /api/pages…,        …saved, created, moved, deleted; each session
+      PUT/POST/PATCH/DELETE /api/pages…,        …saved, created, moved, deleted (into the trash); each session
         PATCH/DELETE /api/folders/…              a commit in the content folder's git history
+      /api/trash, POST …/{id}/restore           deleted pages, a week (content/.trash/); restore; DELETE: for good, or all
       /api/connectors, /api/connectors/{name}  Python connectors: the list; one run (for programs)
       /api/live (WebSocket)                     the page's connector blocks, kept up to date by Pagefellow
       /api/mcp (MCP, Streamable HTTP)           agents on the machine: pages, comments, connectors, images
@@ -55,7 +56,8 @@ editor. There is exactly one renderer, so what you edit can never disagree with 
 | `api.py` | The `/api` routes, thin: ask the store, a connector or the watcher; return. `Context` bundles what they use; `ERROR_HANDLERS` maps the store's refusals to HTTP statuses once. |
 | `schemas.py` | What the API returns (Pydantic). FastAPI trims returned objects to these shapes. |
 | `views.py` | What connectors return: the view model (see Connectors). |
-| `pages.py` | `PageStore`: pages on disk — read, save (refused if the page changed since), create, move, delete — safe path handling; a page gets its folder when the first page goes inside it. |
+| `pages.py` | `PageStore`: pages on disk — read, save (refused if the page changed since), create, move, delete (into the trash) and restore — safe path handling; a page gets its folder when the first page goes inside it. |
+| `trash.py` | `Trash`: deleted pages in `content/.trash/`, an item each (the page, the pages inside it, their comments, `trashed.json`); deleting one for good, emptying it, and what's been there a week going by itself (`keep_tidy`, hourly). |
 | `front_door.py` | Who's visiting from outside: `FrontDoor`, on the port the sign-in's traffic comes in on, asks the sign-in who each request is from and sends the person to Pagefellow, guests to the guest routes, anyone it doesn't vouch for nowhere. Also what another site open in the same browser can't do (`OtherSites`, on both ports), and which names Pagefellow's own port answers to (`OwnNames`). |
 | `sharing.py` | Shares (a folder or page, its people, its settings) in the state database; what a guest may see and do on a page; the guest's tree; a page's blocks, as the editor reads them. |
 | `guests.py` | The guest app: a short list of routes, each checking the guest's shares. |
@@ -171,7 +173,8 @@ top-level `index.md`; without one (every page in a folder), it opens the first p
 | `inbox/` | The inbox at `/.inbox` (`/.inbox/<thread>/<page>` with one open): `inbox.ts` (which group a thread is in, and why; its addresses), `store.ts` (loaded once for the inbox, the sidebar's count and the pages that mark threads read; follows Pagefellow), `InboxView` (list and thread side by side; on a phone, one at a time), `InboxList` (the groups; rows that swipe), `use-at-end.ts` (an open thread shows its end and follows), `NeedsYouDot` (the sidebar's entry, and a dot on its button). |
 | `components/RenderedMarkdown.tsx` | Markdown outside a page, drawn like one by a read-only editor (a connector's Markdown view, a comment); never connectors. |
 | `sources/` | Sources: `store.ts` (the library on this device, for every editor and list), `References.tsx` (a page's references, under it), `SourcesDialog.tsx` (every source: search, by space, who cites it), `SourceForm.tsx` (add one, looked up or written in; change one), `SourcesUi.tsx` (opening them: the person's). How sources read is `lib/citations.ts`. |
-| `components/tree/` | The page tree: `PagesGroup` (its heading's tools: filter, close all, new), `PageTree` (a page with pages inside shows as a folder; dragging to move inside, or to reorder), `TreeMenus` (the "+" and "…" menus, the same items on a right-click), `TreeDialogs` (new, rename, move to, delete), `moving.ts` (the one move both use, with Undo). |
+| `components/tree/` | The page tree: `PagesGroup` (its heading's tools: filter, close all, new), `PageTree` (a page with pages inside shows as a folder; dragging to move inside, or to reorder), `TreeMenus` (the "+" and "…" menus, the same items on a right-click), `TreeDialogs` (new, rename, move to), `moving.ts` (the one move both use, with Undo), `trashing.ts` (Move to trash, with Undo). |
+| `trash/` | The trash at `/.trash` (the sidebar's bin, beside Settings): `TrashView` (each deleted page, where it was, when it goes; Restore, Delete for good, Empty trash; follows Pagefellow), `trash.ts` (its address, "goes for good in …"). |
 | `components/SpaceSwitcher.tsx`, `PageListGroup.tsx` | Above the tree: which space it shows; the Starred and Recent lists. |
 | `components/ImageViewer.tsx` | A picture full size over the page (a Plotly figure as big as the window); `lib/image-viewer.ts` opens it from anywhere. |
 | `components/PlotlyFigure.tsx`, `FigureFile.tsx` | A Plotly figure, drawn in Pagefellow's look (loads plotly.js with the first one); a figure file from `/.files/`. |
@@ -283,7 +286,8 @@ of thumb throughout.
 ### History: the content folder's git, one commit per editing session
 - Changes made through Pagefellow (saves, new pages, moves, deletes) are committed after 60 s of
   quiet (and on shutdown), as the content repo's own user. Agents that write files directly
-  commit their own changes (see AGENTS.md). So deleting is safe: the history keeps a copy.
+  commit their own changes (see AGENTS.md). So deleting is safe: the history keeps a copy (and the
+  trash, below, a week of easy restores).
 - **Each author's changes are their own commits.** An agent's changes (through MCP) are authored
   by the agent (`Claude Code <agent@pagefellow.invalid>`), committed by the person. A store tells the
   history *before* it writes (`History.begin`), so someone else's pending changes are committed
@@ -658,6 +662,29 @@ of thumb throughout.
   its own style. Links are found with a small scanner that skips code, rather than a Markdown
   parser: Python's parsers don't give positions to rewrite at, and the cases are few (inline
   links, reference definitions).
+
+### The trash: a deleted page waits a week (2026-12-15)
+- **Deleting moves a page into the trash** (`content/.trash/<id>/`), with the pages inside it and their comments,
+  laid out as in the content folder, and `trashed.json` (where it was, its title, how many pages, when). The
+  sidebar's bin opens it (`/.trash`): Restore puts it back where it was, numbered beside it if that address is
+  taken now (`notes-2`); Delete for good and Empty trash ask first. What's been there 7 days goes by itself
+  (`keep_tidy`, at start and hourly; each item its own week, so one deleted on a Sunday afternoon isn't gone by
+  the evening). The person's alone: guests and agents delete nothing, and its routes are in `api.py` only.
+- **"Move to trash" doesn't ask first**: it happens at once, with Undo in the notice (as "Move to…"). It asked
+  ("Delete “…”?") while a delete could only be undone from the history.
+- **What comes back:** the pages, their comments (`PageObserver.deleted` carries them into the item, `restored`
+  back), and their images (they go when no page links to them, into the history, and come back from there as
+  for an undo: `FileStore`). Not stars, shares, read marks, agent runs' states or scheduled tasks: those are the
+  state's (per hub, `pagefellow.state`), and go with the page as before. A restored page's versions say "Restored
+  from the trash" (the move out of `.trash/`).
+- **For good is the trash's, not the history's:** an item is committed before it goes, so the content folder's
+  git still has it, as for anything deleted. Hidden like `.comments/`: the tree, search, agents' tools and the
+  offline copy never see it; the watcher tells open apps `.trash` when it changes.
+- **Alternatives:** a list read from the history (`Delete …` commits) — nothing to empty, and a deletion isn't
+  there until a minute of quiet; the trash in `state.sqlite` — each hub has its own state, but both serve one
+  content folder, so a page deleted on one would be in the other's trash nowhere; keeping stars, shares and tasks
+  in the item to bring back — they'd be written into the pages' git (guests' addresses), and a task on a page in
+  the trash would come due.
 
 ### Moving: "Move to…" and dragging, one move
 - "Move to…" (a searchable folder list, like Ctrl+P) and dragging onto a folder in the tree call

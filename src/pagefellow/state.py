@@ -302,7 +302,10 @@ class State:
                 ]
         return statements
 
-    def deleted(self, pages: list[str]) -> list[Path]:
+    def restored(self, pages: list[str], trash: Path, moved: Callable[[str], str]) -> list[Path]:
+        return []  # stars, shares, tasks and the like went with the page (`deleted`), and don't come back
+
+    def deleted(self, pages: list[str], trash: Path) -> list[Path]:
         self._run(
             *((f"DELETE FROM {table} WHERE path = ?", (page,)) for page in pages for table in PAGE_TABLES),
             *((f"DELETE FROM {table} WHERE kind = 'page' AND path = ?", (page,)) for page in pages for table in ("shares", "share_people")),

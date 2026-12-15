@@ -52,7 +52,7 @@ def test_deletes_and_moves_are_committed_too(repo: pygit2.Repository, tmp_path: 
     store.delete("c")
     history.commit()
     assert messages(repo)[0] == "2 changes\n\nMove notes to archive\nDelete c"
-    assert [entry.name for entry in repo[repo.head.target].tree] == ["archive"]
+    assert [entry.name for entry in repo[repo.head.target].tree] == [".trash", "archive"]  # c waits in the trash
 
 
 def test_nothing_is_committed_when_the_pages_end_up_unchanged(repo: pygit2.Repository, tmp_path: Path):

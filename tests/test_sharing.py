@@ -319,6 +319,13 @@ def test_a_guest_adds_pages_only_inside_what_a_share_lets_them_add_to(hub, conte
     assert ada.patch("/api/pages/notes/deep/mine", json={"to": "notes/moved"}).status_code in (404, 405)
     assert ada.delete("/api/pages/notes/deep/mine").status_code in (404, 405)
     assert (content / "notes" / "deep" / "mine.md").exists()
+    # Nor the trash: it's the person's alone.
+    item = local.delete("/api/pages/loose/day-one").json()
+    assert ada.get("/api/trash").status_code in (404, 405)
+    assert ada.post(f"/api/trash/{item['id']}/restore").status_code in (404, 405)
+    assert ada.delete(f"/api/trash/{item['id']}").status_code in (404, 405)
+    assert ada.delete("/api/trash").status_code in (404, 405)
+    assert [t["id"] for t in local.get("/api/trash").json()] == [item["id"]]
 
 
 def test_a_guest_resolves_only_the_threads_they_started_where_a_share_lets_them(hub):

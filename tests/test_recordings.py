@@ -5,13 +5,13 @@ import ast
 import json
 import re
 import sys
-import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pygit2
 import pytest
+from conftest import wait_for
 from fastapi.testclient import TestClient
 from people import ADA, signed_in, visitor
 from starlette.websockets import WebSocketDisconnect
@@ -91,15 +91,6 @@ def record(client: TestClient, *levels: int, id_: str = ID) -> str:
         socket.send_bytes(at(0, *levels))
         socket.send_json({"type": "stop", "samples": 1600 * len(levels)})
         return until(socket, "made")[0]["page"]
-
-
-def wait_for(check, seconds: float = 10.0):
-    until_ = time.monotonic() + seconds
-    while time.monotonic() < until_:
-        if found := check():
-            return found
-        time.sleep(0.02)
-    raise AssertionError("it didn't happen")
 
 
 def test_what_is_said_comes_as_words_then_better_then_as_a_page(local: TestClient, content: Path):

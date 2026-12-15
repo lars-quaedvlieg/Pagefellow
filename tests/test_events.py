@@ -7,6 +7,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
+from conftest import retrying
 from fastapi.testclient import TestClient
 from people import ADA, token, visitor
 from test_agent_runs import FOURIER, FakeLauncher, comments_url, make_hub, runs_on, share_with_ada, wait_for, write
@@ -20,10 +21,7 @@ async def first_change(root: Path, change, state: Path | None = None) -> list[st
     watcher.start()
     try:
         updates = watcher.subscribe()
-        waiting = asyncio.create_task(anext(updates))
-        await asyncio.sleep(0.3)  # let the watcher settle before changing files
-        change()
-        return await asyncio.wait_for(waiting, timeout=5)
+        return await retrying(change, anext(updates))  # until the watcher, which doesn't say when it's up, has heard it
     finally:
         await watcher.stop()
 
@@ -66,10 +64,7 @@ def test_folder_settings_stand_for_their_folder_and_state_for_dot_hub(tmp_path: 
         watcher.start()
         try:
             updates = watcher.subscribe()
-            waiting = asyncio.create_task(anext(updates))
-            await asyncio.sleep(0.3)
-            change()
-            seen.update(await asyncio.wait_for(waiting, timeout=5))
+            seen.update(await retrying(change, anext(updates)))
             while seen != {"notes", "", STATE}:
                 seen.update(await asyncio.wait_for(anext(updates), timeout=5))
         finally:
@@ -177,6 +172,7 @@ def test_a_page_that_links_to_a_file_elsewhere_is_still_a_page_and_the_watcher_g
     assert watcher.path_of(tmp_path / "outside.md") is None
 
     def change():
+        (pages / "another.md").unlink(missing_ok=True)  # (made again each time, until the watcher hears it)
         (pages / "another.md").symlink_to(elsewhere)
         (pages / "b.md").write_text("# B")
 

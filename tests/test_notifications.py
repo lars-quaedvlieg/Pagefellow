@@ -4,7 +4,6 @@ reaches the devices they turned them on for, through each browser's push service
 import json
 import os
 import stat
-import time
 from pathlib import Path
 
 import http_ece
@@ -233,7 +232,6 @@ def test_an_ask_made_for_the_person_that_waits_for_their_ok_is_told_once(content
             app.agents.comments.start("notes/fourier", heard, SAM, None, None, "heard-ask")
         wait_for(lambda: service.got)
         local.post(comments_url(), json={"body": "Mine, which isn't told"})
-        time.sleep(0.3)
     [request] = service.got
     assert phone.read(request)["body"] == "Waiting for your OK: look it up From this recording: “Agent, look it up.”"
 

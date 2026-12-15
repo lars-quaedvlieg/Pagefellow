@@ -94,7 +94,7 @@ def test_a_run_the_usage_limit_stops_goes_on_from_its_own_conversation_once_it_r
     assert "usage limit stopped you" in launcher.started[1]["prompt"]
 
 
-def test_with_going_on_turned_off_it_waits_until_the_person_says_go_on(content: Path, certs: str, tmp_path: Path):
+def test_with_going_on_turned_off_it_waits_until_the_person_says_go_on(content: Path, certs: str, tmp_path: Path, looks):
     launcher = FakeLauncher(lambda run, command: None)
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
         settings = local.get("/api/agent-settings").json()
@@ -106,7 +106,7 @@ def test_with_going_on_turned_off_it_waits_until_the_person_says_go_on(content: 
         write(tmp_path / "runs" / f"{run['id']}.jsonl", INIT, limit_event("rejected", time.time() - 3600), LIMITED)
         limited = wait_for(lambda: (r := run_of(local, run["id"]))["status"] == "limited" and r)
         launcher.running.discard(run["id"])
-        time.sleep(0.3)
+        looks.looked(local.app.state.agents)
         assert run_of(local, run["id"])["status"] == "limited" and len(launcher.started) == 1
         assert local.post(f"/api/agent-runs/{run['id']}/resume").json()["status"] in ("queued", "running")
         wait_for(lambda: len(launcher.started) == 2)
@@ -170,7 +170,7 @@ def asked_thread(local: TestClient, run: dict) -> str:
 
 
 def test_one_layer_deep_a_reply_goes_on_with_the_same_agent_and_stopping_the_lead_stops_its_helpers(
-    content: Path, certs: str, tmp_path: Path
+    content: Path, certs: str, tmp_path: Path, looks
 ):
     launcher = FakeLauncher(lambda run, command: None)
     app = make_hub(content, certs, tmp_path, launcher)
@@ -195,7 +195,7 @@ def test_one_layer_deep_a_reply_goes_on_with_the_same_agent_and_stopping_the_lea
         with agents.asked_by(key_of(launcher.started[0])):  # a reply under the helper's answer: the same agent goes on
             agents.comments.reply(FOURIER, first.id, "@agent now section 2", AGENT, parent=answer["id"])
         wait_for(lambda: len(launcher.started) == 3)
-        time.sleep(0.3)
+        looks.looked(local.app.state.agents)
         assert len(launcher.started) == 3
         local.post(f"/api/agent-runs/{lead}/stop")
         stopped = {r["id"]: r["status"] for r in runs_on(local)}

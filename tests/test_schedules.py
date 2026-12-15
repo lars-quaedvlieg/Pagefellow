@@ -182,7 +182,7 @@ def test_a_task_missed_while_the_hub_was_off_comes_due_once_late(content: Path, 
 
 
 def test_a_task_has_its_planned_time_before_its_run_exists(content: Path, certs: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """The worker may start a run the moment it's added: by then the task must say when it planned it, or the run can't be told it runs late."""
+    """The worker may start a run the moment it's added: the task must say when it planned it by then, or the run is not told it's late."""
     app = make_hub(content, certs, tmp_path, FakeLauncher(answering()))
     with TestClient(app) as local:
         runs = app.state.agents

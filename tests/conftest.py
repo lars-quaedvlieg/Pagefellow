@@ -1,6 +1,10 @@
 """What every test can ask for: a folder of pages, a hub on it with a sign-in; and what keeps tests off the real things."""
 
+import asyncio
 import json
+import time
+from collections import Counter
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import jwt.algorithms
@@ -43,6 +47,81 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(worker, "FOLLOW_SECONDS", 0.01)
     monkeypatch.setattr(worker, "POLL_SECONDS", 0.05)
     monkeypatch.setattr(worker, "LINGER_SECONDS", 0.02)
+
+
+def wait_for(check: Callable[[], object], seconds: float = 15.0):
+    """Waits for `check` to give something (returned): as soon as it does, so the time only matters if it never does.
+    The timeout is generous, for a machine under load: a test never waits for a fixed time, but for what it expects."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if result := check():
+            return result
+        time.sleep(0.02)
+    raise AssertionError("waited in vain")
+
+
+async def eventually(check: Callable[[], object], seconds: float = 15.0):
+    """`wait_for`, for a test that runs in an event loop (it doesn't block the loop)."""
+    async with asyncio.timeout(seconds):
+        while not (result := check()):
+            await asyncio.sleep(0.02)
+    return result
+
+
+async def retrying(change: Callable[[], object], waiting: Awaitable, every: float = 0.2, seconds: float = 15.0):
+    """Makes `change` (again) until `waiting` is done, and gives what it gave. For a file watcher, which doesn't say when
+    it's watching: a change made before it is missed, so a change that can be made again is made until it's heard."""
+    task = asyncio.ensure_future(waiting)
+    try:
+        async with asyncio.timeout(seconds):
+            while True:
+                change()
+                done, _ = await asyncio.wait({task}, timeout=every)
+                if done:
+                    return task.result()
+    finally:
+        task.cancel()
+
+
+class Looks:
+    """Counts the rounds the agents' worker has made, so a test can prove "nothing happened" by the worker having looked
+    again and again after it (`looked`), never by waiting a time and hoping the worker was quick enough."""
+
+    def __init__(self) -> None:
+        self.rounds: Counter[str] = Counter()
+
+    def looked(self, runs, rounds: int = 3, follows: bool = False, seconds: float = 0.0) -> None:
+        """Waits until the worker has looked for asks `rounds` more times (the first may have begun before this:
+        so the others are whole), and until nothing is followed any more if `follows` (every run it carried out is over).
+        `seconds`: a time the code itself waits for (a deadline), which has to pass first: a lower bound, never a guess."""
+        time.sleep(seconds)
+        start = self.rounds["poll"]
+        wait_for(lambda: self.rounds["poll"] >= start + rounds)
+        if follows:
+            wait_for(lambda: not runs.worker._carrying_out)
+
+    def follow_looked(self, rounds: int = 3) -> None:
+        """Waits until the worker has read some run's log `rounds` more times."""
+        start = self.rounds["follow"]
+        wait_for(lambda: self.rounds["follow"] >= start + rounds)
+
+
+@pytest.fixture
+def looks(monkeypatch: pytest.MonkeyPatch) -> Looks:
+    counting = Looks()
+    come_due, catch_up = worker.Worker._come_due, worker.Worker._catch_up
+
+    def counted_come_due(self):
+        counting.rounds["poll"] += 1
+        return come_due(self)
+
+    async def counted_catch_up(self, *args):
+        counting.rounds["follow"] += 1
+        return await catch_up(self, *args)
+
+    monkeypatch.setattr(worker.Worker, "_come_due", counted_come_due)
+    monkeypatch.setattr(worker.Worker, "_catch_up", counted_catch_up)
+    return counting
 
 
 @pytest.fixture

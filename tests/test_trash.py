@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pygit2
 import pytest
+from conftest import eventually
 from fastapi.testclient import TestClient
 
 from pagefellow.app import create_app
@@ -226,7 +227,7 @@ def test_pagefellow_deletes_what_has_been_in_the_trash_a_week_by_itself(store: P
 
     async def tidy_once():
         tidying = asyncio.create_task(keep_tidy(store.trash, every=3600))
-        await asyncio.sleep(0.2)
+        await eventually(lambda: [t.path for t in store.trash.items()] == ["new"])  # tidied at once, then every hour
         tidying.cancel()
 
     asyncio.run(tidy_once())

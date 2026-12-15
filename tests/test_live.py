@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from conftest import eventually
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -63,7 +64,7 @@ def text(update: Update) -> str:
 
 
 async def take(updates: AsyncIterator[Update], n: int) -> list[Update]:
-    return [await asyncio.wait_for(anext(updates), timeout=2) for _ in range(n)]
+    return [await asyncio.wait_for(anext(updates), timeout=10) for _ in range(n)]
 
 
 def test_a_live_connector_is_an_async_generator():
@@ -132,7 +133,7 @@ def test_a_config_mistake_is_reported_and_not_retried():
         [update] = await take(live.follow("count", "fail_after: soon"), 1)
         assert update.panel is None and update.problem
         assert update.problem.problems == ["fail_after: Input should be a valid integer, unable to parse string as an integer"]
-        await asyncio.sleep(0.2)
+        await asyncio.wait_for(live._runs[("count", "fail_after: soon")]._task, 5)  # its run is over: it doesn't try again
         assert runs == []
         await live.stop()
 
@@ -141,17 +142,19 @@ def test_a_config_mistake_is_reported_and_not_retried():
 
 def test_a_run_lingers_after_its_last_viewer_then_ends():
     async def scenario():
-        live = LiveRuns({"ticks": ticks}, linger=0.3)
+        live = LiveRuns({"ticks": ticks}, linger=60)  # long: coming back is within it, however slow the machine
         updates = live.follow("ticks", "")
         await take(updates, 5)
         await updates.aclose()  # the page closed
-        await asyncio.sleep(0.1)
         back = live.follow("ticks", "")
-        [update] = await take(back, 1)
-        assert int(text(update)) > 4  # the same run, still counting: back within the linger
+        async for update in back:
+            if int(text(update)) > 4:
+                break  # the same run, still counting: back within the linger
+        assert ended == []
+        live.linger = 0.05  # (the next to leave)
         await back.aclose()
-        await asyncio.sleep(0.5)
-        assert ended == ["ticks"] and runs == ["ticks"]
+        await eventually(lambda: ended == ["ticks"])  # it ended after the linger
+        assert runs == ["ticks"]
         await live.stop()
 
     asyncio.run(scenario())

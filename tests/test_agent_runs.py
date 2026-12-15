@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
+from conftest import wait_for
 from fastapi.testclient import TestClient
 from people import ADA, signed_in, visitor
 
@@ -178,15 +179,6 @@ class FakeLauncher:
         return run.id in self.running
 
 
-def wait_for(check: Callable[[], object], seconds: float = 15.0):  # returns as soon as it holds; 15 s for a loaded machine
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        if result := check():
-            return result
-        time.sleep(0.02)
-    raise AssertionError("waited in vain")
-
-
 def make_hub(content: Path, certs: str, tmp_path: Path, launcher: FakeLauncher | None, program: AgentProgram | None = None):
     dist = tmp_path / "dist"
     (dist / "assets").mkdir(parents=True, exist_ok=True)
@@ -319,6 +311,7 @@ def test_a_follow_up_to_a_big_conversation_idle_past_the_caches_hour_waits_for_t
     tokens: int,
     idle: int,
     cold: bool,
+    looks,
 ):
     transcript_of(tmp_path, "sess-1", tokens, idle)
     launcher = FakeLauncher(answering("First answer."))
@@ -332,7 +325,7 @@ def test_a_follow_up_to_a_big_conversation_idle_past_the_caches_hour_waits_for_t
         assert held["activity"] == (
             "Last used 90 min ago, so its cache has expired: going on writes its 400k tokens to the cache again (about $3.20 at API prices)"
         )
-        time.sleep(0.2)
+        looks.looked(local.app.state.agents)
         assert len(launcher.started) == 1  # it waits
         assert local.post(f"/api/agent-runs/{held['id']}/resume").json()["status"] == "queued"
         wait_for(lambda: runs_on(local)[1]["status"] == "answered")
@@ -426,7 +419,7 @@ def test_a_run_tried_again_says_why_it_stopped_this_time(content: Path, certs: s
         wait_for(lambda: runs_on(local)[0]["activity"] == "It stopped before answering")
 
 
-def test_the_person_stops_a_running_agent_and_it_posts_nothing(content: Path, certs: str, tmp_path: Path):
+def test_the_person_stops_a_running_agent_and_it_posts_nothing(content: Path, certs: str, tmp_path: Path, looks):
     launcher = FakeLauncher(lambda run, command: None)  # works until stopped
     app = make_hub(content, certs, tmp_path, launcher)
     with TestClient(app) as local:
@@ -435,7 +428,7 @@ def test_the_person_stops_a_running_agent_and_it_posts_nothing(content: Path, ce
         assert local.post(f"/api/agent-runs/{run['id']}/stop").json()["status"] == "stopped"
         # Stopped by the request, and maybe again by the run's follower if it looked in between: harmless.
         wait_for(lambda: launcher.stopped and set(launcher.stopped) == {run["id"]})
-        time.sleep(0.1)
+        looks.looked(local.app.state.agents, follows=True)  # its follower is over: it posted nothing
         [thread] = local.get(comments_url()).json()
         assert len(thread["comments"]) == 1 and thread["runs"][0]["status"] == "stopped"
 
@@ -536,7 +529,7 @@ def first_goes_on(text: str = "An answer.") -> Script:
     return script
 
 
-def test_a_run_that_goes_on_after_its_answer_says_what_it_does_and_can_be_stopped(content: Path, certs: str, tmp_path: Path):
+def test_a_run_that_goes_on_after_its_answer_says_what_it_does_and_can_be_stopped(content: Path, certs: str, tmp_path: Path, looks):
     launcher = FakeLauncher(first_goes_on())
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
         going = GoingOn(local, launcher, tmp_path)
@@ -546,7 +539,7 @@ def test_a_run_that_goes_on_after_its_answer_says_what_it_does_and_can_be_stoppe
         assert stopped.status_code == 200 and launcher.stopped == [going.id]
         assert (stopped.json()["status"], stopped.json()["phase"], stopped.json()["activity"]) == ("answered", None, "then stopped")
         write(going.log, result("Built."))  # what it still said as it was stopped
-        time.sleep(0.1)
+        looks.looked(local.app.state.agents, follows=True)
         assert len(comments_of(local, going.thread)) == 2 and going.run["activity"] == "then stopped"
         assert local.post(f"/api/agent-runs/{going.id}/stop").status_code == 409  # it's over
         ask(local, going.thread, "@agent go on with it")
@@ -796,7 +789,13 @@ def test_one_agent_per_branch_a_reply_after_its_answer_reaches_it_while_a_job_of
     assert command[command.index("--resume") + 1] == "sess-1"
 
 
-def test_a_turn_it_takes_by_itself_right_after_its_answer_keeps_its_input_open(content: Path, certs: str, tmp_path: Path):
+def test_a_turn_it_takes_by_itself_right_after_its_answer_keeps_its_input_open(
+    content: Path, certs: str, tmp_path: Path, looks, monkeypatch
+):
+    monkeypatch.setattr(
+        worker, "QUIET_SECONDS", 0.3
+    )  # the quiet after which a turn that hasn't begun is over: no need to wait three seconds
+    # (the test waits it out)
     """Its job ends as it writes its answer: Claude Code then takes a turn by itself, to tell it, and logs its
     start a moment after the answer. A reply under the answer still reaches it, not a second agent."""
     launcher = FakeLauncher(first_goes_on())
@@ -807,7 +806,9 @@ def test_a_turn_it_takes_by_itself_right_after_its_answer_keeps_its_input_open(c
         prompt = json.loads(lines_of(given)[0])["uuid"]
         write(log, INIT, replay(prompt), started("t1", "Wait for the deploy"), ended("t1"), result("Waiting for the deploy."), INIT)
         wait_for(lambda: len(comments_of(local, thread)) == 2)
-        time.sleep(worker.QUIET_SECONDS + 2 * worker.FOLLOW_SECONDS)
+        looks.follow_looked()  # it has read the log to its end (the turn that began after the answer)...
+        time.sleep(worker.QUIET_SECONDS)  # ...and the quiet the worker waits for (before it takes a turn to be over) has passed...
+        looks.follow_looked()  # ...and it has looked again since: it still keeps the input open
         assert runs_on(local)[0]["listens"] and lines_of(given)[-1] == ""  # its turn goes on: so does its input
         reply = ask(local, thread, "@agent and the docs after?")
         sent = wait_for(lambda: len(lines_of(given)) == 3 and json.loads(lines_of(given)[1]))
@@ -825,7 +826,7 @@ def test_a_turn_it_takes_by_itself_right_after_its_answer_keeps_its_input_open(c
     ]
 
 
-def test_a_reply_on_its_way_keeps_an_answered_agents_input_open_until_it_takes_it_in(content: Path, certs: str, tmp_path: Path):
+def test_a_reply_on_its_way_keeps_an_answered_agents_input_open_until_it_takes_it_in(content: Path, certs: str, tmp_path: Path, looks):
     launcher = FakeLauncher(first_goes_on())
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
         going = GoingOn(local, launcher, tmp_path)
@@ -833,7 +834,7 @@ def test_a_reply_on_its_way_keeps_an_answered_agents_input_open_until_it_takes_i
         reply = ask(local, going.thread, "@agent and deploy it after")
         sent = wait_for(lambda: len(lines_of(given)) == 3 and json.loads(lines_of(given)[1]))
         write(going.log, ended("t1"))  # its job ends just as the reply reaches it: nothing goes on, but that's on its way
-        time.sleep(2 * worker.FOLLOW_SECONDS + worker.LINGER_SECONDS)
+        looks.follow_looked()  # the worker has read its log again, and its input is still open
         assert going.run["listens"] and lines_of(given)[-1] == ""
         prompt = json.loads(lines_of(given)[0])["uuid"]
         write(going.log, replay(prompt), replay(sent["uuid"]), *says("Deploying.", then_calls=False), result("Deployed."))
@@ -1096,14 +1097,16 @@ def share_with_ada(local: TestClient, agent: str, **settings) -> None:
     assert local.put(f"/api/shares?kind=page&path={FOURIER}", json=change).status_code == 200
 
 
-def test_a_guests_ask_only_where_the_share_lets_them_and_waits_for_the_person_if_it_says_so(content: Path, certs: str, tmp_path: Path):
+def test_a_guests_ask_only_where_the_share_lets_them_and_waits_for_the_person_if_it_says_so(
+    content: Path, certs: str, tmp_path: Path, looks
+):
     launcher = FakeLauncher(answering("From the page: it's about series."))
     app = make_hub(content, certs, tmp_path, launcher)
     with TestClient(app) as local:
         ada = visitor(app, ADA)
         share_with_ada(local, "off")
         ada.post(comments_url(), json={"body": "@agent explain?"})
-        time.sleep(0.2)
+        looks.looked(local.app.state.agents)
         assert runs_on(local) == [] and launcher.started == []
 
         share_with_ada(local, "approve")
@@ -1111,7 +1114,7 @@ def test_a_guests_ask_only_where_the_share_lets_them_and_waits_for_the_person_if
         thread = ada.post(comments_url(), json={"body": "@agent explain, please?"}).json()
         [run] = wait_for(lambda: runs_on(local))
         assert (run["status"], run["asker"], run["guest"]) == ("waiting", ADA, True)
-        time.sleep(0.2)
+        looks.looked(local.app.state.agents)
         assert launcher.started == []
         assert ada.post(f"/api/agent-runs/{run['id']}/approve").status_code in (404, 405)  # no such route for guests
         assert local.post(f"/api/agent-runs/{run['id']}/approve").json()["status"] == "queued"

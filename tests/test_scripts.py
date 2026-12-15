@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pygit2
 import pytest
+from conftest import eventually, retrying
 
 from pagefellow.connectors import ConfigError, ConnectorConfig, ConnectorError, connector
 from pagefellow.connectors.scripts import InvalidName, ScriptConnector, ScriptConnectors, stream
@@ -106,8 +107,7 @@ def test_a_file_is_described_and_runs_in_its_own_process(content: Path):
         assert panel.views[0].items[0].value == 7  # type: ignore[union-attr]
         # Refreshing: the same process sends a panel each second, until the block is closed.
         assert len(await take(found.run("start: 2"), 2)) == 2
-        await asyncio.sleep(0.2)
-        assert runners(found.file) == 0
+        await eventually(lambda: runners(found.file) == 0)  # its process ends with the block
 
     run(go())
 
@@ -199,6 +199,10 @@ def test_writing_one_is_attributed_and_loads_it(content: Path):
     assert commit.message.splitlines()[-2:] == ["Add connector counter", "Change connector counter"]
 
 
+async def _title_is(scripts: ScriptConnectors, title: str) -> None:
+    await eventually(lambda: scripts.connectors["counter"].title == title)
+
+
 def test_files_changed_by_hand_are_picked_up(content: Path):
     changes: list[str] = []
 
@@ -211,16 +215,14 @@ def test_files_changed_by_hand_are_picked_up(content: Path):
         await scripts.start()  # loads what's there, then watches
         try:
             assert changes == ["counter"]
-            await asyncio.sleep(0.5)  # the watcher getting going
-            (content / ".connectors" / "counter.py").write_text(COUNTER.replace('title="Counter"', 'title="Count"'))
-            async with asyncio.timeout(10):
-                while scripts.connectors["counter"].title != "Count":
-                    await asyncio.sleep(0.05)
+            # Written again until it's heard: the watcher doesn't say when it's up.
+            edit = (content / ".connectors" / "counter.py").write_text
+            await retrying(lambda: edit(COUNTER.replace('title="Counter"', 'title="Count"')), _title_is(scripts, "Count"))
             (content / ".connectors" / "counter.py").unlink()
             async with asyncio.timeout(10):
                 while "counter" in scripts.connectors:
                     await asyncio.sleep(0.05)
-            assert changes == ["counter"] * 3
+            assert set(changes) == {"counter"} and len(changes) >= 3  # each time it's heard: added once, then changed, then gone
         finally:
             await scripts.stop()
 

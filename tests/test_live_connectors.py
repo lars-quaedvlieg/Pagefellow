@@ -3,6 +3,7 @@ from collections import namedtuple
 from pathlib import Path
 
 import pytest
+from conftest import retrying
 
 from pagefellow.connectors import ConfigError, ConnectorError
 from pagefellow.connectors import machine_chart as pc
@@ -98,9 +99,8 @@ def test_follows_the_file_live(projects: Path):
         updates = live.follow("metrics", "file: runs/metrics.jsonl")
         waiting = (await asyncio.wait_for(anext(updates), 5)).panel
         assert waiting and isinstance(waiting.views[0], Note) and "Waiting for metrics.jsonl" in waiting.views[0].text
-        await asyncio.sleep(0.3)  # let the watcher settle
-        path.write_text('{"step": 1, "loss": 0.9}\n')
-        first = (await asyncio.wait_for(anext(updates), 5)).panel
+        # Written again until it's heard: the watcher doesn't say when it's up.
+        first = (await retrying(lambda: path.write_text('{"step": 1, "loss": 0.9}\n'), anext(updates))).panel
         assert first and first_chart(first).series[0].values == [0.9]
         grow(path, '{"step": 2, "loss": 0.7}\n')
         second = (await asyncio.wait_for(anext(updates), 5)).panel

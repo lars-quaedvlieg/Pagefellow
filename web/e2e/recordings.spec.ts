@@ -25,6 +25,11 @@ const content = process.env.E2E_CONTENT!;
 const kept = () => readdirSync(join(content, ".recordings"), { withFileTypes: true }).filter((entry) => entry.isDirectory());
 const record = (page: Page) => page.getByRole("button", { name: "Record", exact: true }).click();
 const panel = (page: Page) => page.getByRole("region", { name: "Recording" });
+/** Seconds the panel says it has recorded: the sound's own length, which only the (pretend) microphone moves. */
+const recorded_s = async (page: Page) => {
+  const [, minutes, seconds] = (await panel(page).textContent())!.match(/Recording (\d+):(\d\d)/) ?? [];
+  return minutes === undefined ? -1 : Number(minutes) * 60 + Number(seconds);
+};
 const said = (page: Page) => page.getByRole("log", { name: "What's been said" });
 
 /** The recording's connection, through the test: `cut` ends it, and keeps it from coming back until `mend`. */
@@ -141,7 +146,8 @@ test("a lost connection costs nothing: the sound waits on the device, and the wo
   await connection.cut();
   await expect(panel(page)).toContainText("No connection");
   const before = (await said(page).textContent())!.match(/Said/g)!.length;
-  await page.waitForTimeout(2_500); // talking on
+  const cutAt = await recorded_s(page);
+  await expect.poll(() => recorded_s(page), { timeout: 15_000 }).toBeGreaterThanOrEqual(cutAt + 3); // talking on, for three seconds of sound
   connection.mend();
   await expect(panel(page)).not.toContainText("No connection", { timeout: 15_000 });
   await expect.poll(async () => (await said(page).textContent())!.match(/Said/g)!.length).toBeGreaterThan(before + 1);
@@ -156,7 +162,8 @@ test("stopped without a connection, it's finished the next time Pagefellow is op
   await expect(panel(page)).toContainText("Recording 0:01", { timeout: 15_000 });
   await connection.cut();
   await expect(panel(page)).toContainText("No connection");
-  await page.waitForTimeout(1_000);
+  const cutAt = await recorded_s(page);
+  await expect.poll(() => recorded_s(page), { timeout: 15_000 }).toBeGreaterThanOrEqual(cutAt + 1); // talking on, for a second of sound
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(panel(page)).toContainText("It's kept on this device");
   await page.getByRole("button", { name: "Close", exact: true }).click();

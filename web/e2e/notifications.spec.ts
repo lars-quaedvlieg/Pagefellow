@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { settled } from "./settled";
 
 // Notifications (`src/notifications.ts`, `src/offline/notifications.js`; `pagefellow.notifications`). The tests' browser
 // can't show any (Chromium's headless shell says they're blocked, whatever it's allowed) and has no push service (it
@@ -59,7 +60,7 @@ interface Shown {
   tag?: string;
   data?: { url: string };
 }
-type WorkerScope = { registration: ServiceWorkerRegistration; shown: Shown[] }; // inside `evaluate`: it runs in the worker
+type WorkerScope = { registration: ServiceWorkerRegistration; shown: Shown[]; looked: number }; // inside `evaluate`: it runs in the worker
 
 /** The service worker, with a record of what it shows instead of the browser's notifications. */
 async function serviceWorker(context: BrowserContext): Promise<Worker> {
@@ -67,6 +68,14 @@ async function serviceWorker(context: BrowserContext): Promise<Worker> {
   await worker.evaluate(() => {
     const scope = self as unknown as WorkerScope;
     scope.shown = [];
+    // How often it has looked at which windows are on screen, which comes before it decides to show a message.
+    scope.looked = 0;
+    const matchAll = self.clients.matchAll.bind(self.clients);
+    self.clients.matchAll = async (options) => {
+      const windows = await matchAll(options);
+      scope.looked++;
+      return windows;
+    };
     scope.registration.showNotification = async (title: string, options?: NotificationOptions) => {
       scope.shown = [...scope.shown.filter((n) => n.tag !== options?.tag), { title, ...options } as Shown];
     };
@@ -80,6 +89,7 @@ const push = (worker: Worker, message: object) =>
     self.dispatchEvent(Object.assign(new Event("push"), { data: { json: () => data }, waitUntil: () => {} }));
   }, message);
 
+const looked = (worker: Worker) => worker.evaluate(() => (self as unknown as WorkerScope).looked);
 const shown = (worker: Worker) => worker.evaluate(() => (self as unknown as WorkerScope).shown.map(({ title, body }) => ({ title, body })));
 
 /** A tap on what's shown last. */
@@ -130,14 +140,18 @@ async function asInstalledApp(page: Page) {
 test("the installed app offers notifications once; a tab in the browser doesn't", async ({ page }) => {
   test.setTimeout(90_000);
   await standInBrowser(page);
+  await page.clock.install(); // the offer comes some seconds in: on the page's clock, which the test moves
   await installed(page); // a tab
   const offer = page.getByText("Get a notification when an agent answers?");
-  await page.waitForTimeout(4_000); // past when it would ask
+  await page.clock.runFor(10_000); // far past when it would ask
+  await settled(page);
   await expect(offer).toHaveCount(0);
 
   await asInstalledApp(page);
   await page.reload();
-  await expect(offer).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible(); // the app has started: the offer is on its way
+  await page.clock.runFor(3_000);
+  await expect(offer).toBeVisible();
   const added = page.waitForRequest((r) => r.url().endsWith("/api/notifications/devices") && r.method() === "PUT");
   await page.getByRole("button", { name: "Turn on" }).click();
   expect((await added).postDataJSON().endpoint).toBe(ENDPOINT);
@@ -149,7 +163,8 @@ test("the installed app offers notifications once; a tab in the browser doesn't"
   await expect(page.getByRole("dialog").getByRole("status")).toHaveText("Off");
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-  await page.waitForTimeout(4_000);
+  await page.clock.runFor(10_000);
+  await settled(page);
   await expect(offer).toHaveCount(0);
 });
 
@@ -162,8 +177,8 @@ test("a message shows while the app is out of sight, not while it's on screen; a
   const worker = await serviceWorker(context);
 
   await push(worker, message("Seen already"));
-  await page.waitForTimeout(500);
-  expect(await shown(worker)).toEqual([]); // the app's on screen: its inbox shows it
+  await expect.poll(() => looked(worker)).toBe(1); // it has looked, and seen the app on screen …
+  expect(await shown(worker)).toEqual([]); // … and showed nothing // the app's on screen: its inbox shows it
 
   await page.close();
   await push(worker, message("While you were away"));

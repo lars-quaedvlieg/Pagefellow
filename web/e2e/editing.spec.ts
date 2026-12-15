@@ -29,22 +29,26 @@ test("the Markdown shows where you click, and renders again when you leave", asy
 
 /** Double-clicks `word`, the first one in `root` (a word, not wherever the middle of its element is). */
 async function doubleClickWord(page: Page, root: string, word: string) {
-  const at = await page.evaluate(
-    ([root, word]) => {
-      const texts = document.createTreeWalker(document.querySelector(root)!, NodeFilter.SHOW_TEXT);
-      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-        const start = node.textContent!.indexOf(word);
-        if (start < 0) continue;
-        const range = document.createRange();
-        range.setStart(node, start);
-        range.setEnd(node, start + word.length);
-        const box = range.getBoundingClientRect();
-        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      }
-      throw new Error(`no "${word}" in ${root}`);
-    },
-    [root, word],
-  );
+  // (A diagram is drawn again now and then, and is empty for a moment: look until the word is there.)
+  const find = () =>
+    page.evaluate(
+      ([root, word]) => {
+        const texts = document.createTreeWalker(document.querySelector(root)!, NodeFilter.SHOW_TEXT);
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+          const start = node.textContent!.indexOf(word);
+          if (start < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, start + word.length);
+          const box = range.getBoundingClientRect();
+          return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        }
+        return null;
+      },
+      [root, word],
+    );
+  await expect.poll(find, { message: `"${word}" in ${root}` }).not.toBeNull();
+  const at = (await find())!;
   await page.mouse.dblclick(at.x, at.y);
 }
 
@@ -59,6 +63,7 @@ test("text in a table, a diagram or columns can be selected and copied; a click 
     `# Select\n\nIntro.\n\n| Name | Thing |\n| --- | --- |\n| alpha | bravo charlie |\n\n${diagram}\n\n${columns}\n`,
   );
   await expect(page.locator(".cm-block svg")).toBeVisible();
+  await expect(page.locator(".cm-block")).toContainText("Delta echo"); // the diagram's labels are drawn
   const selected = () => page.evaluate(() => getSelection()!.toString());
   await page.getByText("Intro.").click(); // editing, elsewhere on the page
 

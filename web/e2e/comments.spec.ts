@@ -133,7 +133,9 @@ test("what was said while the connection was gone shows once it's back", async (
     refused++;
     return route.fulfill({ status: 502, contentType: "text/html", body: "Bad gateway" });
   });
+  const loaded = page.waitForResponse((r) => r.url().includes("/api/comments?page=c-gap")); // what the page starts with
   await openNew(page, "c-gap", "# Gap\n\nA claim without proof.\n");
+  await loaded; // the comments are written only now: only the event stream could tell of them
   const thread = {
     id: "t1",
     anchor: { quote: "without proof", prefix: "A claim ", suffix: ".\n", start: 16 },

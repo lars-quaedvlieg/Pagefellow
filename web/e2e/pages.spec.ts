@@ -9,7 +9,7 @@ test("renders math and code, navigating through the sidebar", async ({ page }) =
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Test home" })).toBeVisible();
   await page.getByRole("link", { name: "notes", exact: true }).click(); // its page (blank: not written): opening it opens the folder
-  await page.getByRole("link", { name: "Math" }).click();
+  await page.getByRole("list", { name: "Page tree" }).getByRole("link", { name: "Math" }).click(); // (not the Recent list's: other tests have opened it)
   await expect(page).toHaveURL(/\/notes\/math$/);
   await expect(page.locator(".katex").first()).toBeVisible();
   await expect(page.locator(".katex-display")).toBeVisible();

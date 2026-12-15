@@ -2,6 +2,7 @@ import { expect as plain, test, type APIRequestContext, type Locator, type Page 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { handOver, openNew } from "./files";
+import { clickOnHover } from "./pointer";
 
 // Plotly is a 4.5 MB script that loads when the first figure shows, and draws after it: seconds on a busy machine. What's
 // waited for (a figure drawn, a file written) is waited for as long as it takes, up to this; a quick one doesn't wait longer.
@@ -148,7 +149,6 @@ test("a live connector's figure keeps what the person opened in it as new data c
     join(content, ".connectors", "ticking.py"),
     `
 import time
-import { clickOnHover } from "./pointer";
 
 from pagefellow.connectors import ConnectorConfig, connector
 from pagefellow.views import Panel, Plotly

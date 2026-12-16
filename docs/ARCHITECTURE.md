@@ -252,8 +252,10 @@ of thumb throughout.
   nobody wrote (`folder/index`, `index.unwritten`); into the trash, comments and scheduled tasks
   wait there with it and come back with Undo. Blocks follow too: a page a block names (a
   connector's `PagePath`) is rewritten like a link, and `.` names the block's own page
-  (`connectors/places.py`). An agent that creates a page under a folder's old address gets the
-  folder's new place, and is told (`PageStore.in_moved_folder`); a share whose pages are all gone
+  (`connectors/places.py`). A folder's old address leads on too (`State.forward_folder`: where its
+  own page went, else where most of its pages went, for folders moved before their own page was
+  kept). An agent that creates a page under a folder's old address gets the folder's new place, and
+  is told (`PageStore.in_moved_folder`); a share whose pages are all gone
   says "Gone" in the list of shares. `tests/test_moving_everything.py` moves one of each.
 
 ### Moving: "Move to…" and dragging, one move

@@ -221,3 +221,27 @@ test("an explainer draws a block's live data its own way, again each time it cha
   await expect(frame.locator("#said")).toHaveText("Hi, Ada", { timeout: 15_000 }); // it changed: the explainer hears of it
   await expect(frame.locator("#wrong")).not.toBeEmpty(); // a block Pagefellow doesn't have: why, as words
 });
+
+test("an explainer knows the page it's on, also after the page moves while it's open", async ({ page }) => {
+  const content = process.env.E2E_CONTENT!;
+  mkdirSync(join(content, "where-to"), { recursive: true });
+  writeFileSync(join(content, "where-to", "index.md"), "# Where to\n");
+  const url = await add(
+    page,
+    "where.html",
+    `<!doctype html><html><head>${KIT}</head><body><p id="where"></p><script>where.textContent = "on " + pagefellow.page;</script></body></html>`,
+  );
+  await openNew(page, "explainer-where", `# Where\n\n![Where it is](${url})\n`);
+  const frame = page.frameLocator('iframe[title="Where it is"]');
+  await expect(frame.locator("#where")).toHaveText("on explainer-where");
+  const tree = page.getByRole("list", { name: "Page tree" });
+  await clickOnHover(
+    tree.getByRole("link", { name: "Where", exact: true }),
+    page.getByRole("button", { name: "More for Where", exact: true }),
+  );
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
+  await page.getByPlaceholder("Move inside…").fill("where to");
+  await page.getByRole("option", { name: /^Where to/ }).click();
+  await expect(page).toHaveURL(/\/where-to\/explainer-where$/);
+  await expect(frame.locator("#where")).toHaveText("on where-to/explainer-where"); // a new frame, on its new page
+});

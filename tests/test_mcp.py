@@ -382,7 +382,7 @@ def test_agents_on_the_pi_reach_it_and_nobody_through_the_tunnel(tmp_path: Path)
 def test_an_agent_doesnt_make_a_folder_again_that_moved_away(hub):
     state = State(hub.root)
     hub.store.observers.append(state)
-    hub.store.forward = state.forward
+    hub.store.forward, hub.store.forward_folder = state.forward, state.forward_folder
     hub.store.create("learning/papers/attention", "# Attention\n")
     hub.store.move_folder("learning/papers", "reading/papers")  # 2026-12-16: an agent then made `learning/papers` again
     made = call(hub, "create_page", path="learning/papers/transformers", content="# Transformers\n")
@@ -394,3 +394,7 @@ def test_an_agent_doesnt_make_a_folder_again_that_moved_away(hub):
     assert hub.store.get("reading/papers/fourier").title == "Fourier"
     made = call(hub, "create_page", path="learning/new", content="# New\n")  # `learning` is still there: as asked
     assert (made.structured_content["path"], made.structured_content["note"]) == ("learning/new", None)
+    hub.store.create("ideas", "# Ideas\n")
+    hub.store.move("ideas", "archive/ideas")  # a page that moved by itself leaves its old address free for a folder
+    made = call(hub, "create_page", path="ideas/first", content="# First\n")
+    assert (made.structured_content["path"], made.structured_content["note"]) == ("ideas/first", None)

@@ -19,6 +19,7 @@ when it's deleted; a move is remembered, so the page's old address leads to it.
 import os
 import sqlite3
 import threading
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -258,6 +259,16 @@ class State:
         """Where the page that was at `path` is now, if it moved (`PageStore` asks when nothing's there)."""
         found = self.rows("SELECT now FROM moves WHERE path = ?", (path,))
         return found[0][0] if found else None
+
+    def forward_folder(self, folder: str) -> str | None:
+        """Where the folder that was at `folder` is now, if it moved: where its own page went, else where most of its
+        pages went (a folder without a page of its own that moved before 2026-12-16 left only theirs)."""
+        if own := self.forward(f"{folder}/index"):
+            return own.removesuffix("/index")
+        start = f"{folder}/"
+        rows = self.rows("SELECT path, now FROM moves WHERE substr(path, 1, ?) = ?", (len(start), start))
+        places = Counter(now[: -len(rest)] for path, now in rows if now.endswith(rest := path[len(folder) :]) and len(now) > len(rest))
+        return places.most_common(1)[0][0] if places else None
 
     # ---- Following the pages (PageStore calls these as changes happen) ----------------------
 

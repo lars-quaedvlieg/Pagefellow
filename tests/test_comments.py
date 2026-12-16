@@ -113,7 +113,7 @@ def test_a_folder_without_a_page_of_its_own_moves_with_its_comments_and_old_addr
     pages, comments = stores
     state = State(tmp_path)
     pages.observers.append(state)
-    pages.forward = state.forward
+    pages.forward, pages.forward_folder = state.forward, state.forward_folder
     pages.create("trip/days/one", "# Day one\n")
     comments.start("trip/index", "Where to?", ME, None)  # on the folder's own page, which nobody wrote (2026-12-16: left behind)
     pages.move_folder("trip", "travel/trip")

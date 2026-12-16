@@ -9,7 +9,9 @@ when pages move.
   exactly as written.
 - **When pages move** (`relocated`): a block in any page that names a moved page from the top is written
   with its new address, as links are (`pagefellow.links`); `.` and `..` are left as they are: they mean
-  "from where this page is", wherever that is.
+  "from where this page is", wherever that is. Only a `key: address` line at the top of the block (quoted or
+  not, a comment after it): a page named in a list, inline (`{folder: x}`) or with spaces stays as written,
+  and still works, as `placed` follows old addresses.
 """
 
 import posixpath
@@ -106,7 +108,7 @@ def relocated(markdown: str, fields: Callable[[str], Collection[str]], moved: Ca
             value = setting["value"]
             address = moved_address(value.strip("/"), moved)
             if address != value.strip("/"):
-                new = ("/" if value.startswith("/") else "") + address
+                new = ("/" if value.startswith("/") else "") + address + ("/" if value.endswith("/") else "")
                 q = setting["quote"]
                 out[-1] = f"{setting['key']}{setting['colon']}{q}{new}{q}{setting['rest']}" + line[len(body) :]
     return "".join(out)

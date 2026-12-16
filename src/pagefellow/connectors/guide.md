@@ -70,6 +70,8 @@ def weather(config: WeatherConfig) -> Panel:
   folder's name as a default, and don't look for where it went yourself. The folder is
   `Path(os.environ["PAGEFELLOW_CONTENT"]) / config.folder`; a page is that with `.md`, or its
   `index.md` if it has pages inside. Try it with `try_connector`'s `page`.
+  A block on a shared page shows its guests what it reads, `.` included: the pages inside it, shared
+  with them or not.
 - Returning a plain dict shaped like a `Panel` works too; it's checked the same way.
 
 ## Data that arrives by itself

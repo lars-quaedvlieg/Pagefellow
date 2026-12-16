@@ -144,7 +144,7 @@ def test_a_page_store_finds_where_an_address_is_now(tmp_path: Path):
     store = PageStore(tmp_path)
     state = State(tmp_path)
     store.observers.append(state)
-    store.forward = state.forward
+    store.forward, store.forward_folder = state.forward, state.forward_folder
     store.create("learning/papers/attention", "# Attention\n")
     store.create("learning/page", "# Page\n")
     store.move_folder("learning/papers", "reading/papers")
@@ -155,3 +155,31 @@ def test_a_page_store_finds_where_an_address_is_now(tmp_path: Path):
     assert store.where_now("reading") == "reading"
     assert store.where_now("nowhere") == "nowhere"
     assert store.where_now("bad/../path") == "bad/../path"
+
+
+def test_a_folder_moved_before_its_own_page_was_kept_is_found_by_where_its_pages_went(tmp_path: Path):
+    store = PageStore(tmp_path)
+    state = State(tmp_path)
+    store.forward, store.forward_folder = state.forward, state.forward_folder
+    store.create("food/recipes/soup", "# Soup\n")
+    store.create("food/recipes/stew", "# Stew\n")
+    store.create("food/stew", "# Another stew\n")
+    # As a move of a folder without a page of its own left them until 2026-12-16: its pages' moves only.
+    state.run(
+        *(
+            ("INSERT INTO moves (path, now, at) VALUES (?, ?, '')", pair)
+            for pair in [
+                ("recipes/soup", "food/recipes/soup"),
+                ("recipes/stew", "food/recipes/stew"),
+                ("recipes/old-stew", "food/stew"),  # one that moved away by itself later doesn't outvote them
+            ]
+        )
+    )
+    assert store.where_now("recipes") == "food/recipes"
+    assert store.in_moved_folder("recipes/bread") == "food/recipes/bread"
+
+
+def test_a_trailing_slash_stays_when_a_block_is_rewritten():
+    moved = lambda path: "reading/papers" if path == "learning/papers" else path
+    after = relocated("```shelf\nfolder: learning/papers/\n```\n", lambda name: ["folder"], moved)
+    assert after == "```shelf\nfolder: reading/papers/\n```\n"

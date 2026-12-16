@@ -43,7 +43,8 @@ Why it's built this way, and what was weighed (the rest are in
   from the trash" (the move out of `.trash/`).
 - **Scheduled tasks wait in the state, marked with their item** (`schedules.trashed`), not in the item: there
   they'd be written into the pages' git. Waiting, a task doesn't come due and isn't listed; one that repeats
-  moves on past its times, so it's back from its next one (as when it's resumed). Restored, it's on its page
+  moves on past its times, so it's back from its next one (as when it's resumed); a one-time task whose time
+  passed meanwhile comes due once it's back, late (as a missed time does). Restored, it's on its page
   where that is now; when the item goes for good, so does the task (`Trash.kept`, told after any purge and
   hourly, so also when another hub on the pages or a hand removed the item). The notice and the trash say how
   many went with a page ("and 1 scheduled task"). Until 2026-12-16 a deleted page's tasks went at once, and

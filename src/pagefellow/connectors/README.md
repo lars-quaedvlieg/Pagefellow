@@ -66,8 +66,8 @@ Why it's built this way, and what was weighed (the rest are in
   the connector never resolves a page itself, and needs nothing from Pagefellow's state. The page comes
   with each watch (`Watch.page`, which guests' blocks had already), also from an explainer
   (`ExplainerFrame`, which knows its page); `try_connector` and `POST /api/connectors/…` take one.
-- **A move rewrites a block that names a page from the top** (`relocated`, in `PageStore._update_links`
-  beside the links), only that key's line, keeping its style; `.` and `..` stay. A block with no
+- **A move rewrites a block that names a page from the top** (`relocated`, as `PageStore.relocate`, called
+  beside the links in `_update_links`), only that key's line, keeping its style; `.` and `..` stay. A block with no
   `PagePath` field, or a fence no connector has, is never touched.
 - **An explainer knows its page** (`pagefellow.page`, in its address beside the theme), so one explainer
   serves every page it's put in (a recipe's card among all of them) without `?r=<page>` in its address,

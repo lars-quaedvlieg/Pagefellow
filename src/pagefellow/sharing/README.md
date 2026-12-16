@@ -67,7 +67,10 @@ Why it's built this way, and what was weighed (the rest are in
 - **What:** shares live in the state database (agents, who can edit files, can't share or change
   what guests see), each a folder or page with its people and settings: comments, editing, which
   live blocks, see existing comments, see who edited, all off by default. A folder covers what's in it;
-  the most generous setting counts; shares follow moves.
+  the most generous setting counts; shares follow moves. A page's share goes when the page is deleted; a
+  folder's stays while its folder is in the trash, and is live again if it's restored. Meanwhile, or when its
+  pages went some other way, the list of shares says "Gone" (`Shared.gone`), with Stop sharing (2026-12-16:
+  a share of a folder the person had emptied stayed for days, with nothing to say so).
 - **Deny by default:** guests get an app of their own (`guests.py`) with only the routes they
   need, each checking their shares; the person's routes (writing, settings, sharing, MCP) aren't
   there. Pages they can't see answer 404. Images only if a page they can see shows them. Their

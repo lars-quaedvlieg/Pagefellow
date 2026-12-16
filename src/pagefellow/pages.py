@@ -145,6 +145,7 @@ class PageStore:
         self.history = history  # where changes made through the store are recorded, if anywhere
         self.observers: list[PageObserver] = []
         self.forward: Callable[[str], str | None] = lambda path: None  # where a page that moved went (`pagefellow.state`)
+        self.forward_folder: Callable[[str], str | None] = lambda folder: None  # and a folder (with its pages, or by them)
         # A page's text with the pages its blocks name (a connector's `PagePath`) where a move took them
         # (`pagefellow.connectors.places`); its links are the store's own (`pagefellow.links`).
         self.relocate: Callable[[str, Callable[[str], str]], str] = lambda markdown, moved: markdown
@@ -204,14 +205,15 @@ class PageStore:
             here = self._location(address).is_file() or self._is_folder(address)
         except InvalidPath:
             return address
-        moved = None if here else self.forward(address) or self.forward(f"{address}/index")
+        moved = None if here else self.forward(address) or self.forward_folder(address)
         return ("" if moved == "index" else moved.removesuffix("/index")) if moved else address
 
     def in_moved_folder(self, path: str) -> str:
         """`path`, or, if a folder it's in moved away and nothing is where it was, the same path in the folder's
         new place: a page made at an old address goes where its folder is now, not into a new folder of the
-        old name (agents keep addresses from before a move). Only a folder that's gone: one still there
-        (or a page in its place) is where it's made."""
+        old name (agents keep addresses from before a move). Only a folder (a page that moved by itself
+        leaves its old address free for a new one), and only one that's gone: one still there (or a page in
+        its place) is where it's made."""
         parts = path.split("/")
         for depth in range(len(parts) - 1, 0, -1):
             folder = "/".join(parts[:depth])
@@ -221,8 +223,8 @@ class PageStore:
                 return path
             if there:
                 return path
-            if (now := self.where_now(folder)) != folder:
-                return "/".join([now, *parts[depth:]]) if now else "/".join(parts[depth:])
+            if (now := self.forward_folder(folder)) and now != folder and self._is_folder(now):
+                return "/".join([now, *parts[depth:]])
         return path
 
     def _is_folder(self, path: str) -> bool:

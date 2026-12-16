@@ -33,8 +33,9 @@ export function ExplainerFrame({ src, alt, height, actions }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [told, setTold] = useState<number | null>(null);
   const page = useBlockPage();
-  // The theme it starts in goes in its address, as `src` is first shown; later changes go by message
-  // (a new address would load it again). So does the page it's on, which is new after a move.
+  // The theme it starts in goes in its address, as `src` is first shown; later changes go by message. So does the
+  // page it's on: after a move, the frame is a new one (`key`), which starts on its new page and asks for its live
+  // data again (only the address's #… changing wouldn't load it again).
   const [loaded, setLoaded] = useState({ src, path: page.path, address: addressOf(src, dark, page.path) });
   if (loaded.src !== src || loaded.path !== page.path) setLoaded({ src, path: page.path, address: addressOf(src, dark, page.path) });
 
@@ -81,6 +82,7 @@ export function ExplainerFrame({ src, alt, height, actions }: Props) {
   return (
     <div className="group/explainer relative" data-explainer>
       <iframe
+        key={loaded.path ?? ""}
         ref={frame}
         src={loaded.address}
         title={alt || "Explainer"}

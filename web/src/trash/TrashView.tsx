@@ -29,6 +29,12 @@ import { scheduledTasks, timeLeft, TRASH_CHANGED } from "./trash";
 /** "1 page" or "3 pages": how many went with a page that had pages inside. */
 const pagesInside = (item: Trashed) => (item.pages - 1 === 1 ? "1 page" : `${item.pages - 1} pages`);
 
+/** What went with it: "2 pages inside and 1 scheduled task", or "" for nothing. */
+const along = (item: Trashed) =>
+  [item.folder && item.pages > 1 && `${pagesInside(item)} inside`, item.tasks > 0 && scheduledTasks(item.tasks)]
+    .filter(Boolean)
+    .join(" and ");
+
 /**
  * The trash: each deleted page with where it was, when it went and when it goes for good, to restore or
  * delete for good; and Empty trash. It follows Pagefellow, so a page deleted elsewhere shows at once.
@@ -67,7 +73,9 @@ export function TrashView() {
         )}
       </header>
       <main className="mx-auto grid w-full max-w-3xl gap-4 px-4 py-6">
-        <p className="text-sm text-muted-foreground">Deleted pages wait here for 7 days, with their comments, then go for good.</p>
+        <p className="text-sm text-muted-foreground">
+          Deleted pages wait here for 7 days, with their comments and scheduled tasks, then go for good.
+        </p>
         {items === null ? (
           failed ? (
             <p role="alert" className="text-sm text-status-critical">
@@ -162,8 +170,7 @@ function TrashedRow({ item, online, onChanged }: { item: Trashed; online: boolea
         <span className="truncate font-medium">{item.title}</span>
         <span className="truncate text-xs text-muted-foreground">
           <span className="font-mono">/{item.path}</span>
-          {item.folder && item.pages > 1 && ` · with ${pagesInside(item)} inside`}
-          {item.tasks > 0 && ` · and ${scheduledTasks(item.tasks)}`}
+          {along(item) && ` · with ${along(item)}`}
         </span>
         <span className="text-xs text-muted-foreground">
           Deleted{" "}

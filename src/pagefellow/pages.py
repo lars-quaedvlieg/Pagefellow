@@ -285,8 +285,13 @@ class PageStore:
     def delete_folder(self, path: str, *, by: Author | None = None) -> Trashed:
         """Moves the folder and everything in it into the trash."""
         directory = self._directory(path)
-        inside = lambda: [page.path for page in self.index.pages() if page.path.startswith(f"{path}/")]
+        inside = lambda: [page for page in self._all_paths() if page.startswith(f"{path}/")]
         return self._to_trash(path, directory, inside, f"Delete folder {path}", by)
+
+    def _all_paths(self) -> list[str]:
+        """Every page's path, and the own page's of every folder nobody wrote one for (`unwritten`): what's
+        kept beside a page (comments, agent runs) can be on one of those too."""
+        return [*(page.path for page in self.index.pages()), *self.index.unwritten()]
 
     def _to_trash(self, path: str, source: Path, pages_in: Callable[[], list[str]], change: str, by: Author | None) -> Trashed:
         with self._writing:
@@ -295,6 +300,7 @@ class PageStore:
             own = source / "index.md" if folder else source
             title = title_of(read_page(own), name_of(path)) if own.is_file() else name_of(path)
             self._begin(by)
+            # Pages that go, itself included: a folder without a page of its own counts as one, as it shows as one.
             item = self.trash.make(path, title, folder=folder, pages=max(len(pages), 1))
             item.source.parent.mkdir(parents=True, exist_ok=True)
             source.rename(item.source)
@@ -409,11 +415,12 @@ class PageStore:
                 raise AlreadyExists(to)
             if target.is_relative_to(source):
                 raise InvalidPath(to, "a folder can't move into itself")
-            pages = [page.path for page in self.index.pages()]  # where they were
+            written = [page.path for page in self.index.pages()]  # where they were
+            pages = [*written, *self.index.unwritten()]  # and folders' own pages nobody wrote: their comments go along too
             self._begin(by)
             target.parent.mkdir(parents=True, exist_ok=True)
             source.rename(target)
-            relinked = self._update_links(pages, moved)
+            relinked = self._update_links(written, moved)
             alongside = [f for observer in self.observers for f in observer.moved(pages, moved)]
             reordered = self._tidy_orders(moved)
         self._record(change, source, target, *relinked, *alongside, *reordered, by=by)

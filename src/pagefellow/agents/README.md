@@ -332,8 +332,9 @@ is a prompt, when it comes due, and a page (`agents/schedules.py`, table `schedu
   (prod was off, or restarting): it comes due once, late, and is told so; the times missed meanwhile
   aren't made up for. A task whose run before is still at work skips its time and says so (`note`).
   Paused, it doesn't come due; resumed, from then on. A one-time task that has run never comes again.
-- **A page table**: a task follows its page when it moves, and goes when the page is deleted. Its past
-  threads stay either way (they're comments).
+- **It follows its page**: when it moves; into the trash, where it waits with it (2026-12-16; it went at
+  once before, and Undo didn't bring it back), and back with Undo or a restore (`pagefellow.trash`'s README).
+  Its past threads stay either way (they're comments).
 - **The person's only**: guests have no routes for them and no "Scheduled". An agent of a guest's ask has
   the tools (it has every other right of the person's too: see "Guests ask only where a share lets
   them"), so the list in "Scheduled" is where the person sees every task there is.

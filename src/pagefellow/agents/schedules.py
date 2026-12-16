@@ -15,8 +15,9 @@ new, and the person goes on from it with @agent like from any answer.
 - **Missed times** (the hub was off or restarting): the task comes due once, late, and the agent is told
   so; the times missed meanwhile aren't made up for. Paused, it doesn't come due; resumed, from then on.
   A task whose previous run is still at work skips its time (and says so in `note`).
-- **Kept in the state database** (`schedules`, a page table: a task follows its page when it moves, and
-  goes when it's deleted), shared by the hubs on the same state. Only a hub that runs agents (with a
+- **Kept in the state database** (`schedules`: a task follows its page when it moves, and waits in the trash
+  with it when it's deleted, `trashed`: back with Undo or a restore, gone when the page goes for good), shared
+  by the hubs on the same state. Only a hub that runs agents (with a
   `Worker`) makes them come due, so with one such hub on a state each time comes once.
 - **Who**: the person, in the app or by asking an agent, which sets it up with Pagefellow's MCP tools
   (`pagefellow.agents.tools`). Guests can't. Each run runs with the task's model and effort if it has
@@ -217,11 +218,12 @@ class Schedules:
     # ---- Reading them ------------------------------------------------------------------------------------
 
     def all(self) -> list[Schedule]:
-        rows = self.state.rows(f"SELECT {', '.join(COLUMNS)} FROM schedules ORDER BY created, rowid")
+        """The tasks, but not those waiting in the trash with their page (`pagefellow.state`, `trashed`)."""
+        rows = self.state.rows(f"SELECT {', '.join(COLUMNS)} FROM schedules WHERE trashed IS NULL ORDER BY created, rowid")
         return [_schedule_of(row) for row in rows]
 
     def get(self, task: str) -> Schedule:
-        rows = self.state.rows(f"SELECT {', '.join(COLUMNS)} FROM schedules WHERE id = ?", (task,))
+        rows = self.state.rows(f"SELECT {', '.join(COLUMNS)} FROM schedules WHERE id = ? AND trashed IS NULL", (task,))
         if not rows:
             raise ScheduleNotFound(task)
         return _schedule_of(rows[0])
@@ -364,8 +366,10 @@ class Schedules:
     def come_due(self, moment: datetime | None = None) -> list[Run]:
         """The runs of the tasks due by `moment` (now): one each, however many times it missed."""
         moment = moment or datetime.now(UTC)
+        self._skip_in_trash(moment)
         due = self.state.rows(
-            f"SELECT {', '.join(COLUMNS)} FROM schedules WHERE paused = 0 AND next IS NOT NULL AND next <= ?", (_utc(moment),)
+            f"SELECT {', '.join(COLUMNS)} FROM schedules WHERE paused = 0 AND next IS NOT NULL AND next <= ? AND trashed IS NULL",
+            (_utc(moment),),
         )
         started = []
         for task in map(_schedule_of, due):
@@ -387,6 +391,18 @@ class Schedules:
                 self.state.run(("UPDATE schedules SET note = ? WHERE id = ?", (note, task.id)))
                 self.changed()
         return started
+
+    def _skip_in_trash(self, moment: datetime) -> None:
+        """A task waiting in the trash with its page doesn't come due; one that repeats moves on past its times, so
+        it's back from its next time on when the page is (as when it's resumed). A one-time task keeps its time."""
+        waiting = self.state.rows(
+            f"SELECT {', '.join(COLUMNS)} FROM schedules WHERE trashed IS NOT NULL AND cron IS NOT NULL AND next <= ?", (_utc(moment),)
+        )
+        statements = [
+            ("UPDATE schedules SET next = ? WHERE id = ?", (next_due(task, moment), task.id)) for task in map(_schedule_of, waiting)
+        ]
+        if statements:
+            self.state.run(*statements)
 
     def _at_work(self, run_id: str) -> bool:
         with contextlib.suppress(RunNotFound):

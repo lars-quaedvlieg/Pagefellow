@@ -24,7 +24,7 @@ import { NeedsYouDot } from "@/inbox/NeedsYouDot";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { useConnection } from "@/offline/connection";
 import { useNavigate } from "@/router";
-import { timeLeft, TRASH_CHANGED } from "./trash";
+import { scheduledTasks, timeLeft, TRASH_CHANGED } from "./trash";
 
 /** "1 page" or "3 pages": how many went with a page that had pages inside. */
 const pagesInside = (item: Trashed) => (item.pages - 1 === 1 ? "1 page" : `${item.pages - 1} pages`);
@@ -163,6 +163,7 @@ function TrashedRow({ item, online, onChanged }: { item: Trashed; online: boolea
         <span className="truncate text-xs text-muted-foreground">
           <span className="font-mono">/{item.path}</span>
           {item.folder && item.pages > 1 && ` · with ${pagesInside(item)} inside`}
+          {item.tasks > 0 && ` · and ${scheduledTasks(item.tasks)}`}
         </span>
         <span className="text-xs text-muted-foreground">
           Deleted{" "}
@@ -195,7 +196,7 @@ function TrashedRow({ item, online, onChanged }: { item: Trashed; online: boolea
             <AlertDialogTitle>Delete “{item.title}” for good?</AlertDialogTitle>
             <AlertDialogDescription>
               {item.folder && item.pages > 1 ? `It goes with the ${pagesInside(item)} inside it, and they` : "It"} can't be restored after
-              this.
+              this.{item.tasks > 0 && ` Its ${scheduledTasks(item.tasks)} go too.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -2490,6 +2490,11 @@ export interface components {
              * Format: date-time
              */
             until: string;
+            /**
+             * Tasks
+             * @default 0
+             */
+            tasks: number;
         };
         /** ValidationError */
         ValidationError: {

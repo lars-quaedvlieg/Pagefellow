@@ -5,6 +5,7 @@ import { useLatest } from "@/hooks/use-latest";
 import { folderOf, isWithin } from "@/lib/pages";
 import { findFolder, ownPageOf, pathOf, type Entry } from "@/lib/tree";
 import { HOME, useNavigate } from "@/router";
+import { scheduledTasks } from "@/trash/trash";
 import { nameOf } from "./moving";
 
 /**
@@ -32,12 +33,11 @@ export function useMoveToTrash(tree: Folder | null, current: string) {
         const at = entry.kind === "folder" ? back.replace(/\/index$/, "") : back; // where `path` is now (numbered if taken)
         if (wasOpen) latest.current.navigate(at + open.slice(path.length));
       };
-      toast.success(
-        `Moved “${nameOf(entry)}” to the trash${inside > 0 ? ` with the ${inside === 1 ? "page" : `${inside} pages`} inside` : ""}`,
-        {
-          action: { label: "Undo", onClick: () => void undo().catch((error: unknown) => toast.error(problemOf(error))) },
-        },
-      );
+      const pages = inside > 0 ? ` with the ${inside === 1 ? "page" : `${inside} pages`} inside` : "";
+      const tasks = item.tasks > 0 ? `, and ${scheduledTasks(item.tasks)}` : ""; // they come back with Undo too
+      toast.success(`Moved “${nameOf(entry)}” to the trash${pages}${tasks}`, {
+        action: { label: "Undo", onClick: () => void undo().catch((error: unknown) => toast.error(problemOf(error))) },
+      });
     },
     [latest],
   );

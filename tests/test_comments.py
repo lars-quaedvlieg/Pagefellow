@@ -17,6 +17,7 @@ from pagefellow.comments import (
 from pagefellow.comments.anchors import anchor_at, resolve
 from pagefellow.history import Author, History
 from pagefellow.pages import PageStore
+from pagefellow.state import State
 
 ME = Author("Robin", agent=False)
 CLAUDE = Author("Claude", agent=True)
@@ -106,6 +107,19 @@ def test_comments_move_and_go_with_their_page(stores, tmp_path: Path):
     assert len(comments.threads("old/notes")) == 1
     pages.delete_folder("old")
     assert not (tmp_path / ".comments" / "old" / "notes.json").exists()
+
+
+def test_a_folder_without_a_page_of_its_own_moves_with_its_comments_and_old_address(stores, tmp_path: Path):
+    pages, comments = stores
+    state = State(tmp_path)
+    pages.observers.append(state)
+    pages.forward = state.forward
+    pages.create("trip/days/one", "# Day one\n")
+    comments.start("trip/index", "Where to?", ME, None)  # on the folder's own page, which nobody wrote (2026-12-16: left behind)
+    pages.move_folder("trip", "travel/trip")
+    assert [t.comments[0].body for t in comments.threads("travel/trip/index")] == ["Where to?"]
+    assert not (tmp_path / ".comments" / "trip" / "index.json").exists()
+    assert pages.get("trip").path == "travel/trip/index"  # its old address leads on
 
 
 def test_open_threads_across_pages(stores):

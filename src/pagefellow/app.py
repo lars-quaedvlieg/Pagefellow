@@ -96,6 +96,7 @@ def create_app(
     state = State(content, state_folder)
     store.observers.append(state)  # starred and recent pages follow their page
     store.forward = state.forward  # a page's old address leads to where it went
+    store.trash.kept = state.trash_kept  # a page's scheduled tasks wait in the trash with it, and go when it goes
     shares = Shares(state)
     signin = signin or signin_from_environment()
     guest_list = GuestList(signin, shares.people)

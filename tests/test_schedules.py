@@ -123,14 +123,44 @@ def test_a_hub_without_agents_has_no_scheduled_tasks(content: Path, tmp_path: Pa
         assert local.get("/api/schedules").status_code == 404
 
 
-def test_a_task_follows_its_page_and_goes_with_it(content: Path, certs: str, tmp_path: Path):
+def test_a_task_follows_its_page_and_waits_in_the_trash_with_it(content: Path, certs: str, tmp_path: Path):
     app = make_hub(content, certs, tmp_path, None)
     with TestClient(app) as local:
-        local.post("/api/schedules", json=WEEKLY)
+        made = local.post("/api/schedules", json=WEEKLY).json()
         assert local.patch(f"/api/pages/{FOURIER}", json={"to": "notes/deep/fourier"}).status_code == 204
         assert [t["page"] for t in local.get("/api/schedules").json()] == ["notes/deep/fourier"]
-        assert local.delete("/api/pages/notes/deep/fourier").status_code == 200  # into the trash: the task goes, and stays gone
+
+        item = local.delete("/api/folders/notes/deep").json()  # into the trash: the task waits there with its page
+        assert item["tasks"] == 1
         assert local.get("/api/schedules").json() == []
+        assert local.get(f"/api/schedules/{made['id']}").status_code == 404
+        assert [i["tasks"] for i in local.get("/api/trash").json()] == [1]
+        local.post("/api/pages", json={"path": "notes/deep/fourier", "content": "# Another\n"})  # its old address taken meanwhile
+        assert local.delete("/api/pages/notes/deep/fourier").json()["tasks"] == 0  # not the task of the page there before
+
+        assert local.post(f"/api/trash/{item['id']}/restore").json() == {"path": "notes/deep-2/index"}  # Undo: back where the page is
+        [back] = local.get("/api/schedules").json()
+        assert (back["id"], back["page"], back["next"]) == (made["id"], "notes/deep-2/fourier", made["next"])
+
+        item = local.delete("/api/pages/notes/deep-2/fourier").json()
+        assert local.delete(f"/api/trash/{item['id']}").status_code == 204  # gone for good: the task with it
+        assert app.state.agents.state.tasks_in_trash() == {}
+        assert local.get("/api/schedules").json() == []
+
+
+def test_a_task_in_the_trash_doesnt_come_due_and_is_back_from_its_next_time_on(content: Path, certs: str, tmp_path: Path):
+    app = make_hub(content, certs, tmp_path, None)
+    with TestClient(app) as local:
+        made = local.post("/api/schedules", json=WEEKLY).json()
+        schedules = app.state.agents.schedules
+        item = local.delete(f"/api/pages/{FOURIER}").json()
+        due = datetime.fromisoformat(made["next"])
+        assert schedules.come_due(due + timedelta(days=1)) == []
+        local.post(f"/api/trash/{item['id']}/restore")
+        [back] = local.get("/api/schedules").json()
+        assert back["next"] == (due + timedelta(days=7)).isoformat()  # not the Monday it missed in the trash
+        assert schedules.come_due(due + timedelta(days=1)) == []
+        assert len(schedules.come_due(due + timedelta(days=7, seconds=30))) == 1
 
 
 # ---- Coming due ---------------------------------------------------------------------------------------------

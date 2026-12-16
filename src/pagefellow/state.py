@@ -29,7 +29,8 @@ from pagefellow.environment import BadSetting
 FOLDER = f".{SHORT_NAME}"  # its folder in the content folder, and its name to open pages (`pagefellow.events`)
 RECENT = 50  # visits kept
 # Rows about a page: they follow it, and go with it.
-PAGE_TABLES = ("starred", "visits", "guest_visits", "agent_runs", "thread_reads", "schedules")
+PAGE_TABLES = ("starred", "visits", "guest_visits", "agent_runs", "thread_reads")  # follow their page, and go with it
+# Scheduled tasks follow their page too, but wait in the trash with it (`trashed`: the item), to come back with it.
 
 # Append only: each entry is one migration, run once, in order (PRAGMA user_version counts them).
 MIGRATIONS: list[list[str]] = [
@@ -137,6 +138,11 @@ MIGRATIONS: list[list[str]] = [
         # One agent per branch (2026-12-12): a run's input stays open after its answer while its program goes
         # on (a job it left running), and a reply asking @agent on its branch still reaches it (`listens`).
         "ALTER TABLE agent_runs ADD COLUMN listens INTEGER NOT NULL DEFAULT 0",
+    ],
+    [
+        # A deleted page's scheduled tasks wait in the trash with it (2026-12-16): `trashed` is the trash item they went
+        # with (`pagefellow.trash`); they come back when it's restored, and go when it goes for good.
+        "ALTER TABLE schedules ADD COLUMN trashed TEXT",
     ],
 ]
 
@@ -266,6 +272,7 @@ class State:
         page_tables = PAGE_TABLES
         self._run(
             *((f"UPDATE OR REPLACE {table} SET path = ? WHERE path = ?", rename) for rename in renames for table in page_tables),
+            *(("UPDATE schedules SET path = ? WHERE path = ? AND trashed IS NULL", rename) for rename in renames),
             *(
                 (f"UPDATE OR REPLACE {table} SET path = ? WHERE kind = 'page' AND path = ?", rename)
                 for rename in renames
@@ -290,6 +297,15 @@ class State:
         )
         return []  # not in the history
 
+    def tasks_in_trash(self) -> dict[str, int]:
+        """How many scheduled tasks wait in each trash item, by its id (items with none aren't in it)."""
+        return dict(self.rows("SELECT trashed, count(*) FROM schedules WHERE trashed IS NOT NULL GROUP BY trashed"))
+
+    def trash_kept(self, items: set[str]) -> None:
+        """Only `items` are in the trash now: tasks that waited with any other went with it for good."""
+        gone = [item for item in self.tasks_in_trash() if item not in items]
+        self._run(*(("DELETE FROM schedules WHERE trashed = ?", (item,)) for item in gone))
+
     def _folders_moved(self, moved: Callable[[str], str]) -> list[tuple[str, tuple]]:
         """Folder shares follow their folder when it (or a folder it's in) moves: where would a path in it go?"""
         statements = []
@@ -303,11 +319,17 @@ class State:
         return statements
 
     def restored(self, pages: list[str], trash: Path, moved: Callable[[str], str]) -> list[Path]:
-        return []  # stars, shares, tasks and the like went with the page (`deleted`), and don't come back
+        """Scheduled tasks come back with their page, where it is now. Stars, shares, read marks and the like went
+        with it (`deleted`), and don't."""
+        tasks = self.rows("SELECT id, path FROM schedules WHERE trashed = ?", (trash.name,))
+        self._run(*(("UPDATE schedules SET path = ?, trashed = NULL WHERE id = ?", (moved(path), task)) for task, path in tasks))
+        return []
 
     def deleted(self, pages: list[str], trash: Path) -> list[Path]:
         self._run(
             *((f"DELETE FROM {table} WHERE path = ?", (page,)) for page in pages for table in PAGE_TABLES),
+            # A page's scheduled tasks wait in the trash with it (`trash` is the item's folder, named by its id).
+            *(("UPDATE schedules SET trashed = ? WHERE path = ? AND trashed IS NULL", (trash.name, page)) for page in pages),
             *((f"DELETE FROM {table} WHERE kind = 'page' AND path = ?", (page,)) for page in pages for table in ("shares", "share_people")),
             *(("DELETE FROM moves WHERE now = ?", (page,)) for page in pages),  # nowhere to lead to
         )

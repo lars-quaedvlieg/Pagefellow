@@ -8,14 +8,16 @@ emptying the trash, or a week passing removes the item (`Trash.purge`, `empty`, 
 folder's history (`pagefellow.history`) still has a copy, as of anything deleted: an item is committed before
 it goes.
 
-Hidden like `.comments/`: the tree, search, agents' tools and guests never see what's in it. Stars, shares,
-read marks and scheduled tasks don't wait in it: they go when the page goes (`pagefellow.state`)."""
+Hidden like `.comments/`: the tree, search, agents' tools and guests never see what's in it. Stars, shares
+and read marks don't wait in it: they go when the page goes (`pagefellow.state`). Its scheduled tasks do, but
+in the state, not in the item (`Trash.kept`): they come back with it, and go when it goes for good."""
 
 import asyncio
 import json
 import logging
 import shutil
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -60,10 +62,13 @@ class Trashed:
         return place if self.folder else place.with_name(f"{place.name}.md")
 
     def page_paths(self) -> list[str]:
-        """The paths the item's pages had."""
+        """The paths the item's pages had, and the own page's of each folder in it without one (`folder/index`,
+        a page nobody wrote, which can have comments all the same)."""
         if not self.folder:
             return [self.path]
-        found = (file.relative_to(self.root).with_suffix("").as_posix() for file in self.source.rglob("*.md"))
+        found = [file.relative_to(self.root).with_suffix("").as_posix() for file in self.source.rglob("*.md")]
+        folders = [self.source, *(place for place in self.source.rglob("*") if place.is_dir())]
+        found += [f"{place.relative_to(self.root).as_posix()}/index" for place in folders if not (place / "index.md").is_file()]
         return sorted(path for path in found if not any(part.startswith(".") for part in path.split("/")))
 
 
@@ -75,6 +80,9 @@ class Trash:
         self.root = root  # `<content>/.trash`
         self.history = history
         self.lock = lock  # the page store's: an item isn't restored and removed at once
+        # Told which items are still here after any go for good, and every hour: what waits with an item outside
+        # it (its pages' scheduled tasks, `pagefellow.state`) goes with it.
+        self.kept: Callable[[set[str]], None] = lambda items: None
 
     def items(self) -> list[Trashed]:
         """What's in the trash, newest first."""
@@ -119,7 +127,10 @@ class Trash:
     def expire(self, now: datetime | None = None) -> int:
         """Deletes for good what's been in the trash a week (`KEEP`); returns how many items went."""
         now = now or datetime.now(UTC)
-        return self._purge_all([item for item in self.items() if item.until <= now], "Delete what's been in the trash a week", None)
+        gone = self._purge_all([item for item in self.items() if item.until <= now], "Delete what's been in the trash a week", None)
+        with self.lock:
+            self.kept({item.id for item in self.items()})  # also what another hub on these pages deleted, or a hand
+        return gone
 
     def _purge_all(self, items: list[Trashed], change: str, by: Author | None) -> int:
         with self.lock:
@@ -131,6 +142,7 @@ class Trash:
             self._begin(by)
             for item in items:
                 self.remove(item)
+            self.kept({item.id for item in self.items()})
         self._record(change, *(item.root for item in items), by=by)
         return len(items)
 

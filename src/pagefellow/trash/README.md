@@ -36,15 +36,22 @@ Why it's built this way, and what was weighed (the rest are in
 - **"Move to trash" doesn't ask first**: it happens at once, with Undo in the notice (as "Move to…"). It asked
   ("Delete “…”?") while a delete could only be undone from the history.
 - **What comes back:** the pages, their comments (`PageObserver.deleted` carries them into the item, `restored`
-  back), and their images (they go when no page links to them, into the history, and come back from there as
-  for an undo: `FileStore`). Not stars, shares, read marks, agent runs' states or scheduled tasks: those are the
+  back; also those on a folder's own page that nobody wrote, `folder/index`, since 2026-12-16), their images
+  (they go when no page links to them, into the history, and come back from there as for an undo: `FileStore`),
+  and their scheduled tasks (2026-12-16). Not stars, shares, read marks or agent runs' states: those are the
   state's (per hub, `pagefellow.state`), and go with the page as before. A restored page's versions say "Restored
   from the trash" (the move out of `.trash/`).
+- **Scheduled tasks wait in the state, marked with their item** (`schedules.trashed`), not in the item: there
+  they'd be written into the pages' git. Waiting, a task doesn't come due and isn't listed; one that repeats
+  moves on past its times, so it's back from its next one (as when it's resumed). Restored, it's on its page
+  where that is now; when the item goes for good, so does the task (`Trash.kept`, told after any purge and
+  hourly, so also when another hub on the pages or a hand removed the item). The notice and the trash say how
+  many went with a page ("and 1 scheduled task"). Until 2026-12-16 a deleted page's tasks went at once, and
+  Undo didn't bring them back: the person's weekly tidy-up was lost to a tidy-up of their pages.
 - **For good is the trash's, not the history's:** an item is committed before it goes, so the content folder's
   git still has it, as for anything deleted. Hidden like `.comments/`: the tree, search, agents' tools and the
   offline copy never see it; the watcher tells open apps `.trash` when it changes.
 - **Alternatives:** a list read from the history (`Delete …` commits) — nothing to empty, and a deletion isn't
   there until a minute of quiet; the trash in `state.sqlite` — each hub has its own state, but both serve one
   content folder, so a page deleted on one would be in the other's trash nowhere; keeping stars, shares and tasks
-  in the item to bring back — they'd be written into the pages' git (guests' addresses), and a task on a page in
-  the trash would come due.
+  in the item to bring back — they'd be written into the pages' git (guests' addresses).

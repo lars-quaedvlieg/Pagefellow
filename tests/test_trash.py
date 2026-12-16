@@ -64,11 +64,23 @@ def test_a_page_with_pages_inside_goes_and_comes_back_with_them(store: PageStore
     store.create("trip/days/two", "# Day two\n")
     comments.start("trip/days/two", "Rainy", ME, None)
     item = store.delete_folder("trip")
-    assert (item.title, item.folder, item.pages) == ("Trip", True, 3)
+    assert (item.title, item.folder, item.pages) == ("Trip", True, 4)  # `days`, without a page of its own, shows as one
     assert not (store.root / "trip").exists()
     assert store.restore(item.id) == "trip/index"
     assert store.get("trip/day-one").title == "Day one"
     assert [t.comments[0].body for t in comments.threads("trip/days/two")] == ["Rainy"]
+
+
+def test_a_folder_without_a_page_of_its_own_goes_and_comes_back_with_its_comments(store: PageStore, comments: CommentStore):
+    store.create("trip/days/one", "# Day one\n")
+    comments.start("trip/index", "Where to?", ME, None)  # on the folder's own page, which nobody wrote
+    comments.start("trip/days/index", "How many?", ME, None)
+    item = store.delete_folder("trip")
+    assert (item.folder, item.pages) == (True, 3)  # it shows as a page, with two inside (`days` and `one`)
+    assert not list((store.root / ".comments").rglob("*.json"))  # they went with it
+    assert store.restore(item.id) == "trip/index"
+    assert [t.comments[0].body for t in comments.threads("trip/index")] == ["Where to?"]
+    assert [t.comments[0].body for t in comments.threads("trip/days/index")] == ["How many?"]
 
 
 def test_restored_beside_a_page_that_took_its_address_meanwhile(store: PageStore, comments: CommentStore):
@@ -150,7 +162,7 @@ def test_images_go_with_a_trashed_page_and_come_back_with_it(store: PageStore):
     assert (store.root / ".files" / image.name).read_bytes() == PNG
 
 
-def test_stars_and_tasks_go_with_the_page_and_stay_gone(store: PageStore, tmp_path: Path):
+def test_stars_go_with_the_page_and_stay_gone(store: PageStore, tmp_path: Path):
     state = State(tmp_path)
     store.observers.append(state)
     store.create("a", "# A\n")
@@ -204,7 +216,7 @@ def test_the_trash_over_the_api(client: TestClient):
     assert client.post(f"/api/trash/{item['id']}/restore").status_code == 404
 
     folder = client.delete("/api/folders/notes").json()
-    assert (folder["folder"], folder["pages"]) == (True, 2)
+    assert (folder["folder"], folder["pages"], folder["tasks"]) == (True, 2, 0)
     assert client.delete(f"/api/trash/{folder['id']}").status_code == 204
     assert client.get("/api/trash").json() == []
     assert client.get("/api/pages/notes/a").status_code == 404

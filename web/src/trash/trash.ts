@@ -24,3 +24,6 @@ export function timeLeft(until: string, now: number = Date.now()): string {
   }
   return "less than an hour";
 }
+
+/** "1 scheduled task" or "2 scheduled tasks": the tasks on a deleted page's pages, which wait in the trash with it. */
+export const scheduledTasks = (count: number) => (count === 1 ? "1 scheduled task" : `${count} scheduled tasks`);

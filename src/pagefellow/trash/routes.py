@@ -13,7 +13,8 @@ def router(hub: Context) -> APIRouter:
     @api.get("/trash", response_model=list[schemas.Trashed])
     def trash():
         """What's in the trash, newest first."""
-        return hub.store.trash.items()
+        tasks = hub.state.tasks_in_trash()
+        return [schemas.Trashed.of(item, tasks) for item in hub.store.trash.items()]
 
     @api.post("/trash/{id_}/restore", response_model=schemas.Restored)
     def restore(id_: str):

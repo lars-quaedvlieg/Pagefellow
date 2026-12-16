@@ -82,7 +82,7 @@ def router(hub: Context) -> APIRouter:
     @api.delete("/pages/{path:path}", response_model=Trashed)
     def delete_page(path: str):
         """Into the trash, where it waits a week."""
-        return hub.store.delete(path, by=hub.me)
+        return Trashed.of(hub.store.delete(path, by=hub.me), hub.state.tasks_in_trash())
 
     @api.patch("/folders/{path:path}", status_code=204)
     def move_folder(path: str, move: schemas.Move):
@@ -91,7 +91,7 @@ def router(hub: Context) -> APIRouter:
     @api.delete("/folders/{path:path}", response_model=Trashed)
     def delete_folder(path: str):
         """Into the trash with everything in it, where it waits a week."""
-        return hub.store.delete_folder(path, by=hub.me)
+        return Trashed.of(hub.store.delete_folder(path, by=hub.me), hub.state.tasks_in_trash())
 
     @api.put("/page-lock", response_model=schemas.Page)
     def lock_page(page: str, lock: schemas.Lock):

@@ -114,10 +114,11 @@ class Written(BaseModel):
     path: str
     title: str
     version: str
+    note: str | None = None  # something it should know: it went somewhere else than asked, and why
 
 
-def written(page: Page) -> Written:
-    return Written(path=page.path, title=page.title, version=page.version)
+def written(page: Page, note: str | None = None) -> Written:
+    return Written(path=page.path, title=page.title, version=page.version, note=note)
 
 
 def unlocked(page: Page) -> Page:

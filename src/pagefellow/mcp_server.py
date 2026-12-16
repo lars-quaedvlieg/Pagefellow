@@ -169,13 +169,22 @@ def build(
         cites = f"cites: {', '.join(cited)} (list_sources with this page says what they are)\n" if cited else ""
         return f"path: {page.path}\ntitle: {page.title}\nversion: {page.version}\n{locked}{cites}\n{page.content}"
 
+    def in_moved_folder(path: str) -> tuple[str, str | None]:
+        """A path an agent gave, in its folder's new place if that moved away (`PageStore.in_moved_folder`), and
+        what to tell it then."""
+        now = store.in_moved_folder(path)
+        if now == path:
+            return path, None
+        return now, f"The folder of {path} moved: it went to {now} (use the addresses list_pages gives)"
+
     @tool(WRITES)
     def create_page(path: str, content: str, ctx: Context) -> Written:
         """A new page at `path`; inside a page if its path goes on from that page's (`trip/day-one`
         goes inside `trip`). `content` is its Markdown; start it with `# Title`. Refused if a page is
-        already there."""
-        page = store.create(page_path(path), content, by=agent_of(ctx))
-        return written(store.follow_title(page.path, by=agent_of(ctx)))  # its address is its title's
+        already there. Into a folder that has moved, it goes where the folder is now, and says so."""
+        path, note = in_moved_folder(page_path(path))
+        page = store.create(path, content, by=agent_of(ctx))
+        return written(store.follow_title(page.path, by=agent_of(ctx)), note)  # its address is its title's
 
     @tool(WRITES)
     def edit_page(path: str, edits: list[Edit], ctx: Context) -> Written:
@@ -196,10 +205,12 @@ def build(
     @tool(WRITES)
     def move_page(path: str, to: str, ctx: Context) -> str:
         """Moves or renames a page, with the pages inside it; links to it (and its own relative
-        links) are updated, and its comments go with it. `to` may be inside another page."""
+        links) are updated, and its comments go with it. `to` may be inside another page; inside a
+        folder that has moved, it goes where the folder is now."""
         unlocked(store.get(page_path(path)))
-        store.move(page_path(path), page_path(to), by=agent_of(ctx))
-        return f"Moved {page_path(path)} to {page_path(to)}; links to it were updated."
+        to, note = in_moved_folder(page_path(to))
+        store.move(page_path(path), to, by=agent_of(ctx))
+        return f"Moved {page_path(path)} to {to}; links to it were updated." + (f" {note}." if note else "")
 
     # -- Each feature's (its folder's `tools.py`)
 
@@ -207,7 +218,7 @@ def build(
     history_tools.add_tools(tool, store, versions)
     comments_tools.add_tools(tool, store, comments, asking)
     sources_tools.add_tools(tool, store, sources, lookup)
-    connectors_tools.add_tools(tool, connectors, scripts)
+    connectors_tools.add_tools(tool, connectors, scripts, store.where_now)
 
     # -- What agents add: scheduled tasks, where Pagefellow has agents (`pagefellow.agents`)
 

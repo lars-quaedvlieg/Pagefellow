@@ -17,6 +17,7 @@ from pagefellow.comments import routes as comments_routes
 from pagefellow.connectors import Connector, discover
 from pagefellow.connectors import routes as connectors_routes
 from pagefellow.connectors.live import LiveRuns
+from pagefellow.connectors.places import relocating
 from pagefellow.connectors.scripts import ScriptConnectors
 from pagefellow.context import Context
 from pagefellow.etags import ETags
@@ -85,6 +86,8 @@ def create_app(
     comments = CommentStore(store)
     store.observers.append(comments)  # comments follow their page's text, and move and go with it
     live = LiveRuns(discover() if connectors is None else connectors)
+    live.where = store.where_now  # a block's page (`PagePath`) as it is now: from the top, after any move
+    store.relocate = relocating(live.connectors)  # and a block naming a page follows it when it moves
 
     async def connector_changed(name: str) -> None:
         await live.reload(name)  # its blocks start over with the new code

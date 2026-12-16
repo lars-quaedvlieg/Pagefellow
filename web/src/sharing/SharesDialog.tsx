@@ -1,5 +1,7 @@
-import { FileText, Folder, Users } from "lucide-react";
-import type { Shared, ShareTarget } from "@/api";
+import { FileText, Folder, TriangleAlert, Users } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { problemOf, stopSharing, type Shared, type ShareTarget } from "@/api";
 import { CantSignIn } from "@/sharing/ShareDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,12 +27,29 @@ export function SharesDialog({
   onOpenChange,
   shares,
   onEdit,
+  onChanged,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   shares: Shared[];
   onEdit: (target: ShareTarget) => void;
+  onChanged: () => void;
 }) {
+  const [stopping, setStopping] = useState<string | null>(null);
+  // A share whose pages are gone: nothing to edit, only to stop.
+  const stop = async (share: Shared) => {
+    setStopping(`${share.kind}:${share.path}`);
+    try {
+      await stopSharing({ kind: share.kind, path: share.path, title: share.title });
+      toast.success(`${share.title} isn't shared anymore`);
+      onChanged();
+    } catch (error) {
+      toast.error(problemOf(error));
+    } finally {
+      setStopping(null);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
@@ -55,10 +74,29 @@ export function SharesDialog({
                     <FileText className="size-4 text-muted-foreground" />
                   )}
                   <span className="min-w-0 flex-1 truncate font-medium">{share.title}</span>
-                  <Button variant="outline" size="sm" onClick={() => onEdit({ kind: share.kind, path: share.path, title: share.title })}>
-                    Edit
-                  </Button>
+                  {share.gone ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={stopping === `${share.kind}:${share.path}`}
+                      onClick={() => void stop(share)}
+                    >
+                      Stop sharing
+                    </Button>
+                  ) : (
+                    <Button variant="outline" size="sm" onClick={() => onEdit({ kind: share.kind, path: share.path, title: share.title })}>
+                      Edit
+                    </Button>
+                  )}
                 </div>
+                {share.gone && (
+                  <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                    <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+                    <span>
+                      <span className="font-medium">Gone:</span> nothing is at /{share.path} any more, so its guests see nothing
+                    </span>
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">{allows(share)}</p>
                 <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
                   {share.people.map((person) => (

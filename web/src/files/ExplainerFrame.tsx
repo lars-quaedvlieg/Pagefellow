@@ -10,7 +10,9 @@ import { useDarkMode } from "@/theme";
 const SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
 const UNTOLD = 450; // px, until the explainer says how tall it is (one without the kit never does)
 const [SHORTEST, TALLEST] = [60, 4000];
-const addressOf = (src: string, dark: boolean) => `${src}#${dark ? "dark" : "light"}`;
+// The theme it starts in and the page it's on (`pagefellow.page` in the kit).
+const addressOf = (src: string, dark: boolean, page: string | null) =>
+  `${src}#${dark ? "dark" : "light"}${page === null ? "" : `&page=${encodeURIComponent(page)}`}`;
 
 interface Props {
   src: string;
@@ -30,16 +32,16 @@ export function ExplainerFrame({ src, alt, height, actions }: Props) {
   const dark = useDarkMode();
   const frame = useRef<HTMLIFrameElement>(null);
   const [told, setTold] = useState<number | null>(null);
+  const page = useBlockPage();
   // The theme it starts in goes in its address, as `src` is first shown; later changes go by message
-  // (a new address would load it again).
-  const [loaded, setLoaded] = useState({ src, address: addressOf(src, dark) });
-  if (loaded.src !== src) setLoaded({ src, address: addressOf(src, dark) });
+  // (a new address would load it again). So does the page it's on, which is new after a move.
+  const [loaded, setLoaded] = useState({ src, path: page.path, address: addressOf(src, dark, page.path) });
+  if (loaded.src !== src || loaded.path !== page.path) setLoaded({ src, path: page.path, address: addressOf(src, dark, page.path) });
 
   const tellTheme = () => frame.current?.contentWindow?.postMessage({ pagefellow: "theme", dark }, "*"); // its origin is its own
   useEffect(tellTheme, [dark]);
 
   // Live data it asked for (`pagefellow.live`): kept, so the watches start again if the page's shares change.
-  const page = useBlockPage();
   const [asked, setAsked] = useState<{ address: string; blocks: Map<string, { connector: string; source: string }> }>({
     address: loaded.address,
     blocks: new Map(),

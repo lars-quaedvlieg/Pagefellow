@@ -84,7 +84,13 @@ priority, so your own CSS always wins.
   connector returns it (`{title, views: [...]}`, the views in `connector_guide`), `problem` a
   sentence when it can't. `config` is the block's YAML, as a page would have it
   (`pagefellow.live("machine-status", "show: [load]", draw)`). The page runs it as it runs its own
-  blocks; for a guest, only a block that's in the page, with that config.
+  blocks; for a guest, only a block that's in the page, with that config. A page it names (a
+  connector's `PagePath`) may be `.`, the page the explainer is on, or `..`, the one that page is
+  inside: the same explainer then works on every page it's put in, and after they move. Don't write
+  a page's address into it, nor in its address (`?page=…`): that one doesn't follow a move.
+- `pagefellow.page` — the path of the page the explainer is on (`recipes/shakshuka`; a page with
+  pages inside: `recipes/index`), as it is now; `null` outside a page. For an explainer that shows
+  something about its own page (that recipe among all of them).
 
 ### Size
 

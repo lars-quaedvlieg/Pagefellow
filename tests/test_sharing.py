@@ -424,6 +424,19 @@ def test_the_person_manages_shares(hub):
     assert local.get("/api/shares").json() == []
 
 
+def test_a_share_whose_pages_are_gone_says_so_and_can_be_removed(hub):
+    _, local = hub
+    share(local, "folder", "notes/deep", [ADA])
+    share(local, "page", "private/secret", [ADA])
+    assert [s["gone"] for s in local.get("/api/shares").json()] == [False, False]
+    local.delete("/api/folders/notes/deep")  # a folder share stays when its folder goes: it was left with no notice (2026-12-16)
+    local.delete("/api/pages/private/secret")  # a page's goes with it
+    [left] = local.get("/api/shares").json()
+    assert (left["path"], left["gone"]) == ("notes/deep", True)
+    assert local.delete("/api/shares", params={"kind": "folder", "path": "notes/deep"}).status_code == 204
+    assert local.get("/api/shares").json() == []
+
+
 def test_the_guest_tree_keeps_shared_folders_whole_and_nothing_around_them(content: Path):
     full = Index(content).tree()
     shown = guest_tree(full, [Share("folder", "notes", Settings(), (ADA,), ""), Share("page", "notes/fourier", Settings(), (ADA,), "")])

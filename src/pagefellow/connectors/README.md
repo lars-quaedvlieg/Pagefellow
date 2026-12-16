@@ -9,6 +9,7 @@ are**, as connectors written in hubs import them. The app's half is `web/src/con
 | Module | Job |
 |---|---|
 | `live.py` | `LiveRuns`: each connector block run once for everyone looking at it; the latest update to each, then every new one. |
+| `places.py` | Pages a block names (`PagePath`): `.` from the block's page and old addresses made the page's address now, before it runs (`placed`); blocks naming a page rewritten when it moves (`relocated`). |
 | `routes.py`, `schemas.py` | `/api/connectors…` (the list; a block run once) and `/api/live`, the WebSocket a tab watches its blocks over (`LiveSession`). |
 | `tools.py` | The agents' MCP tools for it: `list_connectors`, `try_connector`, `connector_guide`, `read_connector`, `write_connector`. Added to the server by `mcp_server.build`. |
 | `scripts.py`, `runner.py` | Connectors written in Pagefellow (`content/.connectors/`), each run in a process of its own. |
@@ -23,7 +24,7 @@ are**, as connectors written in hubs import them. The app's half is `web/src/con
 
 ## Tests
 
-`tests/test_connectors.py`, `test_live.py`, `test_live_connectors.py`, `test_scripts.py`, `test_views.py`; in a
+`tests/test_connectors.py`, `test_live.py`, `test_live_connectors.py`, `test_places.py`, `test_scripts.py`, `test_views.py`; in a
 browser, `web/e2e/live.spec.ts`, `connector-files.spec.ts`.
 
 ## Decisions
@@ -53,6 +54,28 @@ Why it's built this way, and what was weighed (the rest are in
   repository directly, so no git process runs and a repo's config or hooks can't execute),
   `systemctl show` (stable key=value output).
 - **Status** is always icon (a distinct shape) + word, never colour alone.
+
+### Pages a block names follow moves: `PagePath`, `.` for its own page (2026-12-16)
+- **Why:** the person tidied their pages into new folders, and three blocks over pages (a library of
+  papers, a bookshelf, recipe cards) broke: each named its folder, by default or in its config, and
+  showed "No pages inside … yet". The links on the pages had followed; the blocks hadn't.
+- **A field type, `PagePath`** (a `str` whose JSON Schema says `format: page`), so Pagefellow knows which
+  config keys are pages without knowing the connector. `.` is the block's page, `..` the one it's inside,
+  anything else from the top. Before a block runs, Pagefellow writes them into its config as addresses
+  from the top as they are now (`placed`, `PageStore.where_now`: an old address leads where the page went):
+  the connector never resolves a page itself, and needs nothing from Pagefellow's state. The page comes
+  with each watch (`Watch.page`, which guests' blocks had already), also from an explainer
+  (`ExplainerFrame`, which knows its page); `try_connector` and `POST /api/connectors/…` take one.
+- **A move rewrites a block that names a page from the top** (`relocated`, in `PageStore._update_links`
+  beside the links), only that key's line, keeping its style; `.` and `..` stay. A block with no
+  `PagePath` field, or a fence no connector has, is never touched.
+- **An explainer knows its page** (`pagefellow.page`, in its address beside the theme), so one explainer
+  serves every page it's put in (a recipe's card among all of them) without `?r=<page>` in its address,
+  which no move updates.
+- **Alternatives:** the connector looks up moves in the state database itself (a stopgap the person's
+  connectors had for a day: every connector would repeat it, reading Pagefellow's private tables);
+  rewriting every string in a block's YAML that looks like a page address (blocks hold other paths:
+  files under `~/projects`, URLs).
 
 ### Connectors written in Pagefellow: files in `.connectors/`, each run in a process of its own
 - **Where:** `content/.connectors/<name>.py`, written by agents (`write_connector`) or by hand.

@@ -22,6 +22,10 @@ def router(hub: Context, shares: Shares, guest_list: GuestList) -> APIRouter:
         """How a share shows; `titles`: the pages', when they've been read already (all the shares)."""
         titles = page_titles() if titles is None else titles
         title = titles.get(share.path) if share.kind == "page" else titles.get(f"{share.path}/index" if share.path else "index")
+        if share.kind == "page":
+            gone = share.path not in titles
+        else:
+            gone = bool(share.path) and not any(page.startswith(f"{share.path}/") for page in titles)
         settings = share.settings
         return schemas.Shared(
             kind=share.kind,
@@ -31,6 +35,7 @@ def router(hub: Context, shares: Shares, guest_list: GuestList) -> APIRouter:
             visits=share.visits,
             waiting=guest_list.waiting(share.people),
             created=share.created,
+            gone=gone,
             comments=settings.comments,
             live=list(settings.live) if settings.live is not None else None,
             see_comments=settings.see_comments,

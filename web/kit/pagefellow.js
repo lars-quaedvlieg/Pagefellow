@@ -10,11 +10,15 @@
  *   pagefellow.series()       the eight chart colours, in order
  *   pagefellow.math(element)  draws $…$ and $$…$$ in element (default: the page), once KaTeX is loaded
  *   pagefellow.live(name, config, fn)  fn(panel, problem) with a block's data, now and each time it changes:
- *                      the connector `name` with `config` (its YAML, as a block in a page has it). For a
- *                      guest, only a block that's in the page, as it is there.
+ *                      the connector `name` with `config` (its YAML, as a block in a page has it; a page it
+ *                      names may be `.`, the page the explainer is on, or `..`, the one that's inside). For
+ *                      a guest, only a block that's in the page, as it is there.
+ *   pagefellow.page    the path of the page the explainer is on (`notes/fourier`; a page with pages inside:
+ *                      `notes/index`), wherever it moves; null outside a page
  *
- * The page says light or dark by the frame's address (#dark, #light), then by message; the explainer
- * says its height by message. Links open in a new tab: an explainer can't leave its frame.
+ * The page says light or dark, and which page it is, by the frame's address (#dark&page=notes%2Ffourier),
+ * then light or dark by message; the explainer says its height by message. Links open in a new tab: an
+ * explainer can't leave its frame.
  */
 (() => {
   const root = document.documentElement;
@@ -23,6 +27,7 @@
 
   const pagefellow = {
     dark: false,
+    page: null,
     onTheme(listener) {
       listeners.push(listener);
     },
@@ -82,8 +87,10 @@
       }
     }
   }
-  const asked = location.hash.match(/^#(dark|light)$/)?.[1];
+  const address = new URLSearchParams(location.hash.slice(1)); // dark&page=…
+  const asked = address.has("dark") ? "dark" : address.has("light") ? "light" : null;
   setDark(asked ? asked === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+  pagefellow.page = address.get("page");
 
   // The page: light or dark now. (Only the page that holds the frame can send it.)
   addEventListener("message", (event) => {

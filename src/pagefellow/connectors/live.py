@@ -11,11 +11,12 @@ still there.
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from pagefellow.connectors import ConfigError, Connector, ConnectorError
+from pagefellow.connectors.places import placed
 from pagefellow.views import Panel
 
 log = logging.getLogger(__name__)
@@ -116,9 +117,16 @@ class LiveRuns:
     def __init__(self, connectors: dict[str, Connector], linger: float = LINGER):
         self.connectors = connectors
         self.linger = linger
+        self.where: Callable[[str], str] = lambda address: address  # a page's address as it is now (`PageStore.where_now`)
         self._runs: dict[tuple[str, str], Run] = {}
         self._viewers: dict[tuple[str, str], int] = {}
         self._ending: dict[tuple[str, str], asyncio.TimerHandle] = {}  # runs nobody looks at, until they end
+
+    def placed(self, name: str, source: str, page: str | None) -> str:
+        """A block's config with the pages it names as they are now, from `page`, the page it's on
+        (`pagefellow.connectors.places`): what it runs with. Raises KeyError for an unknown connector, ConfigError for
+        an address that can't be."""
+        return placed(source, self.connectors[name].schema, page, self.where)
 
     async def follow(self, name: str, source: str) -> AsyncIterator[Update]:
         """The block's updates, for as long as the caller listens. Raises KeyError for an unknown connector."""

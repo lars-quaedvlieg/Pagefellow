@@ -1352,6 +1352,8 @@ export interface components {
         ConnectorRun: {
             /** Source */
             source: string;
+            /** Page */
+            page?: string | null;
         };
         /**
          * ContentChange
@@ -2265,6 +2267,11 @@ export interface components {
             waiting?: string[] | null;
             /** Created */
             created: string;
+            /**
+             * Gone
+             * @default false
+             */
+            gone: boolean;
         };
         /**
          * Source

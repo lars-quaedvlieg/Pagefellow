@@ -3,6 +3,7 @@ server by `pagefellow.mcp_server.build`."""
 
 import asyncio
 import inspect
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from pydantic import BaseModel
 
 from pagefellow import views
 from pagefellow.connectors import Connector
+from pagefellow.connectors.places import placed
 from pagefellow.connectors.scripts import ScriptConnector, ScriptConnectors
 from pagefellow.tooling import READS, REPLACES, Tool, agent_of
 from pagefellow.views import Panel
@@ -43,7 +45,7 @@ def entry(c: Connector) -> ConnectorEntry:
     return ConnectorEntry(name=c.name, title=c.title, description=c.description, live=c.live, config=c.schema, written=written)
 
 
-def add_tools(tool: Tool, connectors: dict[str, Connector], scripts: ScriptConnectors | None) -> None:
+def add_tools(tool: Tool, connectors: dict[str, Connector], scripts: ScriptConnectors | None, where: Callable[[str], str]) -> None:
     @tool(READS)
     def list_connectors() -> list[ConnectorEntry]:
         """The connectors a page can embed: a fenced block named after one, its YAML config inside,
@@ -55,15 +57,16 @@ def add_tools(tool: Tool, connectors: dict[str, Connector], scripts: ScriptConne
         return [entry(c) for c in connectors.values()] + broken
 
     @tool(READS)
-    async def try_connector(name: str, config: str = "") -> Panel:
+    async def try_connector(name: str, config: str = "", page: str | None = None) -> Panel:
         """Runs a connector once with a block's YAML config, as a page would: what it would show
-        (a live one's first data), or what's wrong with the config."""
+        (a live one's first data), or what's wrong with the config. `page`: the page the block would be
+        on, for a config that names pages from it (`.` is that page, `..` the one it's inside)."""
         if name not in connectors:
             why = scripts.problems.get(name) if scripts else None
             raise ToolError(f"'{name}' doesn't load: {why}" if why else f"No connector '{name}'; list_connectors has them all")
         try:
             async with asyncio.timeout(TRY_TIMEOUT):
-                return await connectors[name].first(config)
+                return await connectors[name].first(placed(config, connectors[name].schema, page, where))
         except TimeoutError:
             raise ToolError(f"It showed nothing within {TRY_TIMEOUT:.0f} s") from None
 

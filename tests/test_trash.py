@@ -64,7 +64,7 @@ def test_a_page_with_pages_inside_goes_and_comes_back_with_them(store: PageStore
     store.create("trip/days/two", "# Day two\n")
     comments.start("trip/days/two", "Rainy", ME, None)
     item = store.delete_folder("trip")
-    assert (item.title, item.folder, item.pages) == ("Trip", True, 4)  # `days`, without a page of its own, shows as one
+    assert (item.title, item.folder, item.pages) == ("Trip", True, 3)
     assert not (store.root / "trip").exists()
     assert store.restore(item.id) == "trip/index"
     assert store.get("trip/day-one").title == "Day one"
@@ -76,7 +76,7 @@ def test_a_folder_without_a_page_of_its_own_goes_and_comes_back_with_its_comment
     comments.start("trip/index", "Where to?", ME, None)  # on the folder's own page, which nobody wrote
     comments.start("trip/days/index", "How many?", ME, None)
     item = store.delete_folder("trip")
-    assert (item.folder, item.pages) == (True, 3)  # it shows as a page, with two inside (`days` and `one`)
+    assert (item.folder, item.pages) == (True, 2)  # itself, as it shows as a page, and the one page inside
     assert not list((store.root / ".comments").rglob("*.json"))  # they went with it
     assert store.restore(item.id) == "trip/index"
     assert [t.comments[0].body for t in comments.threads("trip/index")] == ["Where to?"]

@@ -278,6 +278,7 @@ export default function App() {
           setSharesOpen(false);
           setSharing(target);
         }}
+        onChanged={reloadShares}
       />
       <ImageViewer />
       <SharedFiles />

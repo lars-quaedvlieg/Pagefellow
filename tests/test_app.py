@@ -248,7 +248,7 @@ def test_moves_and_deletes_folders(client: TestClient):
     assert client.get("/api/pages/archive/notes").json()["title"] == "Notes"
     into_itself = client.patch("/api/folders/archive", json={"to": "archive/inside"})
     assert (into_itself.status_code, into_itself.json()["detail"]) == (422, "Can't use 'archive/inside': a page can't move inside itself")
-    assert client.delete("/api/folders/archive").json()["pages"] == 4  # into the trash, with the pages inside
+    assert client.delete("/api/folders/archive").json()["pages"] == 5  # into the trash: itself (it shows as a page) and the 4 inside
     assert client.get("/api/pages/archive/notes").status_code == 404
 
 

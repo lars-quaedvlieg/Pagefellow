@@ -190,3 +190,20 @@ test("the share dialog names Pagefellow's sign-in, and says so on a hub that has
   await expect(alone.getByRole("note")).toHaveText("This hub has no sign-in set up, so it can't let them in.");
   await expect(alone).not.toContainText("sign in through");
 });
+
+test("a share whose folder is gone says so in the list of shares, and can be stopped there", async ({ page }) => {
+  mkdirSync(join(content, "gone-share"), { recursive: true });
+  writeFileSync(join(content, "gone-share", "index.md"), "# Gone share\n");
+  writeFileSync(join(content, "gone-share", "page.md"), "# Gone page\n");
+  const shared = await page.request.put("/api/shares?kind=folder&path=gone-share", { data: { people: [GUEST] } });
+  expect(shared.status()).toBe(200);
+  expect((await page.request.delete("/api/folders/gone-share")).status()).toBe(200); // the share stays behind
+  await page.goto("/");
+  await page.getByRole("button", { name: "Shared with others" }).click();
+  const dialog = page.getByRole("dialog", { name: "Shared with others" });
+  const item = dialog.getByRole("listitem").filter({ hasText: "gone-share" }).first();
+  await expect(item).toContainText("Gone: nothing is at /gone-share any more");
+  await item.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(page.getByText("gone-share isn't shared anymore")).toBeVisible();
+  await expect(dialog.getByText("Gone: nothing is at /gone-share")).toHaveCount(0);
+});

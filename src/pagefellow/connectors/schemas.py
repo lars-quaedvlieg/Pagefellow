@@ -20,6 +20,7 @@ class ConnectorInfo(BaseModel):
 
 class ConnectorRun(BaseModel):
     source: str  # the block's config text (YAML)
+    page: str | None = None  # the page it's on: where `.` in it is (`PagePath`)
 
 
 class ConnectorProblem(BaseModel):

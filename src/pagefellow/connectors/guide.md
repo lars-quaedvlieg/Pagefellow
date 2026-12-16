@@ -62,6 +62,14 @@ def weather(config: WeatherConfig) -> Panel:
 - It runs in a process of its own, as the person, from the home folder. Files a page names: take
   them through `project_path(config.file, "file")` (from `pagefellow.connectors`), which refuses paths
   outside the projects folder (`PAGEFELLOW_PROJECTS`, `~/projects` unless set).
+- **Pages a block names** (a connector over the pages themselves: "the pages inside this one"): type the
+  field `PagePath` (from `pagefellow.connectors`), and default it to `"."`, the page the block is on
+  (`".."`: the page that one's inside). Pagefellow gives the connector the page's address from the top
+  of the content folder (`PAGEFELLOW_CONTENT`), as it is now: `""` for the top, and never an old
+  address. So the block keeps working when its page, or the page it names, moves: don't hard-code a
+  folder's name as a default, and don't look for where it went yourself. The folder is
+  `Path(os.environ["PAGEFELLOW_CONTENT"]) / config.folder`; a page is that with `.md`, or its
+  `index.md` if it has pages inside. Try it with `try_connector`'s `page`.
 - Returning a plain dict shaped like a `Panel` works too; it's checked the same way.
 
 ## Data that arrives by itself

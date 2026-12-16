@@ -18,6 +18,7 @@ from pagefellow.files import FileStore
 from pagefellow.history import AGENT_EMAIL, Author, History
 from pagefellow.mcp_server import build
 from pagefellow.pages import PageStore
+from pagefellow.state import State
 from pagefellow.tooling import agent_of
 from pagefellow.views import Note, Panel
 
@@ -376,3 +377,20 @@ def test_agents_on_the_pi_reach_it_and_nobody_through_the_tunnel(tmp_path: Path)
         assert local.status_code == 200 and '"serverInfo"' in local.text
         tunnel = client.post("/api/mcp", json=INITIALIZE, headers={**headers, "host": "hub.example.com"})
         assert tunnel.status_code >= 400
+
+
+def test_an_agent_doesnt_make_a_folder_again_that_moved_away(hub):
+    state = State(hub.root)
+    hub.store.observers.append(state)
+    hub.store.forward = state.forward
+    hub.store.create("learning/papers/attention", "# Attention\n")
+    hub.store.move_folder("learning/papers", "reading/papers")  # 2026-12-16: an agent then made `learning/papers` again
+    made = call(hub, "create_page", path="learning/papers/transformers", content="# Transformers\n")
+    assert made.structured_content["path"] == "reading/papers/transformers"
+    assert "moved" in made.structured_content["note"]
+    assert not (hub.root / "learning" / "papers").exists()
+    moved = call(hub, "move_page", path="notes/fourier", to="learning/papers/fourier")
+    assert "reading/papers/fourier" in moved.content[0].text
+    assert hub.store.get("reading/papers/fourier").title == "Fourier"
+    made = call(hub, "create_page", path="learning/new", content="# New\n")  # `learning` is still there: as asked
+    assert (made.structured_content["path"], made.structured_content["note"]) == ("learning/new", None)

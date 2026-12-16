@@ -32,3 +32,6 @@ class Shared(ShareSettings):
     # keep track of that, or Pagefellow has no sign-in (the dev hub).
     waiting: list[str] | None = None
     created: str
+    # Nothing is there any more (the page, or every page of the folder, was moved away outside Pagefellow or
+    # deleted): its guests see nothing, and the share is only there to be removed.
+    gone: bool = False

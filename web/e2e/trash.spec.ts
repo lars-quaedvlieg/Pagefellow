@@ -74,3 +74,27 @@ test("a page deleted elsewhere shows in the open trash at once", async ({ page, 
   await request.delete("/api/pages/bin-elsewhere");
   await expect(page.getByRole("list", { name: "Deleted pages" }).getByRole("listitem", { name: "Bin elsewhere" })).toBeVisible();
 });
+
+test("a page's scheduled task goes into the trash with it, the notice says so, and Undo brings both back", async ({ page }) => {
+  writeFileSync(join(content, "bin-weekly.md"), "# Bin weekly\n\nWhat happened.\n");
+  const made = await page.request.post("/api/schedules", {
+    data: { name: "Bin tidy-up", prompt: "Tidy up.", page: "bin-weekly", cron: "0 9 * * 1", timezone: "Europe/London" },
+  });
+  expect(made.status()).toBe(201);
+  const task = (await made.json()) as { id: string };
+  await page.goto("/bin-weekly");
+  const tree = page.getByRole("list", { name: "Page tree" });
+  await clickOnHover(
+    tree.getByRole("link", { name: "Bin weekly", exact: true }),
+    page.getByRole("button", { name: "More for Bin weekly", exact: true }),
+  );
+  await page.getByRole("menuitem", { name: "Move to trash" }).click();
+  await expect(page.getByText("Moved “Bin weekly” to the trash, and 1 scheduled task")).toBeVisible();
+  const tasks = async () => ((await (await page.request.get("/api/schedules")).json()) as { id: string }[]).map((t) => t.id);
+  expect(await tasks()).not.toContain(task.id);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page).toHaveURL(/\/bin-weekly$/);
+  await expect.poll(tasks).toContain(task.id);
+  await page.request.delete(`/api/schedules/${task.id}`);
+});

@@ -45,9 +45,10 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import dataclass
 from importlib.metadata import entry_points
 from pathlib import Path
+from typing import Annotated
 
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pagefellow.views import Panel
 
@@ -59,6 +60,21 @@ class ConnectorConfig(BaseModel):
     docstring (the string under it) is its description: the editor shows it while a block is written."""
 
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+
+
+PAGE = "page"  # the JSON Schema `format` of a field that holds a page's address (`PagePath`)
+
+PagePath = Annotated[str, Field(json_schema_extra={"format": PAGE})]
+"""A page's address in a block's config, a page or a folder of pages: `.` is the page the block is on, `..` the page
+it's inside (and `./day-one`, `../other` from there); anything else is from the top (`notes/fourier`). The
+connector gets the address as it is now — from the top, without `/index`, after any move — and a block that
+names a page is updated when the page moves, as links are (`pagefellow.connectors.places`). So a block that
+shows "the pages inside this page" says `.`, or has it as its default, and keeps working wherever it goes:
+
+    class LibraryConfig(ConnectorConfig):
+        folder: PagePath = "."
+        \"\"\"The pages to show: those inside this one (`.`), or another's.\"\"\"
+"""
 
 
 class ConfigError(Exception):

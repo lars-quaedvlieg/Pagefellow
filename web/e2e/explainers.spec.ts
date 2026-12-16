@@ -26,6 +26,7 @@ const COUNTER = `<!doctype html>
     <button class="primary" id="more">More</button> <output id="count">0</output>
     <p id="theme"></p>
     <p id="tools"></p>
+    <p id="where"></p>
     <div style="height: 200px"></div>
     <script>
       let n = 0;
@@ -34,6 +35,7 @@ const COUNTER = `<!doctype html>
       show();
       pagefellow.onTheme(show);
       tools.textContent = "d3 " + d3.version;
+      where.textContent = "on " + pagefellow.page;
     </script>
   </body>
 </html>`;
@@ -49,6 +51,7 @@ test("an explainer runs in the page, as tall as it is, in the page's theme; full
   await expect(frame.locator("#count")).toHaveText("2");
   await expect(frame.locator("#tools")).toHaveText("d3 7.9.0"); // the kit's libraries load
   await expect(frame.locator("#theme")).toHaveText("light #2a78d6"); // Pagefellow's colours
+  await expect(frame.locator("#where")).toHaveText(/^on (.+\/)?explainer-counter$/); // the page it's on (`pagefellow.page`)
 
   const box = page.locator('iframe[title="Counting, interactive"]');
   await expect.poll(async () => (await box.boundingBox())!.height).toBeLessThan(400); // its own height, not the 450 px it starts at

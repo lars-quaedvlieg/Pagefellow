@@ -145,6 +145,9 @@ class PageStore:
         self.history = history  # where changes made through the store are recorded, if anywhere
         self.observers: list[PageObserver] = []
         self.forward: Callable[[str], str | None] = lambda path: None  # where a page that moved went (`pagefellow.state`)
+        # A page's text with the pages its blocks name (a connector's `PagePath`) where a move took them
+        # (`pagefellow.connectors.places`); its links are the store's own (`pagefellow.links`).
+        self.relocate: Callable[[str, Callable[[str], str]], str] = lambda markdown, moved: markdown
         self.index = Index(self.root)  # questions about all the pages: the tree, search
         self._writing = threading.Lock()  # routes run in threads: check-then-write must not interleave
         self.trash = Trash(self.root / TRASH, history, self._writing)  # where deleted pages wait a week
@@ -193,6 +196,34 @@ class PageStore:
         """The folders' own pages that aren't written yet, as `get` gives them. They're in no list of pages
         (`index.pages`), but they open like any other, and can have comments."""
         return [blank for path in self.index.unwritten() if (blank := self._blank(path))]
+
+    def where_now(self, address: str) -> str:
+        """The address of the page or folder that was at `address` (without `/index`) as it is now: itself if
+        something's there, else where it moved (`forward`), else itself."""
+        try:
+            here = self._location(address).is_file() or self._is_folder(address)
+        except InvalidPath:
+            return address
+        moved = None if here else self.forward(address) or self.forward(f"{address}/index")
+        return ("" if moved == "index" else moved.removesuffix("/index")) if moved else address
+
+    def in_moved_folder(self, path: str) -> str:
+        """`path`, or, if a folder it's in moved away and nothing is where it was, the same path in the folder's
+        new place: a page made at an old address goes where its folder is now, not into a new folder of the
+        old name (agents keep addresses from before a move). Only a folder that's gone: one still there
+        (or a page in its place) is where it's made."""
+        parts = path.split("/")
+        for depth in range(len(parts) - 1, 0, -1):
+            folder = "/".join(parts[:depth])
+            try:
+                there = self._is_folder(folder) or self._location(folder).is_file()
+            except InvalidPath:
+                return path
+            if there:
+                return path
+            if (now := self.where_now(folder)) != folder:
+                return "/".join([now, *parts[depth:]]) if now else "/".join(parts[depth:])
+        return path
 
     def _is_folder(self, path: str) -> bool:
         try:
@@ -300,8 +331,10 @@ class PageStore:
             own = source / "index.md" if folder else source
             title = title_of(read_page(own), name_of(path)) if own.is_file() else name_of(path)
             self._begin(by)
-            # Pages that go, itself included: a folder without a page of its own counts as one, as it shows as one.
-            item = self.trash.make(path, title, folder=folder, pages=max(len(pages), 1))
+            # Pages that go, itself included (a folder without a page of its own as one, as it shows as one); not the
+            # unwritten own pages of the folders inside it, which are only there for their comments.
+            written = [page for page in pages if self._location(page).is_file()]
+            item = self.trash.make(path, title, folder=folder, pages=max(len(written) + (folder and not own.is_file()), 1))
             item.source.parent.mkdir(parents=True, exist_ok=True)
             source.rename(item.source)
             alongside = [f for observer in self.observers for f in observer.deleted(pages, item.root)]
@@ -432,7 +465,7 @@ class PageStore:
             after = moved(before)
             file = self._file(after)
             content = read_page(file)
-            relinked = retarget(content, before, after, moved)
+            relinked = self.relocate(retarget(content, before, after, moved), moved)
             if relinked != content:
                 write_whole(file, relinked)
                 changed.append(file)

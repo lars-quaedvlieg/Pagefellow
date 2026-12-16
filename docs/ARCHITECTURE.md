@@ -246,6 +246,15 @@ of thumb throughout.
   its own style. Links are found with a small scanner that skips code, rather than a Markdown
   parser: Python's parsers don't give positions to rewrite at, and the cases are few (inline
   links, reference definitions).
+- **Everything kept beside a page follows it** (2026-12-16, after a tidy-up of the person's pages
+  broke three blocks, left a thread behind and lost a scheduled task): comments, agent runs, read
+  marks, stars, shares and scheduled tasks move with it, also those of a folder's own page that
+  nobody wrote (`folder/index`, `index.unwritten`); into the trash, comments and scheduled tasks
+  wait there with it and come back with Undo. Blocks follow too: a page a block names (a
+  connector's `PagePath`) is rewritten like a link, and `.` names the block's own page
+  (`connectors/places.py`). An agent that creates a page under a folder's old address gets the
+  folder's new place, and is told (`PageStore.in_moved_folder`); a share whose pages are all gone
+  says "Gone" in the list of shares. `tests/test_moving_everything.py` moves one of each.
 
 ### Moving: "Move to…" and dragging, one move
 - "Move to…" (a searchable folder list, like Ctrl+P) and dragging onto a folder in the tree call

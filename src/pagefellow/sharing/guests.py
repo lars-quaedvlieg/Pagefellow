@@ -21,7 +21,7 @@ from fastapi.sse import EventSourceResponse
 
 from pagefellow import frontend, schemas
 from pagefellow.agents import CHANGED as AGENT_CHANGED
-from pagefellow.agents import AgentAsk
+from pagefellow.agents import AgentAsk, AgentChoice
 from pagefellow.api import ERROR_HANDLERS, refuse, same_origin
 from pagefellow.comments import Thread, new_id
 from pagefellow.comments import schemas as comment_schemas
@@ -70,6 +70,12 @@ def author(email: str) -> Author:
 def unlinked(thread: Thread) -> Thread:
     """A thread as a guest sees it: not where it goes on from (another thread, maybe on a page not shared with them)."""
     return replace(thread, origin=None)
+
+
+def model_only(agent: AgentChoice | None) -> AgentChoice | None:
+    """A guest's choice for an ask: model and effort. Which of the person's MCP servers it gets isn't theirs to
+    choose (they aren't shown them): the guests' default."""
+    return agent.model_copy(update={"servers": None}) if agent else None
 
 
 def theirs(thread: Thread, email: str) -> bool:
@@ -265,7 +271,7 @@ def router(hub: Context, shares: Shares) -> APIRouter:
             raise HTTPException(409, "That thread id is taken")
         anchor = Anchor(**new.anchor.model_dump()) if new.anchor else None
         comment = new.comment or new_id()
-        with hub.agents.asking_with(comment, new.agent):  # an @agent in it: what it runs with
+        with hub.agents.asking_with(comment, model_only(new.agent)):  # an @agent in it: what it runs with
             return unlinked(hub.comments.start(found.path, new.body, author(email), anchor, new.id, comment))
 
     @api.post("/comments/{thread}/replies", response_model=comment_schemas.Thread, status_code=201)
@@ -275,7 +281,7 @@ def router(hub: Context, shares: Shares) -> APIRouter:
         if not access.comments or not any(t.id == thread for t in threads_seen(email, found.path)):
             raise HTTPException(403, "Comments aren't open to you on this page")
         comment = reply.id or new_id()
-        with hub.agents.asking_with(comment, reply.agent):
+        with hub.agents.asking_with(comment, model_only(reply.agent)):
             return unlinked(hub.comments.reply(found.path, thread, reply.body, author(email), comment, reply.parent))
 
     @api.patch("/comments/{thread}", response_model=comment_schemas.Thread)

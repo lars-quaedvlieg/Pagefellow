@@ -29,6 +29,10 @@ one made on a hub without a worker (`note`) is run by the one that has it.
 - **The plan's usage limit**: a turn that fails because it's reached doesn't fail the run: it waits
   (`limited`) until the limit resets, then goes on from its own conversation (`AgentRuns.go_on_after_limit`).
   The program's log says how much of the limit is used as it goes: the latest is kept (`limits`), for agents to see.
+- **The person's MCP servers** an ask may be given: asked of the program at start and every `SERVERS_HOURS`, in
+  a thread of its own (Claude Code takes some seconds), and kept (`AgentRuns.keep_servers`) for the app to offer and
+  for each run's command line, which leaves out those its ask wasn't given; when it couldn't say, asked again
+  after `SERVERS_RETRY_SECONDS`. Its prompt says which it has.
 """
 
 import asyncio
@@ -76,6 +80,8 @@ KEEP_LOGS_DAYS = 30  # a run's prompt and log (its conversation is the program's
 STEER_SECONDS = 120.0  # how long a turn's message waits for its agent to take in a message on its way, before it's the answer
 STEERS = uuid.UUID("5e3c7c2a-0d0f-4c43-9a49-2f1f4c1e6a10")  # the ids of messages from comments: uuid5 of the comment's id
 AFTER_RESET_SECONDS = 60  # a run the usage limit stopped goes on this long after it resets
+SERVERS_HOURS = 6  # how often to ask the program which MCP servers the person has (a new one is offered within this)
+SERVERS_RETRY_SECONDS = 600  # … and, when it couldn't say, how soon to ask again
 
 
 def message_id(comment: str) -> str:
@@ -116,6 +122,8 @@ class Worker:
         self._carrying_out: dict[str, asyncio.Task] = {}  # by run
         self.limits: tuple[Window, ...] = ()  # the plan's usage limits, as a run's log last gave them
         self.limits_seen: float | None = None  # when
+        self._listing: threading.Thread | None = None  # the program, asked which MCP servers the person has
+        self._listing_asked: float | None = None  # when (monotonic)
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._work())
@@ -162,6 +170,7 @@ class Worker:
             self._take_on(run)
         while True:
             self.wake.clear()  # before looking: an ask arriving meanwhile wakes the next look
+            self._list_servers()
             await asyncio.to_thread(self._come_due)
             for run in await asyncio.to_thread(self._waiting):
                 self._take_on(run)
@@ -178,6 +187,24 @@ class Worker:
             self.runs.go_on_after_limit()
         except Exception:
             log.exception("Runs the usage limit stopped couldn't go on")
+
+    def _list_servers(self) -> None:
+        """Asks the program which MCP servers the person has, in the background, if what it last said is old."""
+        listed = self.runs.servers_listed()
+        if (self._listing and self._listing.is_alive()) or (listed and time.time() - listed < SERVERS_HOURS * 3600):
+            return
+        if self._listing_asked is not None and time.monotonic() - self._listing_asked < SERVERS_RETRY_SECONDS:
+            return  # it couldn't say a moment ago
+        self._listing_asked = time.monotonic()
+        # A thread of its own, not the event loop's: a restart meanwhile doesn't wait for the program to answer.
+        self._listing = threading.Thread(target=self._ask_servers, name="mcp-servers", daemon=True)
+        self._listing.start()
+
+    def _ask_servers(self) -> None:
+        try:
+            self.runs.keep_servers(self.program.servers())
+        except Exception:  # what the program says mustn't stop the asks; asked again in a few minutes
+            log.exception("The agent program couldn't say which MCP servers the person has")
 
     def _take_on(self, run: Run) -> None:
         self._carrying_out[run.id] = asyncio.create_task(self._handle(run))
@@ -282,7 +309,7 @@ class Worker:
             new = unseen(branch, answer, comment)
         elif answer:
             before = answer.session
-        role = self._role(run)
+        role = "\n\n".join(part for part in (self._role(run), self._servers_said(run)) if part)
         if carry_on:
             prompt = prompts.carry_on(page.path, thread.id, self._when_limited(run))
         elif due:
@@ -309,6 +336,7 @@ class Worker:
             choice=run.choice,
             servers={SHORT_NAME: {"type": "http", "url": self.runs.config.hub_url, "headers": {AGENT_HEADER: AGENT.name, RUN_HEADER: key}}},
             instructions=instructions(self.runs.store.root),
+            offered=self.runs.servers(),
         )
         return started, prompt, session
 
@@ -326,6 +354,14 @@ class Worker:
             choice = self.runs.defaults()["helper"]
             return prompts.asking(f"{self.program.models.get(choice.model, choice.model)}, {choice.effort} effort")
         return ""
+
+    def _servers_said(self, run: Run) -> str:
+        """What a run is told of the person's MCP servers: which it has (none known, or all: nothing)."""
+        offered = self.runs.servers()
+        if not offered or run.servers is None:
+            return ""
+        on, off = [s.name for s in offered if s.name in run.servers], [s.name for s in offered if s.name not in run.servers]
+        return prompts.servers(on, off, guest=run.guest)
 
     def _when_limited(self, run: Run) -> str:
         """When the usage limit stopped a run, in words for it (its local time)."""

@@ -4,6 +4,7 @@ Kept in the state database (`agent_runs`, which `pagefellow.state` makes, with o
 on the same state see the same asks. What it's doing now is in the memory of the hub that runs it.
 """
 
+import json
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -63,6 +64,7 @@ class Run:
     fresh: bool = False  # a new conversation, pointed at the thread's earlier one (chosen when it went cold)
     model: str | None = None  # what it runs with (None: asked before that could be chosen: the program's own setting)
     effort: Effort | None = None
+    servers: tuple[str, ...] | None = None  # the person's MCP servers it gets (None: asked before they could be chosen: all)
     schedule: str | None = None  # the scheduled task it's a run of (`pagefellow.agents.schedules`)
     lead: str | None = None  # a helper's: the run whose agent asked it (@agent in its comment)
     told: str | None = None  # a helper's: when what came of it went to its lead
@@ -92,17 +94,19 @@ class Run:
     @property
     def choice(self) -> Choice | None:
         """What it runs with, if that's known (whether the program still offers it: `AgentProgram.choice`)."""
-        return Choice(self.model, self.effort) if self.model and self.effort else None
+        return Choice(self.model, self.effort, self.servers) if self.model and self.effort else None
 
     def seen_by(self, guest: str) -> "Run":
         """As a guest may see it: their own, what it's doing; another's, only how far it is (what it does
-        may name the person's files)."""
-        return self if self.guest and self.asker == guest else replace(self, activity="", session=None, note=None)
+        may name the person's files). Never which of the person's MCP servers it got: not theirs to know."""
+        if self.guest and self.asker == guest:
+            return replace(self, servers=None)
+        return replace(self, activity="", session=None, note=None, servers=None)
 
 
 COLUMNS = (
     *("id", "path", "thread", "comment", "asker", "guest", "status", "created", "activity", "session", "started", "finished"),
-    *("fresh", "model", "effort", "schedule", "lead", "told", "resumes", "carry_on", "listens"),
+    *("fresh", "model", "effort", "servers", "schedule", "lead", "told", "resumes", "carry_on", "listens"),
 )
 
 
@@ -111,7 +115,26 @@ def run_of(row: tuple[Any, ...]) -> Run:
     kept: dict[str, Any] = dict(zip(COLUMNS, row, strict=True))
     for flag in ("guest", "fresh", "carry_on", "listens"):  # sqlite keeps them as 0 and 1
         kept[flag] = bool(kept[flag])
+    kept["servers"] = servers_from(kept["servers"])
     return Run(**kept)
+
+
+def row_of(run: Run) -> tuple[Any, ...]:
+    """A run as a row of `agent_runs` (its `COLUMNS`)."""
+    return tuple(servers_kept(run.servers) if column == "servers" else getattr(run, column) for column in COLUMNS)
+
+
+def servers_kept(servers: tuple[str, ...] | None) -> str | None:
+    """MCP servers by name, as a column keeps them: a JSON list (NULL: not said)."""
+    return None if servers is None else json.dumps(list(servers))
+
+
+def servers_from(kept: str | None) -> tuple[str, ...] | None:
+    try:
+        found = json.loads(kept) if kept else None
+    except ValueError:
+        return None
+    return tuple(str(name) for name in found) if isinstance(found, list) else None
 
 
 def now() -> str:

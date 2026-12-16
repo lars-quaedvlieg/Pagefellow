@@ -14,7 +14,9 @@ from fastapi.testclient import TestClient
 from people import KEY, signed_in
 
 from pagefellow.agents import worker
+from pagefellow.agents.claude import servers as claude_servers
 from pagefellow.app import create_app
+from pagefellow.brand import SHORT_NAME
 
 
 @pytest.fixture(autouse=True)
@@ -39,6 +41,26 @@ def own_state(monkeypatch: pytest.MonkeyPatch) -> None:
 def no_recordings(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests never load the speech models (`pagefellow.recordings`): only a stand-in they pass in."""
     monkeypatch.delenv("PAGEFELLOW_SPEECH", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_mcp_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never start the real Claude Code to ask which MCP servers the person has (`pagefellow.agents.claude.servers`):
+    it knows of none, unless a test says otherwise."""
+    monkeypatch.setattr(claude_servers, "ask", lambda home=None: [])
+
+
+STATUS = [  # what Claude Code says of the person's MCP servers (`mcp_status`): Pagefellow's own among them, and settings
+    {"name": "garmin", "scope": "user", "status": "connected", "config": {"env": {"GARMIN_TOKEN": "secret-token"}}},
+    {"name": "claude.ai Gmail", "scope": "claudeai", "status": "needs-auth"},
+    {"name": SHORT_NAME, "scope": "user", "status": "connected"},
+]
+
+
+@pytest.fixture
+def mcp_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Claude Code knows of two of the person's servers, besides Pagefellow's: one of theirs, one of claude.ai's."""
+    monkeypatch.setattr(claude_servers, "ask", lambda home=None: STATUS)
 
 
 @pytest.fixture(autouse=True)

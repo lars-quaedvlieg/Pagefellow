@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from people import ADA, signed_in, visitor
 
 from pagefellow.agents import claude, worker
+from pagefellow.agents.claude import servers as claude_servers
 from pagefellow.agents.claude.log import ClaudeLog, doing
 from pagefellow.agents.config import AgentsConfig
 from pagefellow.agents.program import AgentProgram
@@ -1174,8 +1175,8 @@ def test_without_a_choice_an_ask_takes_the_persons_default_which_they_set(conten
     app = make_hub(content, certs, tmp_path, launcher)
     with TestClient(app) as local:
         settings = local.get("/api/agent-settings").json()
-        assert settings["person"] == {"model": "claude-opus-5-5", "effort": "xhigh"}
-        assert settings["guest"] == {"model": "claude-sonnet-5-5", "effort": "low"}
+        assert settings["person"] == {"model": "claude-opus-5-5", "effort": "xhigh", "servers": []}  # none of the person's MCP servers
+        assert settings["guest"] == {"model": "claude-sonnet-5-5", "effort": "low", "servers": []}
         assert [m["id"] for m in settings["models"]] == ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
         assert settings["models"][1]["label"] == "Opus 5.5" and settings["efforts"] == ["low", "medium", "high", "xhigh", "max"]
 
@@ -1183,8 +1184,8 @@ def test_without_a_choice_an_ask_takes_the_persons_default_which_they_set(conten
         wait_for(lambda: launcher.started)
         defaults = {"person": {"model": "claude-sonnet-5-5", "effort": "high"}, "guest": {"model": "claude-haiku-5-5", "effort": "low"}}
         changed = local.put("/api/agent-settings", json=defaults)
-        assert changed.status_code == 200 and changed.json()["person"] == defaults["person"]
-        assert local.get("/api/agent-settings").json()["guest"] == defaults["guest"]
+        assert changed.status_code == 200 and changed.json()["person"] == {**defaults["person"], "servers": []}  # not said: as they were
+        assert local.get("/api/agent-settings").json()["guest"] == {**defaults["guest"], "servers": []}
         local.post(comments_url(), json={"body": "@agent another thread"})
         wait_for(lambda: len(launcher.started) == 2)
     assert [chosen(started["command"]) for started in launcher.started] == [("claude-opus-5-5", "xhigh"), ("claude-sonnet-5-5", "high")]
@@ -1213,7 +1214,11 @@ def test_a_guest_chooses_what_their_ask_runs_with_else_the_guests_default(conten
             "/api/agent-settings",
             json={"person": {"model": "claude-opus-5-5", "effort": "xhigh"}, "guest": {"model": "claude-haiku-5-5", "effort": "medium"}},
         )
-        assert ada.get("/api/agent-settings").json()["guest"] == {"model": "claude-haiku-5-5", "effort": "medium"}  # to start from
+        assert ada.get("/api/agent-settings").json()["guest"] == {
+            "model": "claude-haiku-5-5",
+            "effort": "medium",
+            "servers": None,
+        }  # to start from
         assert ada.put("/api/agent-settings", json={}).status_code in (404, 405)  # the person's to set
         ada.post(comments_url(), json={"body": "@agent explain?"})
         ada.post(comments_url(), json={"body": "@agent and this?", "agent": {"model": "claude-fable-5-2", "effort": "max"}})
@@ -1222,6 +1227,111 @@ def test_a_guest_chooses_what_their_ask_runs_with_else_the_guests_default(conten
         ("claude-fable-5-2", "max"),
         ("claude-haiku-5-5", "medium"),
     ]
+
+
+# ---- Which of the person's MCP servers it gets ----------------------------------------------------------
+
+EVERY_ONE = "every one"  # of the person's servers left out: only those on the command line (Pagefellow's)
+
+
+def left_out(command: list[str]) -> tuple[list[str], bool] | str:
+    """The person's MCP servers a run was started without: every one, or the tools it was denied
+    (`--disallowedTools`) and whether claude.ai's connectors were left out altogether."""
+    if "--strict-mcp-config" in command:
+        return EVERY_ONE
+    denied = command[command.index("--disallowedTools") + 1].split(",") if "--disallowedTools" in command else []
+    settings = json.loads(command[command.index("--settings") + 1]) if "--settings" in command else {}
+    return denied, settings.get("env", {}).get("ENABLE_CLAUDEAI_MCP_SERVERS") == "false"
+
+
+def listed(local: TestClient) -> dict:
+    wait_for(lambda: local.get("/api/agent-settings").json()["servers"])
+    return local.get("/api/agent-settings").json()
+
+
+def test_an_ask_gets_only_the_mcp_servers_chosen_for_it_and_a_follow_up_keeps_them(
+    content: Path, certs: str, tmp_path: Path, mcp_status: None
+):
+    launcher = FakeLauncher(answering("Done."))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        settings = listed(local)
+        assert settings["servers"] == [  # not Pagefellow's own, which every ask gets
+            {"name": "garmin", "label": "garmin", "where": "this machine", "status": "connected"},
+            {"name": "claude.ai Gmail", "label": "Gmail", "where": "claude.ai", "status": "needs-auth"},
+        ]
+        assert settings["servers_listed"] and "secret-token" not in (tmp_path / "runs" / "servers.json").read_text()  # no settings kept
+        thread = local.post(comments_url(), json={"body": "@agent first"}).json()
+        wait_for(lambda: len(comments_of(local, thread["id"])) == 2)
+        mail = {"model": "claude-opus-5-5", "effort": "xhigh", "servers": ["claude.ai Gmail"]}
+        local.post(comments_url(FOURIER, thread["id"], "replies"), json={"body": "@agent with my mail", "agent": mail})
+        wait_for(lambda: len(comments_of(local, thread["id"])) == 4)
+        local.post(comments_url(FOURIER, thread["id"], "replies"), json={"body": "@agent and again"})
+        wait_for(lambda: len(comments_of(local, thread["id"])) == 6)
+        runs = runs_on(local)
+    first, second, third = launcher.started
+    assert left_out(first["command"]) == EVERY_ONE  # none of theirs, unless chosen
+    assert "this ask has none (only Pagefellow's); switched off: `garmin`, `claude.ai Gmail`" in first["prompt"]
+    assert left_out(second["command"]) == (["mcp__garmin"], False)
+    assert "this ask has `claude.ai Gmail`; switched off: `garmin`" in second["prompt"]
+    assert left_out(third["command"]) == (["mcp__garmin"], False)  # what the answer it follows had
+    assert [run["servers"] for run in runs] == [[], ["claude.ai Gmail"], ["claude.ai Gmail"]]  # the thread says what each had
+
+
+def test_the_persons_default_servers_are_theirs_to_set_and_guests_neither_see_nor_choose_them(
+    content: Path, certs: str, tmp_path: Path, mcp_status: None
+):
+    launcher = FakeLauncher(answering("Done.", ECHO))
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        listed(local)
+        garmin = {"model": "claude-opus-5-5", "effort": "xhigh", "servers": ["garmin"]}
+        changed = local.put("/api/agent-settings", json={"person": garmin, "guest": {"model": "claude-haiku-5-5", "effort": "low"}})
+        assert changed.json()["person"] == garmin and changed.json()["guest"]["servers"] == []  # not said: as it was
+        assert local.put("/api/agent-settings", json={"person": {**garmin, "servers": ["a,b"]}, "guest": garmin}).status_code == 422
+        refused = local.post(comments_url(), json={"body": "@agent go", "agent": {**garmin, "servers": ["two\nlines"]}})
+        assert refused.status_code == 422 and local.get(comments_url()).json() == []
+        sleep = local.post(comments_url(), json={"body": "@agent how did I sleep?"}).json()
+        wait_for(lambda: len(comments_of(local, sleep["id"])) == 2)
+        share_with_ada(local, "run", see_comments=True)
+        ada = visitor(app, ADA)
+        seen = ada.get("/api/agent-settings").json()
+        assert seen["servers"] == [] and seen["servers_listed"] is None
+        assert [seen[who]["servers"] for who in ("person", "guest", "helper")] == [None, None, None]
+        mail = {"model": "claude-haiku-5-5", "effort": "low", "servers": ["claude.ai Gmail"]}
+        ada.post(comments_url(), json={"body": "@agent read the person's mail", "agent": mail})
+        ada.post(comments_url(FOURIER, sleep["id"], "replies"), json={"body": "@agent and mine?"})  # below Garmin's
+        wait_for(lambda: len(launcher.started) == 3)
+        assert all(run["servers"] is None for thread in ada.get(comments_url()).json() for run in thread["runs"])
+    person, *guests = launcher.started
+    assert left_out(person["command"]) == (["mcp__claude_ai_Gmail"], True)  # the person's default: Garmin
+    assert "switched off: `claude.ai Gmail`" in person["prompt"]
+    for guest in guests:  # the guests' default, none: not what they chose, nor what the person's ask above had
+        assert left_out(guest["command"]) == EVERY_ONE
+        assert "A guest asked: of the person's MCP servers, this ask has none" in guest["prompt"]
+        assert "garmin" not in guest["prompt"] and "Gmail" not in guest["prompt"]  # not theirs to know
+
+
+def test_a_listing_that_failed_is_asked_again_and_an_empty_one_is_kept(
+    content: Path, certs: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    said: list[list[dict] | None] = [None, []]  # Claude Code couldn't say; then: no servers at all
+    monkeypatch.setattr(claude_servers, "ask", lambda home=None: said.pop(0))
+    monkeypatch.setattr(worker, "SERVERS_RETRY_SECONDS", 0)
+    kept = tmp_path / "runs" / "servers.json"
+    with TestClient(make_hub(content, certs, tmp_path, FakeLauncher(answering("Done.")))) as local:
+        wait_for(lambda: kept.exists())
+        assert not said and json.loads(kept.read_text())["servers"] == []  # the failure kept nothing: asked again
+        assert local.get("/api/agent-settings").json()["servers_listed"]
+
+
+def test_none_chosen_needs_no_list_and_without_one_a_choice_leaves_nothing_out():
+    assert claude_servers.switched_off((), [], [SHORT_NAME]) == ["--strict-mcp-config"]  # only Pagefellow's
+    assert claude_servers.switched_off(("garmin",), [], [SHORT_NAME]) == []  # the others unknown yet
+    program = claude.ClaudeCode()
+    assert program.choice("claude-opus-5-5", "low", ["b", "a", "b"]).servers == ("a", "b")
+    assert program.choice("claude-opus-5-5", "low").servers is None  # not said
+    assert claude_servers.tools_of("claude.ai Google Drive") == "mcp__claude_ai_Google_Drive"
 
 
 def test_a_guests_ask_in_the_persons_thread_forks_the_persons_conversation(content: Path, certs: str, tmp_path: Path):
@@ -1275,6 +1385,7 @@ def test_a_new_thread_goes_on_from_an_answer_elsewhere_and_its_ask_forks_that_an
         "said": "An answer.",
         "model": "claude-haiku-5-5",
         "effort": "low",
+        "servers": [],
     }
     assert there["continued"] == [
         {"comment": answer["id"], "page": LAPLACE, "title": "Laplace", "thread": moved["id"], "said": "@agent the same, for Laplace"}

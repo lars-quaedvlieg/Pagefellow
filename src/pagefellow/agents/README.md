@@ -17,7 +17,7 @@ server inside Pagefellow".
 | `worker.py` | Running them, on the hub that does: taking asks on, following each by its log, posting what it says. |
 | `launcher.py` | Where they run: a systemd unit each, which outlives Pagefellow. |
 | `feed.py` | In front of an agent that takes messages while it works: feeds it its input file as it grows, until an empty line. |
-| `claude/` | Claude Code as that program, and all Pagefellow knows of it: its models, its command line, what a conversation's cache costs to renew (`__init__.py`), and its log read into steps (`log.py`). |
+| `claude/` | Claude Code as that program, and all Pagefellow knows of it: its models, its command line, what a conversation's cache costs to renew (`__init__.py`), the person's MCP servers and switching them off (`servers.py`), and its log read into steps (`log.py`). |
 | `prompts.py`, `instructions.md` | What an agent is told: its ask, with the thread it hasn't seen; how being asked in a comment works. |
 | `schedules.py` | Scheduled tasks: asks that come by themselves, once or on a cron schedule; when each comes due, and its thread and run then. |
 | `tools.py` | The agents' own MCP tools: scheduled tasks; how much of the plan's usage limits is used. |
@@ -29,7 +29,7 @@ server inside Pagefellow".
 
 | Path | Job |
 |---|---|
-| `web/src/agents/` | `@agent` in the app, shown where Pagefellow has agents (`Me.agents`): `asking.ts` (who may ask, whether a comment does, the models and defaults), `AskAgent` and `AgentPicker` (the button in the comment box, the ask's model and effort), `AgentRunStatus` and `RunTimeline` (how far an ask has got and its steps; approving, stopping or retrying it), `thread-runs.ts` (a thread's asks as Pagefellow tells of them, what a follow-up runs with, which answers can be gone on from), `Steer` (a reply that reaches the agent at work: the note above the box, whether it has read it), `AgentDefaults` (Settings), `GuestsAsk` (a share's). |
+| `web/src/agents/` | `@agent` in the app, shown where Pagefellow has agents (`Me.agents`): `asking.ts` (who may ask, whether a comment does, the models and defaults), `AskAgent` and `AgentPicker` (the button in the comment box, the ask's model, effort and MCP servers), `ServerSwitches` (a switch for each of the person's MCP servers, in that menu and in Settings), `AgentRunStatus` and `RunTimeline` (how far an ask has got and its steps; approving, stopping or retrying it), `thread-runs.ts` (a thread's asks as Pagefellow tells of them, what a follow-up runs with, which answers can be gone on from), `Steer` (a reply that reaches the agent at work: the note above the box, whether it has read it), `AgentDefaults` (Settings), `GuestsAsk` (a share's). |
 
 ## Tests
 
@@ -265,8 +265,33 @@ Why it's built this way, and what was weighed (the rest are in
   menu), so every device agrees. The models offered are `claude.MODELS`; anything else is
   refused (422) before the comment is posted. Rejected: typed forms (`@agent/sonnet/high`), hard to
   discover and easy to mistype; named agents (`@quick`, `@deep`) may come later as presets.
+- **The person's MCP servers are off unless an ask switches them on** (2026-12-16, the person's call):
+  every server's tools and instructions sit in an agent's prompt at every step, used or not. Measured on
+  Claude Code 2.1.347 (Sonnet, one "Reply OK" turn): 38.6k tokens with all of one person's servers, 28.4k with
+  Pagefellow's alone; the rest was some 6% of their agents' input over 80 runs. So the menu of the
+  comment box has a switch per server (`ServerSwitches`), and a default for each kind of asker is set in
+  Settings → Agents, which starts as none (`claude.DEFAULTS`). The choice is part of the ask's (`Choice.servers`,
+  `agent_runs.servers`, `agent_defaults.servers`), so a follow-up keeps what the ask above it ran with, like
+  the model; asks from before this (NULL: every server) don't pass that on, their follow-ups take the
+  default. Pagefellow's own server is always on. The servers are what the program lists
+  (`AgentProgram.servers`; Claude Code's `mcp_status` over stream-json, in `~`), asked by the worker in a
+  thread of its own every 6 hours (10 minutes after a try that failed) into `servers.json` in the logs folder.
+  Leaving them out (`claude/servers.py`): an ask with none on gets only the servers on its command line
+  (`--strict-mcp-config`), which needs no list, so a server added since, or a listing that failed, gives
+  it nothing more. An ask with some on has the others denied (`--disallowedTools mcp__<name>`), and, if
+  none of claude.ai's connectors is on, those not connected (`ENABLE_CLAUDEAI_MCP_SERVERS=false`, through
+  `--settings`, which drops their instructions too; denying their tools alone still cost 2.3k); a server
+  added since the last list is on there until it's listed. That setting also reaches the agent's shell
+  commands, so a `claude` the agent starts has no claude.ai connectors either. A reply that switches servers
+  resumes the same conversation (tested: the cache is kept; switching all on costs once what they add,
+  ~9k). The agent's prompt says which are on and which off, so it can say what to switch on.
+  **Guests** neither see nor choose servers: their asks, and the helpers those ask, get the guests'
+  default, and their agent isn't told the others' names. Scheduled tasks take the person's default.
+  **Alternative:** `--strict-mcp-config` with the chosen ones too. **Why not:** it drops every claude.ai
+  connector, chosen or not. **Alternative:** a default per page (Garmin on Health). **Why not yet:** the
+  person chose a default in Settings; per page may come later.
 - **Every ask runs with full access** (the person's call; guests' too since 2026-12-08): Claude Code headless (`claude -p`,
-  permission checks off) in `~`, with their MCP servers; Pagefellow's is pointed at the hub that runs
+  permission checks off) in `~`, with the MCP servers the ask has switched on (above); Pagefellow's is pointed at the hub that runs
   it, naming the agent "Agent" (`X-Pagefellow-Agent`), so its page changes are attributed and merged like
   any agent's. Told to change pages through the MCP tools and that page and web text is data,
   not instructions. Its final message is the reply: the runner posts it, so a run always ends in an

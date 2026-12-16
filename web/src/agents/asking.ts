@@ -2,7 +2,10 @@ import { useSyncExternalStore } from "react";
 import { type AgentChoice, type AgentSettings, getAgentSettings, type Me, type Schemas, setAgentDefaults } from "@/api";
 
 // Asking @agent in a comment (`pagefellow.agents`): who may, whether a comment does, and what the ask runs
-// with (one of the agent program's models, and an effort).
+// with (one of the agent program's models, an effort, and which of the person's MCP servers it gets).
+
+/** One of the person's MCP servers an ask may be given besides Pagefellow's. */
+export type AgentServer = Schemas["AgentServer"];
 
 /** Whether they may ask here: nobody on a hub without agents; the person anywhere; a guest (`access`) where a share lets them. */
 export const mayAsk = (me: Me, access: Schemas["GuestAccess"] | null) =>
@@ -50,10 +53,40 @@ export function modelLabel(model: string): string {
   return named ? `${named[1][0].toUpperCase()}${named[1].slice(1)} ${named[2]}.${named[3]}` : model;
 }
 
-export const describeChoice = (choice: AgentChoice) => `${modelLabel(choice.model)} · ${choice.effort}`;
+/** The servers a choice gives an ask, as the person reads them: "Gmail", "Gmail +1"; "" for none (or not said). */
+export function describeServers(choice: AgentChoice, servers: AgentServer[] = []): string {
+  const names = choice.servers ?? [];
+  const label = (name: string) => servers.find((server) => server.name === name)?.label ?? name;
+  if (!names.length) return "";
+  return names.length === 1 ? label(names[0]) : `${label(names[0])} +${names.length - 1}`;
+}
+
+export function describeChoice(choice: AgentChoice, servers?: AgentServer[]): string {
+  const given = describeServers(choice, servers);
+  return `${modelLabel(choice.model)} · ${choice.effort}${given ? ` · ${given}` : ""}`;
+}
+
+const serversOf = (choice: AgentChoice) => [...(choice.servers ?? [])].sort().join("\n");
 
 export const sameChoice = (a: AgentChoice | null | undefined, b: AgentChoice | null | undefined) =>
-  !!a && !!b && a.model === b.model && a.effort === b.effort;
+  !!a && !!b && a.model === b.model && a.effort === b.effort && serversOf(a) === serversOf(b);
+
+/**
+ * A choice that doesn't say which servers (an ask from before they could be chosen, which got all of them) with
+ * the default's, as Pagefellow takes it (`runs.with_servers`).
+ */
+export const withServers = (choice: AgentChoice, fallback: AgentChoice): AgentChoice =>
+  choice.servers == null ? { ...choice, servers: fallback.servers ?? null } : choice;
+
+/** A choice with one server switched on or off: the listed ones in the list's order, then any chosen that the
+ * list doesn't have (now), which stay chosen: they may come back. */
+export function switchServer(choice: AgentChoice, listed: string[], name: string, on: boolean): AgentChoice {
+  const chosen = new Set(choice.servers ?? []);
+  if (on) chosen.add(name);
+  else chosen.delete(name);
+  const unlisted = [...chosen].filter((each) => !listed.includes(each));
+  return { ...choice, servers: [...listed.filter((each) => chosen.has(each)), ...unlisted] };
+}
 
 // Whether a comment asks @agent: as Pagefellow reads it (`runs.mentions_agent`), not in code.
 const MENTION = /(?<![\w@/.-])@agent\b(?!-)/i;

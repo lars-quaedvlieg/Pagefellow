@@ -23,10 +23,23 @@ StepKind = Literal["thinking", "model", "writing", "shell", "web", "pages", "fil
 
 
 class AgentChoice(BaseModel):
-    """What an @agent ask runs with: Claude Code's model (`claude --model`) and effort (`--effort`)."""
+    """What an @agent ask runs with: Claude Code's model (`claude --model`) and effort (`--effort`), and which of the
+    person's MCP servers it gets besides Pagefellow's."""
 
     model: str  # one of AgentSettings.models
     effort: Effort
+    # By name (`AgentServer.name`): the ask gets only those. None: not said (an ask then gets what the one it follows
+    # got, or the asker's default; a run: asked before servers could be chosen, it got all of them).
+    servers: list[str] | None = None
+
+
+class AgentServer(BaseModel):
+    """One of the person's MCP servers an ask may be given (`pagefellow.agents.program.Server`)."""
+
+    name: str  # the agent program's name for it, what `AgentChoice.servers` holds: e.g. "claude.ai Gmail"
+    label: str  # for the person: e.g. "Gmail"
+    where: str  # where it's set up: "claude.ai", "this machine" ("": not said)
+    status: str  # what the program last said of it: "connected", "needs-auth", "failed", … ("": not said)
 
 
 class AgentModel(BaseModel):
@@ -54,6 +67,8 @@ class AgentSettings(AgentDefaults):
     after_limit: bool  # a run the plan's usage limit stopped goes on by itself once it resets
     models: list[AgentModel]  # what may be chosen, most capable first
     efforts: list[Effort]  # least first
+    servers: list[AgentServer] = []  # the person's MCP servers an ask may be given (none: nothing to choose; asks get all)
+    servers_listed: str | None = None  # when the agent program last listed them (UTC; None: never)
     terminal: str | None  # the command that goes on with a conversation in a terminal, `{session}` where its id goes
     # A reply asking @agent while an ask on its branch is at work reaches that ask's agent (False: it starts a run beside it)
     steers: bool = False
@@ -78,6 +93,7 @@ class AgentRun(BaseModel):
     fresh: bool  # a new conversation, pointed at the thread's earlier one (chosen when that went cold)
     model: str | None  # what it runs with (None: asked before that could be chosen: Claude Code's own setting)
     effort: Effort | None
+    servers: list[str] | None = None  # the person's MCP servers it gets (None: asked before they could be chosen: all)
     schedule: str | None = None  # the scheduled task it's a run of
     lead: str | None = None  # a helper's: the run whose agent asked it (@agent in its comment)
     resumes: str | None = None  # limited: when the plan's usage limit resets

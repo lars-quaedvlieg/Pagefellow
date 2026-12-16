@@ -30,7 +30,7 @@ browser → Cloudflare Access → tunnel → cloudflared on the machine     (wit
       /api/info                                dev or prod, and the commit served
       /api/offline, /api/signin                what a device keeps for offline use (to fetch what changed); signing in again
       /api/agent-runs/{run}/{action}           @agent asks in comments: approve, decline, stop, retry
-      /api/agent-settings                      what @agent asks run with unless the person chooses (model, effort)
+      /api/agent-settings                      what @agent asks run with unless the person chooses (model, effort, MCP servers)
       /api/inbox, PUT /api/inbox/read          every thread on every page (POST: only those the device doesn't have); up to when the person read each (state.sqlite)
       PUT/DELETE /api/notifications/devices    the devices that get notifications (state.sqlite); POST …/test: one to this device
       /api/sources, /api/sources/lookup         what pages cite (content/.sources/library.json); a source's details from a DOI, arXiv or a page

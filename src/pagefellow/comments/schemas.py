@@ -49,6 +49,7 @@ class ThreadOrigin(BaseModel):
     said: str | None = None  # how the answer starts (None: it's gone)
     model: str | None = None  # what the answer ran with: the default for this thread's first ask
     effort: Effort | None = None
+    servers: list[str] | None = None  # … and which of the person's MCP servers it got (None: all, or not known)
 
 
 class Continuation(BaseModel):

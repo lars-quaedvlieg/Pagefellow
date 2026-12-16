@@ -77,7 +77,8 @@ interface Props {
  * goes on (a job it left running, what it does after that), at the thread's end (`atEnd`).
  */
 export function AgentRunStatus({ run, onAction, atEnd }: Props) {
-  const { guest } = useMe();
+  const { guest, agents } = useMe();
+  const settings = useAgentSettings(Boolean(agents && run.servers?.length)); // only for its servers' names
   const [open, setOpen] = useState(false); // its steps, on a clock
   const look = goesOn(run) ? GOES_ON[atEnd ? "end" : "ask"] : LOOK[run.status];
   const Icon = look.icon;
@@ -114,9 +115,11 @@ export function AgentRunStatus({ run, onAction, atEnd }: Props) {
             </span>
           )
         ) : (run.model && run.effort) || took ? (
-          <span className="truncate text-muted-foreground" title="How long it took, and the model and effort it ran with">
+          <span className="truncate text-muted-foreground" title="How long it took, and what it ran with: model, effort and MCP servers">
             {took ? ` · ${minutesOf(took)}` : ""}
-            {run.model && run.effort && ` · ${describeChoice({ model: run.model, effort: run.effort })}`}
+            {run.model &&
+              run.effort &&
+              ` · ${describeChoice({ model: run.model, effort: run.effort, servers: run.servers }, settings?.servers)}`}
           </span>
         ) : null}
         {run.lead && (

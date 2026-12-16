@@ -21,7 +21,7 @@ new, and the person goes on from it with @agent like from any answer.
   `Worker`) makes them come due, so with one such hub on a state each time comes once.
 - **Who**: the person, in the app or by asking an agent, which sets it up with Pagefellow's MCP tools
   (`pagefellow.agents.tools`). Guests can't. Each run runs with the task's model and effort if it has
-  them, else the person's default at that time.
+  them, else the person's default at that time; and with the MCP servers the person's default gets then.
 """
 
 import contextlib
@@ -412,7 +412,8 @@ class Schedules:
     def _come_due(self, task: Schedule, planned: datetime, moved_on: str | None, moment: datetime) -> Run:
         """Its thread, with its prompt as the person's ask, and the run that answers it, made at `moment`."""
         thread = self.runs.comments.start(task.path, task.prompt, self.runs.person, None, schedule=task.id)
-        choice = self.runs.offered(task.model, task.effort) or self.runs.defaults()["person"]
+        # The task's model and effort, else the person's default; with the servers the person's default gets.
+        choice = self.runs.with_servers(self.runs.offered(task.model, task.effort) or self.runs.defaults()["person"], "person")
         run = Run(
             secrets.token_hex(6),
             self.runs.store.get(task.path).path,
@@ -425,6 +426,7 @@ class Schedules:
             "",
             model=choice.model,
             effort=choice.effort,
+            servers=choice.servers,
             schedule=task.id,
         )
         # The run and the task's word that it planned it are kept in one go: the worker may start the run the moment it

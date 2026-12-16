@@ -3,7 +3,7 @@ import type { AgentChoice } from "@/api";
 import { Button } from "@/components/ui/button";
 import { useMe } from "@/me";
 import { AgentPicker } from "./AgentPicker";
-import { useAgentSettings } from "./asking";
+import { useAgentSettings, withServers } from "./asking";
 
 interface Props {
   onMention: () => void; // writes "@agent " in the comment
@@ -30,6 +30,7 @@ function Choice({ thread, picked, onPick }: Pick<Props, "thread" | "picked" | "o
   const settings = useAgentSettings();
   const { guest } = useMe();
   if (!settings) return null;
-  const start = thread ?? (guest ? settings.guest : settings.person); // a first ask: the asker's default
+  const fallback = guest ? settings.guest : settings.person; // a first ask: the asker's default
+  const start = thread ? withServers(thread, fallback) : fallback;
   return <AgentPicker settings={settings} value={picked ?? start} start={start} thread={thread} onChange={onPick} />;
 }

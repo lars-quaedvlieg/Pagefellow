@@ -15,8 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import get_args
 
+from pagefellow.agents.claude import servers as mcp
 from pagefellow.agents.claude.log import ClaudeLog
-from pagefellow.agents.program import AgentProgram, Asker, Choice
+from pagefellow.agents.program import AgentProgram, Asker, Choice, Server
 from pagefellow.agents.schemas import Effort
 
 # ---- What it runs with (`--model`, `--effort`) ------------------------------------------------------
@@ -28,11 +29,13 @@ MODELS = {  # most capable first
     "claude-haiku-5-5": "Haiku 5.5",
 }
 EFFORTS: tuple[Effort, ...] = get_args(Effort)
-# What asks run with unless the asker chooses, until the person sets their own (Settings → Agents).
+# What asks run with unless the asker chooses, until the person sets their own (Settings → Agents): none of the
+# person's MCP servers but Pagefellow's (the person's call, 2026-12-16: each costs tokens at every step of every
+# ask, ~10k for all of theirs; they're switched on for an ask in its menu, or for all in Settings).
 DEFAULTS: dict[Asker, Choice] = {
-    "person": Choice("claude-opus-5-5", "xhigh"),
-    "guest": Choice("claude-sonnet-5-5", "low"),
-    "helper": Choice("claude-sonnet-5-5", "medium"),  # helpers: the agents an agent asks with @agent in its comments
+    "person": Choice("claude-opus-5-5", "xhigh", ()),
+    "guest": Choice("claude-sonnet-5-5", "low", ()),
+    "helper": Choice("claude-sonnet-5-5", "medium", ()),  # helpers: the agents an agent asks with @agent in its comments
 }
 
 # ---- A conversation's cache ----------------------------------------------------------------------------
@@ -73,9 +76,11 @@ class ClaudeCode(AgentProgram):
         choice: Choice | None,
         servers: dict[str, dict],
         instructions: str,
+        offered: Sequence[Server] = (),
     ) -> list[str]:
         """Its messages on stdin (`message`), its log (a JSON object a line) on stdout. With `fork`, it goes on
-        from that conversation as it is now, as a new one (`--fork-session`): the old one stays as it is."""
+        from that conversation as it is now, as a new one (`--fork-session`): the old one stays as it is. The
+        person's MCP servers the choice doesn't name are left out (`servers.switched_off`)."""
         parts = ["claude", "-p", "--input-format", "stream-json", "--replay-user-messages", "--output-format", "stream-json"]
         parts += ["--verbose", "--name", name, "--session-id", session]
         if fork:
@@ -83,7 +88,16 @@ class ClaudeCode(AgentProgram):
         if choice:
             parts += ["--model", choice.model, "--effort", choice.effort]
         parts += ["--dangerously-skip-permissions", "--mcp-config", json.dumps({"mcpServers": servers})]
+        if choice and choice.servers is not None:
+            parts += mcp.switched_off(choice.servers, offered, list(servers))
         return [*parts, "--append-system-prompt", instructions]
+
+    def servers(self) -> list[Server]:
+        """Asks Claude Code (some seconds: `servers.ask`)."""
+        status = mcp.ask()
+        if status is None:
+            raise RuntimeError("Claude Code didn't say which MCP servers there are")
+        return mcp.servers_of(status)
 
     def progress(self) -> ClaudeLog:
         return ClaudeLog()

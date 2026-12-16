@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { asksAgent, describeChoice, mayAsk, modelLabel, sameChoice } from "./asking";
+import { asksAgent, describeChoice, mayAsk, modelLabel, sameChoice, switchServer, withServers } from "./asking";
 
 test("a model is named as Pagefellow names it; an id it can't read stays as it is", () => {
   expect(modelLabel("claude-opus-5-5")).toBe("Opus 5.5");
@@ -28,6 +28,28 @@ test("two choices are the same if both their model and effort are", () => {
   expect(sameChoice({ model: "a", effort: "low" }, { model: "a", effort: "low" })).toBe(true);
   expect(sameChoice({ model: "a", effort: "low" }, { model: "a", effort: "max" })).toBe(false);
   expect(sameChoice({ model: "a", effort: "low" }, null)).toBe(false);
+});
+
+test("a choice says the MCP servers it gives an ask by their labels, and two choices differ by their servers too", () => {
+  const servers = [
+    { name: "garmin", label: "garmin", where: "this machine", status: "connected" },
+    { name: "claude.ai Gmail", label: "Gmail", where: "claude.ai", status: "needs-auth" },
+  ];
+  const opus = { model: "claude-opus-5-5", effort: "xhigh" as const };
+  expect(describeChoice({ ...opus, servers: [] }, servers)).toBe("Opus 5.5 · xhigh");
+  expect(describeChoice({ ...opus, servers: ["claude.ai Gmail"] }, servers)).toBe("Opus 5.5 · xhigh · Gmail");
+  expect(describeChoice({ ...opus, servers: ["claude.ai Gmail", "garmin"] }, servers)).toBe("Opus 5.5 · xhigh · Gmail +1");
+  expect(describeChoice({ ...opus, servers: ["gone"] }, servers)).toBe("Opus 5.5 · xhigh · gone"); // no longer listed: its name
+  expect(sameChoice({ ...opus, servers: ["a", "b"] }, { ...opus, servers: ["b", "a"] })).toBe(true);
+  expect(sameChoice({ ...opus, servers: ["a"] }, { ...opus, servers: [] })).toBe(false);
+  // An ask from before servers could be chosen says none: a follow-up starts from the default's, as Pagefellow does.
+  expect(withServers({ ...opus, servers: null }, { ...opus, servers: ["garmin"] }).servers).toEqual(["garmin"]);
+  expect(withServers({ ...opus, servers: [] }, { ...opus, servers: ["garmin"] }).servers).toEqual([]);
+  // A switch keeps the list's order, and a server chosen before that isn't listed now stays chosen.
+  const listed = ["garmin", "claude.ai Gmail"];
+  expect(switchServer({ ...opus, servers: ["gone"] }, listed, "claude.ai Gmail", true).servers).toEqual(["claude.ai Gmail", "gone"]);
+  expect(switchServer({ ...opus, servers: ["claude.ai Gmail"] }, listed, "garmin", true).servers).toEqual(["garmin", "claude.ai Gmail"]);
+  expect(switchServer({ ...opus, servers: ["garmin"] }, listed, "garmin", false).servers).toEqual([]);
 });
 
 test("who may ask: nobody on a hub without agents, the person anywhere, a guest where a share lets them", () => {

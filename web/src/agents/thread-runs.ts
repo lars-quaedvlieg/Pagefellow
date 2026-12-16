@@ -64,8 +64,8 @@ export function besideAsk(thread: Thread, path: Comment[], steers = false): { as
 
 /**
  * What an ask after `id` runs with unless chosen (as Pagefellow decides, `runs._choice_above`): what
- * the nearest ask or answer above it on its branch ran with. A model's cache is its own: a follow-up
- * keeps it.
+ * the nearest ask or answer above it on its branch ran with, and the MCP servers it got. A model's cache is its own: a
+ * follow-up keeps it.
  */
 export function choiceAt(thread: Thread, id: string): AgentChoice | null {
   const runs = thread.runs ?? [];
@@ -73,11 +73,11 @@ export function choiceAt(thread: Thread, id: string): AgentChoice | null {
   for (let at = path.length - 1; at >= 0; at--) {
     const comment = path[at];
     const run = runs.find((r) => r.id === comment.run) ?? runs.filter((r) => r.comment === comment.id).at(-1);
-    if (run?.model && run.effort) return { model: run.model, effort: run.effort };
+    if (run?.model && run.effort) return { model: run.model, effort: run.effort, servers: run.servers ?? null };
   }
   // Nothing asked here yet: what the answer in another thread it goes on from ran with.
   const origin = thread.origin;
-  return origin?.model && origin.effort ? { model: origin.model, effort: origin.effort } : null;
+  return origin?.model && origin.effort ? { model: origin.model, effort: origin.effort, servers: origin.servers ?? null } : null;
 }
 
 /**

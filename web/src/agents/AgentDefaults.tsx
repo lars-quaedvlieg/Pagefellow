@@ -4,6 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { useConnection } from "@/offline/connection";
 import { saveAgentDefaults, useAgentSettings } from "./asking";
+import { ServersButton } from "./ServerSwitches";
 
 /** In the person's settings: what @agent asks run with unless the asker chooses in the comment box (kept by Pagefellow, for every device). */
 export function AgentDefaults() {
@@ -21,8 +22,8 @@ export function AgentDefaults() {
       <DefaultRow label="Helpers" value={settings.helper} settings={settings} disabled={!online} onChange={save("helper")} />
       <p className="text-xs text-muted-foreground">
         What @agent runs with unless the asker chooses in the comment box; a follow-up keeps what the answer it follows used. Guests choose
-        too, starting from theirs; helpers are the agents an agent asks with @agent in its comments. Every ask uses your plan. Saved on
-        Pagefellow, for all your devices
+        too, starting from theirs (but not your MCP servers: they get what you set here); helpers are the agents an agent asks with @agent
+        in its comments. Every ask uses your plan. Saved on Pagefellow, for all your devices
         {online ? "." : ": changing them needs a connection."}
       </p>
       <label className="flex items-center justify-between gap-3 text-sm">
@@ -73,6 +74,12 @@ function DefaultRow(props: {
           ))}
         </SelectContent>
       </Select>
+      {settings.servers.length > 0 && (
+        <div className="flex basis-full items-center justify-end gap-2">
+          <span className="text-xs text-muted-foreground">MCP servers</span>
+          <ServersButton label={label} servers={settings.servers} value={value} disabled={disabled} onChange={onChange} />
+        </div>
+      )}
     </div>
   );
 }

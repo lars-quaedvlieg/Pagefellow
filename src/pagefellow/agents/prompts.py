@@ -84,6 +84,18 @@ HELPER_ENDED = (
     "again if you still need it."
 )
 
+# Which of the person's MCP servers it has (2026-12-16: the person chooses them for each ask, and the rest are left
+# out, each costing tokens at every step): without this, an agent missing one wouldn't know it could have it.
+SERVERS = (
+    "Of the person's MCP servers, this ask has {on}{off}. If you need one that's off, say so in your answer: the person "
+    "switches it on in the agent menu of the comment box and asks again (or for every ask, in Settings → Agents)."
+)
+
+GUESTS_SERVERS = (  # a guest neither sees the person's servers nor switches them on: not theirs to know
+    "A guest asked: of the person's MCP servers, this ask has {on}; the rest are off, and which ones guests' asks get "
+    "is the person's to set."
+)
+
 CARRY_ON = (
     "The plan's usage limit stopped you {when}, before you finished; it has reset. Go on with what you were asked, "
     "where you left off (comments written in the thread meanwhile: list_comments on `{page}`, thread `{thread}`). "
@@ -109,6 +121,14 @@ def helper_answered(page: str, thread: Thread, asked: str, answer: Comment) -> s
 def helper_ended(page: str, thread: str, asked: str, ended: str) -> str:
     """The message to a lead whose helper ended without an answer (`ended`: "failed: …", "was stopped", …)."""
     return HELPER_ENDED.format(page=page, thread=thread, asked=asked, ended=ended)
+
+
+def servers(on: list[str], off: list[str], guest: bool = False) -> str:
+    """What a run is told of the person's MCP servers: those it has, and those switched off (not named to a guest's)."""
+    has = ", ".join(f"`{name}`" for name in on) if on else "none (only Pagefellow's)"
+    if guest:
+        return GUESTS_SERVERS.format(on=has)
+    return SERVERS.format(on=has, off=f"; switched off: {', '.join(f'`{name}`' for name in off)}" if off else "")
 
 
 def carry_on(page: str, thread: str, when: str) -> str:

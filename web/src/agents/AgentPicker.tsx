@@ -10,6 +10,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useMe } from "@/me";
 import { cn } from "@/lib/utils";
 import { describeChoice, modelLabel, saveAgentDefaults, sameChoice } from "./asking";
+import { SERVERS_NOTE, ServerSwitches } from "./ServerSwitches";
 
 interface Props {
   settings: AgentSettings;
@@ -20,21 +21,22 @@ interface Props {
 }
 
 /**
- * The model and effort an @agent ask runs with, in the comment box: a chip that says it, quiet until
- * the person changes it for this ask; it opens a menu (a sheet from the bottom on a phone).
+ * The model and effort an @agent ask runs with, and the person's MCP servers it gets, in the comment box: a chip
+ * that says it, quiet until the person changes it for this ask; it opens a menu (a sheet from the bottom on a phone).
  */
 export function AgentPicker({ settings, value, start, thread, onChange }: Props) {
   const mobile = useIsMobile();
   const changed = !sameChoice(value, start);
+  const servers = (value.servers ?? []).map((name) => settings.servers.find((s) => s.name === name)?.label ?? name).join(", ");
   const trigger = (
     <Button
       variant={changed ? "secondary" : "ghost"}
       size="sm"
       className={cn("min-w-0", !changed && "text-muted-foreground")}
-      aria-label={`Model and effort for this ask: ${modelLabel(value.model)}, ${value.effort}`}
+      aria-label={`Model and effort for this ask: ${modelLabel(value.model)}, ${value.effort}${servers ? `, with ${servers}` : ""}`}
       title="What the agent runs with: choose for this ask"
     >
-      <span className="truncate">{describeChoice(value)}</span>
+      <span className="truncate">{describeChoice(value, settings.servers)}</span>
       <ChevronDown />
     </Button>
   );
@@ -72,7 +74,7 @@ function ChoiceForm({ settings, value, start, thread, onChange }: Props) {
     setSaving(true);
     try {
       await saveAgentDefaults({ person: value, guest: settings.guest });
-      toast.success(`Your asks now run with ${describeChoice(value)} unless you choose`);
+      toast.success(`Your asks now run with ${describeChoice(value, settings.servers)} unless you choose`);
     } catch (error) {
       toast.error(problemOf(error));
     }
@@ -125,6 +127,13 @@ function ChoiceForm({ settings, value, start, thread, onChange }: Props) {
           ))}
         </ToggleGroup>
       </fieldset>
+      {!guest && settings.servers.length > 0 && (
+        <fieldset className="grid gap-2">
+          <legend className="mb-1 text-sm font-medium">MCP servers</legend>
+          <p className="text-xs text-muted-foreground">{SERVERS_NOTE}</p>
+          <ServerSwitches servers={settings.servers} value={value} onChange={onChange} className="max-h-48" />
+        </fieldset>
+      )}
       {thread && thread.model !== value.model && (
         <p className="flex gap-1.5 text-xs text-status-warning">
           <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
@@ -135,11 +144,11 @@ function ChoiceForm({ settings, value, start, thread, onChange }: Props) {
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
         <span>
-          {guest ? "Default" : "Your default"}: {describeChoice(guest ? settings.guest : settings.person)}
+          {guest ? "Default" : "Your default"}: {describeChoice(guest ? settings.guest : settings.person, settings.servers)}
         </span>
         <div className="flex gap-1">
           {!sameChoice(value, start) && (
-            <Button variant="ghost" size="xs" onClick={() => onChange(start)} title={`Back to ${describeChoice(start)}`}>
+            <Button variant="ghost" size="xs" onClick={() => onChange(start)} title={`Back to ${describeChoice(start, settings.servers)}`}>
               Reset
             </Button>
           )}

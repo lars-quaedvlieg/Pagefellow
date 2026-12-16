@@ -9,6 +9,8 @@ Claude Code is the one Pagefellow ships with (`pagefellow.agents.claude`). Which
 - `models`, `efforts`, `defaults`: what a person can choose to run an ask with, and what asks run with
   unless they choose (the person's, and guests'). A program with nothing to choose offers one of each,
   and needn't use them: the app always offers a model and an effort (`schemas.AgentSettings`).
+- `servers`: the person's MCP servers an ask can be given besides Pagefellow's, for them to choose from
+  (`Choice.servers`). A program that can't say offers none, and runs every ask with all of them.
 - `command`: the command line that runs one ask: a new conversation, or one that goes on from an
   earlier one (`fork`).
 - `progress`: what reads its log, a line at a time, into what the thread shows (`Progress`): its
@@ -58,7 +60,7 @@ Another one, Codex say, or a loop over a model's API, is a class and a line in a
         efforts = ("low", "medium", "high")
         defaults = {"person": Choice("gpt-5.5-codex", "high"), "guest": Choice("gpt-5.5-codex", "low")}
 
-        def command(self, *, name, session, fork, choice, servers, instructions):
+        def command(self, *, name, session, fork, choice, servers, instructions, offered=()):
             return ["codex", "exec", "--json", ...]  # its prompt on stdin, a JSON event a line on stdout
 
         def progress(self):
@@ -68,6 +70,7 @@ Another one, Codex say, or a loop over a model's API, is a class and a line in a
     codex = "my_package:Codex"          # then: PAGEFELLOW_AGENT_PROGRAM=codex
 """
 
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -77,17 +80,35 @@ from typing import ClassVar, Literal
 from pagefellow.agents.schemas import Effort
 from pagefellow.agents.steps import Timeline
 
-__all__ = ["AgentProgram", "Asker", "Choice", "Progress", "UnknownChoice"]
+__all__ = ["AgentProgram", "Asker", "BadServer", "Choice", "Progress", "Server", "UnknownChoice"]
 
 Asker = Literal["person", "guest", "helper"]  # helper: another agent asked it (@agent in its comment)
 
 
+# One of a program's names for an MCP server: what `Choice.servers` holds (no commas or line breaks: some
+# programs take a list of them in one argument).
+SERVER_NAME = re.compile(r"[^\s,][^,\x00-\x1f]{0,199}")
+
+
 @dataclass(frozen=True)
 class Choice:
-    """What an ask runs with: one of the program's models, and one of its efforts (`AgentProgram.choice`)."""
+    """What an ask runs with: one of the program's models, one of its efforts (`AgentProgram.choice`), and which
+    of the person's MCP servers it gets besides Pagefellow's (`servers`, by name: `AgentProgram.servers`; None:
+    all of them, as every ask did until 2026-12-16)."""
 
     model: str
     effort: Effort
+    servers: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
+class Server:
+    """One of the person's MCP servers an ask may be given (`AgentProgram.servers`)."""
+
+    name: str  # the program's name for it, what `Choice.servers` holds: e.g. "garmin", "claude.ai Gmail"
+    label: str  # for the person: e.g. "Garmin", "Gmail"
+    where: str = ""  # where it's set up, in a few words ("claude.ai", "this machine"; "": not said)
+    status: str = ""  # what the program last said of it: "connected", "needs-auth", "failed", … ("": not said)
 
 
 class UnknownChoice(ValueError):
@@ -96,6 +117,11 @@ class UnknownChoice(ValueError):
             f"An agent can't run with model '{model}' and effort '{effort}':"
             f" the models are {', '.join(program.models)}; the efforts {', '.join(program.efforts)}"
         )
+
+
+class BadServer(ValueError):
+    def __init__(self, name: str):
+        super().__init__(f"'{name[:200]}' isn't an MCP server's name (one line, no commas)")
 
 
 @dataclass(frozen=True)
@@ -164,13 +190,17 @@ class AgentProgram(ABC):
         choice: Choice | None,
         servers: dict[str, dict],
         instructions: str,
+        offered: Sequence[Server] = (),
     ) -> list[str]:
         """The command line that runs one ask (its prompt comes on stdin). `name`: what to call the
         conversation, where the program lists them. `session`: a new id for it (a UUID). `fork`: the
         conversation it goes on from (None: a new one), which stays as it is. `choice`: what the asker
         chose, or what an earlier answer ran with (None: asked before that could be chosen; the program's
-        own setting). `servers`: MCP servers besides the person's own (`{"pagefellow": {"type": "http", "url": …,
-        "headers": …}}`). `instructions`: how being asked in a comment works, after its own instructions."""
+        own setting); of the person's MCP servers, it gets only those `choice.servers` names (None: all of
+        them). `servers`: MCP servers besides the person's own, which it always gets (`{"pagefellow": {"type":
+        "http", "url": …, "headers": …}}`). `instructions`: how being asked in a comment works, after its own
+        instructions. `offered`: the person's servers, as the program last listed them (`servers`; ()
+        if it never did)."""
 
     @abstractmethod
     def progress(self) -> Progress:
@@ -203,14 +233,26 @@ class AgentProgram(ABC):
         since the log names what the agent wrote)."""
         return None
 
+    def servers(self) -> list[Server]:
+        """The person's MCP servers an ask can be given besides Pagefellow's, for them to choose from (`Choice.servers`
+        names them; `command` gives an ask only those). It may take a while: the hub that runs agents asks every few
+        hours, in the background, and keeps the answer (`AgentRuns.servers`). An error if it couldn't say this time
+        (asked again a few minutes later). A program that never lists any: there's nothing to choose."""
+        return []
+
     # ---- What Pagefellow does with that ----------------------------------------------------------------------
 
-    def choice(self, model: str, effort: str) -> Choice:
-        """What an ask runs with, if the program offers it; UnknownChoice if not."""
+    def choice(self, model: str, effort: str, servers: Sequence[str] | None = None) -> Choice:
+        """What an ask runs with, if the program offers it; UnknownChoice if not. `servers`: by name (None: not
+        said). A name the program doesn't list (yet) is kept: it may come; one that can't be a name, BadServer."""
         offered = next((each for each in self.efforts if each == effort), None)
         if model not in self.models or offered is None:
             raise UnknownChoice(model, effort, self)
-        return Choice(model, offered)
+        if servers is None:
+            return Choice(model, offered)
+        if bad := next((name for name in servers if not SERVER_NAME.fullmatch(name)), None):
+            raise BadServer(bad)
+        return Choice(model, offered, tuple(sorted(set(servers))))
 
     def read_log(self, file: Path) -> Timeline:
         """A past run's steps, from its whole log."""

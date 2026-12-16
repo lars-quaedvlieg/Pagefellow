@@ -145,6 +145,12 @@ MIGRATIONS: list[list[str]] = [
         # with (`pagefellow.trash`); they come back when it's restored, and go when it goes for good.
         "ALTER TABLE schedules ADD COLUMN trashed TEXT",
     ],
+    [
+        # Which of the person's MCP servers an @agent ask gets besides Pagefellow's (2026-12-16): each run's, and the
+        # defaults' (a JSON list of names; NULL: not said, so a run got all of them, and a default is the program's).
+        "ALTER TABLE agent_runs ADD COLUMN servers TEXT",
+        "ALTER TABLE agent_defaults ADD COLUMN servers TEXT",
+    ],
 ]
 
 

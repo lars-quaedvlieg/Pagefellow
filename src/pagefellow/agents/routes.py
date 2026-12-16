@@ -4,13 +4,14 @@ and is doing, and the person's scheduled tasks. (The asks themselves go out with
 
 import contextlib
 import time
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Response
 
 from pagefellow.agents import schemas
 from pagefellow.agents.processes import of_unit, tail
-from pagefellow.agents.program import AgentProgram, Asker, Choice, UnknownChoice
+from pagefellow.agents.program import AgentProgram, Asker, BadServer, Choice, Server, UnknownChoice
 from pagefellow.agents.run import CantChangeRun, RunNotFound
 from pagefellow.agents.schedules import BadSchedule, ScheduleNotFound
 from pagefellow.agents.steps import Note
@@ -24,26 +25,42 @@ ERROR_HANDLERS = {
     RunNotFound: refuse(404),
     CantChangeRun: refuse(409),
     UnknownChoice: refuse(422),
+    BadServer: refuse(422),
     ScheduleNotFound: refuse(404),
     BadSchedule: refuse(422),
 }
 
 
-def settings_of(program: AgentProgram, defaults: dict[Asker, Choice], after_limit: bool) -> schemas.AgentSettings:
-    person, guest, helper = (
-        schemas.AgentChoice(model=c.model, effort=c.effort) for c in (defaults["person"], defaults["guest"], defaults["helper"])
-    )
+def choice_of(choice: Choice) -> schemas.AgentChoice:
+    servers = list(choice.servers) if choice.servers is not None else None
+    return schemas.AgentChoice(model=choice.model, effort=choice.effort, servers=servers)
+
+
+def settings_of(runs: "AgentRuns", defaults: dict[Asker, Choice] | None = None, *, guests: bool = False) -> schemas.AgentSettings:
+    """What asks run with and may be chosen. For guests, nothing of the person's MCP servers: theirs to choose, not guests'."""
+    program: AgentProgram = runs.program
+    defaults = defaults or runs.defaults()
+    person, guest, helper = (choice_of(defaults[who]) for who in ("person", "guest", "helper"))
+    if guests:
+        person, guest, helper = (c.model_copy(update={"servers": None}) for c in (person, guest, helper))
     models = [schemas.AgentModel(id=id_, label=label) for id_, label in program.models.items()]
+    listed = None if guests else runs.servers_listed()
     return schemas.AgentSettings(
         person=person,
         guest=guest,
         helper=helper,
-        after_limit=after_limit,
+        after_limit=runs.after_limit(),
         models=models,
         efforts=list(program.efforts),
+        servers=[] if guests else [server_of(server) for server in runs.servers()],
+        servers_listed=datetime.fromtimestamp(listed, UTC).isoformat(timespec="seconds") if listed else None,
         terminal=program.terminal,
         steers=program.takes_messages,
     )
+
+
+def server_of(server: Server) -> schemas.AgentServer:
+    return schemas.AgentServer(name=server.name, label=server.label, where=server.where, status=server.status)
 
 
 def router(runs: "AgentRuns") -> APIRouter:
@@ -54,15 +71,15 @@ def router(runs: "AgentRuns") -> APIRouter:
 
     @api.get("/agent-settings", response_model=schemas.AgentSettings)
     def get_agent_settings():
-        return settings_of(runs.program, runs.defaults(), runs.after_limit())
+        return settings_of(runs)
 
     @api.put("/agent-settings", response_model=schemas.AgentSettings)
     def set_agent_settings(new: schemas.AgentSettingsChange):
-        person, guest = (runs.program.choice(c.model, c.effort) for c in (new.person, new.guest))
-        helper = runs.program.choice(new.helper.model, new.helper.effort) if new.helper else None
+        person, guest = (runs.program.choice(c.model, c.effort, c.servers) for c in (new.person, new.guest))
+        helper = runs.program.choice(new.helper.model, new.helper.effort, new.helper.servers) if new.helper else None
         if new.after_limit is not None:
             runs.set_after_limit(new.after_limit)
-        return settings_of(runs.program, runs.set_defaults(person, guest, helper), runs.after_limit())
+        return settings_of(runs, runs.set_defaults(person, guest, helper))
 
     # The person approves a guest's ask, stops one, tries one again, and says how a follow-up whose
     # conversation went cold goes on (resume it, or afresh).
@@ -116,7 +133,7 @@ def router(runs: "AgentRuns") -> APIRouter:
     # tools (`pagefellow.agents.tools`).
 
     tasks = runs.schedules
-    chosen = lambda agent: runs.program.choice(agent.model, agent.effort) if agent else None
+    chosen = lambda agent: runs.program.choice(agent.model, agent.effort) if agent else None  # a task's servers: the person's default's
 
     @api.get("/schedules", response_model=list[schemas.ScheduledTask])
     def list_schedules():
@@ -152,6 +169,6 @@ def guest_router(runs: "AgentRuns") -> APIRouter:
 
     @api.get("/agent-settings", response_model=schemas.AgentSettings)
     def get_agent_settings():
-        return settings_of(runs.program, runs.defaults(), runs.after_limit())
+        return settings_of(runs, guests=True)
 
     return api

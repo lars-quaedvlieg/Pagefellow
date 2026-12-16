@@ -1021,7 +1021,8 @@ export interface components {
         };
         /**
          * AgentChoice
-         * @description What an @agent ask runs with: Claude Code's model (`claude --model`) and effort (`--effort`).
+         * @description What an @agent ask runs with: Claude Code's model (`claude --model`) and effort (`--effort`), and which of the
+         *     person's MCP servers it gets besides Pagefellow's.
          */
         AgentChoice: {
             /** Model */
@@ -1031,6 +1032,8 @@ export interface components {
              * @enum {string}
              */
             effort: "low" | "medium" | "high" | "xhigh" | "max";
+            /** Servers */
+            servers?: string[] | null;
         };
         /**
          * AgentHelper
@@ -1078,6 +1081,8 @@ export interface components {
             model: string | null;
             /** Effort */
             effort: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /** Servers */
+            servers?: string[] | null;
             /** Schedule */
             schedule?: string | null;
             /** Lead */
@@ -1118,6 +1123,20 @@ export interface components {
              */
             helpers: number;
         };
+        /**
+         * AgentServer
+         * @description One of the person's MCP servers an ask may be given (`pagefellow.agents.program.Server`).
+         */
+        AgentServer: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /** Where */
+            where: string;
+            /** Status */
+            status: string;
+        };
         /** AgentSettings */
         AgentSettings: {
             person: components["schemas"]["AgentChoice"];
@@ -1129,6 +1148,13 @@ export interface components {
             models: components["schemas"]["AgentModel"][];
             /** Efforts */
             efforts: ("low" | "medium" | "high" | "xhigh" | "max")[];
+            /**
+             * Servers
+             * @default []
+             */
+            servers: components["schemas"]["AgentServer"][];
+            /** Servers Listed */
+            servers_listed?: string | null;
             /** Terminal */
             terminal: string | null;
             /**
@@ -2446,6 +2472,8 @@ export interface components {
             model?: string | null;
             /** Effort */
             effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /** Servers */
+            servers?: string[] | null;
         };
         /** ThreadRead */
         ThreadRead: {

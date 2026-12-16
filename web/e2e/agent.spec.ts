@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // The e2e hub notes asks but runs none (PAGEFELLOW_AGENTS=note): an ask stays queued, which is what the
 // person sees before the agent starts — and can be stopped, and tried again.
 const content = process.env.E2E_CONTENT!;
+const logs = process.env.E2E_AGENT_LOGS!; // where the hub keeps the person's MCP servers, as Claude Code listed them
 
 // The page may ask for the comments once more just as a test ends: an answer a test was still changing
 // then (`route.fetch`) would fail the whole run.
@@ -148,4 +149,50 @@ test("the person chooses an ask's model and effort; a reply starts from the thre
   await page.getByRole("option", { name: "medium" }).click();
   await expect.poll(async () => (await (await page.request.get("/api/agent-settings")).json()).guest.effort).toBe("medium");
   await page.request.put("/api/agent-settings", { data: defaults });
+});
+
+test("the person's MCP servers are off unless switched on: for one ask in its menu, or for every ask in Settings", async ({ page }) => {
+  // What the hub that runs agents keeps of the person's servers (`AgentRuns.keep_servers`): this one runs none, so it's written here.
+  const listed = join(logs, "servers.json");
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(
+    listed,
+    JSON.stringify({
+      servers: [
+        { name: "garmin", label: "garmin", where: "this machine", status: "connected" },
+        { name: "claude.ai Gmail", label: "Gmail", where: "claude.ai", status: "needs-auth" },
+      ],
+    }),
+  );
+  const none = { model: "claude-opus-5-5", effort: "xhigh", servers: [] };
+  const defaults = { person: none, guest: { model: "claude-sonnet-5-5", effort: "low", servers: [] } };
+  try {
+    await page.request.put("/api/agent-settings", { data: defaults }); // as a fresh hub has them: none
+    await openNew(page, "a-servers", "# Servers\n\nHow did I sleep last night?\n");
+    await page
+      .locator(".cm-content")
+      .getByText("How did")
+      .dblclick({ position: { x: 8, y: 8 } });
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
+    await page.getByLabel("Comment", { exact: true }).fill("@agent how did I sleep?");
+    await page.getByRole("button", { name: "Model and effort for this ask: Opus 5.5, xhigh" }).click();
+    await expect(page.getByText("needs-auth")).toBeVisible(); // what Claude Code said of it, beside it
+    await expect(page.getByRole("switch", { name: "Gmail (claude.ai)" })).not.toBeChecked();
+    await page.getByRole("switch", { name: "garmin (this machine)" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Model and effort for this ask: Opus 5.5, xhigh, with garmin" })).toBeVisible();
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
+    await expect(page.getByLabel("Agent: Queued")).toContainText("Opus 5.5 · xhigh · garmin"); // the run says what it got
+
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Your asks: MCP servers, None" }).click();
+    await page.getByRole("switch", { name: "Gmail (claude.ai)" }).click();
+    await expect
+      .poll(async () => (await (await page.request.get("/api/agent-settings")).json()).person.servers)
+      .toEqual(["claude.ai Gmail"]);
+    await expect(page.getByRole("button", { name: "Your asks: MCP servers, Gmail" })).toBeVisible();
+  } finally {
+    rmSync(listed, { force: true });
+    await page.request.put("/api/agent-settings", { data: defaults });
+  }
 });

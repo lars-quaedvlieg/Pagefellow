@@ -9,17 +9,22 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from mcp import Client
+from people import ADA, visitor
 from test_agent_runs import (
+    EVERY_ONE,
     FOURIER,
     INIT,
     FakeLauncher,
     comments_of,
     comments_url,
+    left_out,
     lines_of,
+    listed,
     make_hub,
     replay,
     result,
     runs_on,
+    share_with_ada,
     transcript_of,
     wait_for,
     write,
@@ -98,7 +103,7 @@ def test_with_going_on_turned_off_it_waits_until_the_person_says_go_on(content: 
     launcher = FakeLauncher(lambda run, command: None)
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
         settings = local.get("/api/agent-settings").json()
-        assert settings["after_limit"] is True and settings["helper"] == {"model": "claude-sonnet-5-5", "effort": "medium"}
+        assert settings["after_limit"] is True and settings["helper"] == {"model": "claude-sonnet-5-5", "effort": "medium", "servers": []}
         changed = local.put("/api/agent-settings", json={"person": settings["person"], "guest": settings["guest"], "after_limit": False})
         assert changed.json()["after_limit"] is False and changed.json()["helper"] == settings["helper"]  # not given: as it was
         local.post(comments_url(), json={"body": "@agent build the page"})
@@ -162,6 +167,31 @@ def test_an_agent_asks_another_with_at_agent_in_its_comment_and_answers_once_its
     assert sent["uuid"] == worker.message_id(helped[1]["id"]) and "The proof holds." in sent["message"]["content"]
     assert [c["body"] for c in comments_of(local, thread)][1:] == ["Asked an agent to check the proof.", "Written up; the proof holds."]
     assert listed["run"]["status"] == "answered" and listed["run"]["lead"] == lead["id"] and listed["page_title"]
+
+
+def test_a_helper_of_a_guests_ask_gets_no_more_of_the_persons_servers_than_guests_do(
+    content: Path, certs: str, tmp_path: Path, mcp_status: None
+):
+    launcher = FakeLauncher(lambda run, command: None)
+    app = make_hub(content, certs, tmp_path, launcher)
+    with TestClient(app) as local:
+        listed(local)
+        quick = {"model": "claude-haiku-5-5", "effort": "low"}
+        local.put("/api/agent-settings", json={"person": quick, "guest": quick, "helper": {**quick, "servers": ["garmin"]}})
+        share_with_ada(local, "run", see_comments=True)
+        visitor(app, ADA).post(comments_url(), json={"body": "@agent have the proof checked"})
+        wait_for(lambda: launcher.started)
+        asked = mcp(local, "add_comment", {"page": FOURIER, "body": "@agent check the proof"}, key_of(launcher.started[0]))
+        assert not asked["result"].get("isError"), asked
+        wait_for(lambda: len(launcher.started) == 2)
+        local.post(comments_url(), json={"body": "@agent have it checked too"})
+        wait_for(lambda: len(launcher.started) == 3)
+        asked = mcp(local, "add_comment", {"page": FOURIER, "body": "@agent check it too"}, key_of(launcher.started[2]))
+        wait_for(lambda: len(launcher.started) == 4)
+        launcher.running.clear()
+    _, guests_helper, _, persons_helper = launcher.started
+    assert left_out(guests_helper["command"]) == EVERY_ONE  # the guests' default, not the helpers'
+    assert left_out(persons_helper["command"]) == (["mcp__claude_ai_Gmail"], True)  # the helpers' default: Garmin
 
 
 def asked_thread(local: TestClient, run: dict) -> str:

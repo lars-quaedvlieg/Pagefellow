@@ -97,13 +97,16 @@ it("an agent may go on after its answer: waiting for a job it left running, or a
   expect([goesOn(running), isLive(running)]).toEqual([false, true]);
 });
 
-it("an ask runs with what the answer it follows ran with", () => {
-  expect(choiceAt(tree, "ans2")).toEqual({ model: "claude-sonnet-5-5", effort: "high" });
-  expect(choiceAt(tree, "ans1")).toEqual({ model: "claude-opus-5-5", effort: "high" }); // a branch from step one
-  expect(choiceAt(tree, "ask1")).toEqual({ model: "claude-opus-5-5", effort: "high" }); // its own ask, answered or not
+it("an ask runs with what the answer it follows ran with, its MCP servers too", () => {
+  // Runs from before servers could be chosen say none (null): what the ask then gets is the default's (`withServers`).
+  expect(choiceAt(tree, "ans2")).toEqual({ model: "claude-sonnet-5-5", effort: "high", servers: null });
+  expect(choiceAt(tree, "ans1")).toEqual({ model: "claude-opus-5-5", effort: "high", servers: null }); // a branch from step one
+  expect(choiceAt(tree, "ask1")).toEqual({ model: "claude-opus-5-5", effort: "high", servers: null }); // its own ask, answered or not
+  const withMail = { ...tree, runs: tree.runs!.map((r) => (r.id === "r2" ? { ...r, servers: ["claude.ai Gmail"] } : r)) };
+  expect(choiceAt(withMail, "ans2")?.servers).toEqual(["claude.ai Gmail"]);
   expect(choiceAt({ ...tree, runs: [] }, "ans2")).toBeNull(); // nothing asked of an agent above it
-  const origin = { page: "p", thread: "t0", comment: "c0", run: "r0", model: "claude-haiku-5-5", effort: "low" as const };
-  expect(choiceAt({ ...tree, runs: [], origin }, "ans2")).toEqual({ model: "claude-haiku-5-5", effort: "low" }); // where it goes on from
+  const origin = { page: "p", thread: "t0", comment: "c0", run: "r0", model: "claude-haiku-5-5", effort: "low" as const, servers: [] };
+  expect(choiceAt({ ...tree, runs: [], origin }, "ans2")).toEqual({ model: "claude-haiku-5-5", effort: "low", servers: [] }); // where it goes on from
 });
 
 it("an answer can be continued elsewhere if its run answered with a conversation", () => {

@@ -542,6 +542,10 @@
 .page-editor .cm-image-box[style*="width"] img {
   width: 100%;
 }
+/* In a comment, a tall picture (a phone's screenshot) fits on the screen; a click shows it full size. */
+.comment-text .cm-image-box:not([style*="width"]) img:not([style*="height"]) {
+  max-height: min(36rem, 80svh);
+}
 
 /* Editing, the way to see a picture full size (a click on it edits it): in its corner, on hover —
    on touch screens, while it's edited. Reading, a click on the picture itself does it. */

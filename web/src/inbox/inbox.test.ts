@@ -128,6 +128,9 @@ it("a thread's latest activity is its last comment or a run that moved later", (
 
 it("a comment as one line of plain text", () => {
   expect(excerpt("**Fixed** the [sign](/notes/a).\n\n```py\nx = 1\n```\n- and `this`")).toBe("Fixed the sign. and this");
+  expect(excerpt("Like this?\n\n![hers](/.files/hers-1a.png)\n![Sizes \\[EU\\].pdf](/.files/sizes-2b.pdf)")).toBe(
+    "Like this? hers Sizes [EU].pdf",
+  );
   expect(excerpt("a".repeat(200), 10)).toBe(`${"a".repeat(9)}…`);
   expect(excerpt("past *latent* frames, $z_t$")).toBe("past latent frames, $z_t$");
 });

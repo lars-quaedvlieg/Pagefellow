@@ -1,5 +1,6 @@
 import { goesOn } from "@/agents/thread-runs";
 import type { AgentRun, Comment, InboxThread, Thread } from "@/api";
+import { unescaped } from "@/lib/unescaped";
 import { HOME } from "@/router";
 
 /**
@@ -121,7 +122,7 @@ export function grouped(items: InboxThread[]): Record<Group, Sorted[]> {
 export function excerpt(markdown: string, limit = 160): string {
   const plain = markdown
     .replace(/```[\s\S]*?(```|$)/g, " ")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/!?\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, (_, words: string) => unescaped(words))
     .replace(/(^#+\s+|^>\s?|^[-*]\s+|^\d+\.\s+)/gm, "")
     .replace(/\*|__|`/g, "") // emphasis and code marks (math stays as written)
     .replace(/\s+/g, " ")

@@ -375,6 +375,18 @@ def test_images_and_figures_only_from_pages_shared_with_them(hub):
     assert ada.get("/.files/hidden-11223344.plotly.json").status_code == 404
 
 
+def test_a_file_only_a_comment_links_to_is_not_sent_to_guests(hub):
+    app, local = hub
+    png = b"\x89PNG\r\n\x1a\n" + bytes(16) + b"attached"
+    url = local.post("/api/files", params={"name": "attached.png"}, content=png).json()["url"]
+    local.post("/api/comments", params={"page": "notes/fourier"}, json={"body": f"Look:\n\n![attached]({url})"})
+    share(local, "page", "notes/fourier", [ADA], comments=True, see_comments=True)
+    ada = visitor(app, ADA)
+    assert url in ada.get("/api/comments", params={"page": "notes/fourier"}).json()[0]["comments"][0]["body"]
+    assert local.get(url).status_code == 200
+    assert ada.get(url).status_code == 404
+
+
 def test_explainers_on_pages_shared_with_them_run_sandboxed_for_guests_too(hub, content: Path):
     app, local = hub
     (content / "notes" / "waves.md").write_text("# Waves\n\n![Waves, interactive](/.files/waves-0a1b2c3d.html)\n")

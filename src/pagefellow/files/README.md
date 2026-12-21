@@ -1,13 +1,14 @@
 # Files in pages — `src/pagefellow/files/`
 
 Images, Plotly figures, explainers and any other file a page shows, kept in `content/.files/` and named by their
-bytes. The app's half is `web/src/files/`; adding one from the editor is `web/src/editor/uploads.ts`.
+bytes. The app's half is `web/src/files/`; adding one from the editor is `web/src/editor/uploads.ts`,
+with a comment `web/src/comments/Attachments.tsx`.
 
 ## On the server
 
 | Module | Job |
 |---|---|
-| `__init__.py` | `FileStore`: images, Plotly figures, explainers and any other file (`/file`) in pages, in `content/.files/`, named by their bytes; what a file is, from its bytes; files go when no page links to them, and come back (from the history) when one does. |
+| `__init__.py` | `FileStore`: images, Plotly figures, explainers and any other file (`/file`) in pages, in `content/.files/`, named by their bytes; what a file is, from its bytes; files go when no page or comment links to them, and come back (from the history) when one does. |
 | `explainers.md` | How agents write explainers (`explainer_guide`): the sandbox, the kit, the libraries, checking one. |
 | `routes.py`, `schemas.py` | `POST /api/files` (adding one) and `/.files/<name>` (`files_router`, outside `/api`: pages link there), each file sent with the headers that keep it what it is (`files_response`, `explainer_policy`). |
 | `tools.py` | The agents' MCP tools for it: `add_image`, `add_file`, `explainer_guide`. Added to the server by `mcp_server.build`. |
@@ -51,7 +52,8 @@ Why it's built this way, and what was weighed (the rest are in
   and a link that comes back (undo, an older version restored, an agent) brings it back from
   the history; meanwhile `/.files/<name>` serves it from there, so an undone image shows at once.
   Deleting a page sweeps up images no page links to, except ones added in the last 10 minutes
-  (on their way into a page). Without a history nothing is deleted.
+  (on their way into a page). Without a history nothing is deleted. A comment's links count as a page's do;
+  what only a deleted comment linked to goes with the next sweep.
 - **Alternative:** images beside each page (`notes/.files/…`, relative links) — moves would have
   to move files and rewrite links.
 - **Size and caption, Obsidian's way:** `![A chart|50%](src "Loss over a day")` — a size after the last

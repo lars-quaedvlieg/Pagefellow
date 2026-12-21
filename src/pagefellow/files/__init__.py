@@ -15,7 +15,8 @@ is a `.bin`), so it's only ever offered to download.
 Images follow the pages (FileStore is a page observer, like comments): when a save takes away the
 last link to an image, the image goes too — kept in the history first, so it's never lost. When a
 link to it comes back (undo, an older version restored), so does the image, from the history; and
-until then it's served from there. Without a history, nothing is deleted.
+until then it's served from there. Without a history, nothing is deleted. Comments link to files
+too (what someone attached, what an agent shows in its answer): a file one of them links to stays.
 """
 
 import contextlib
@@ -27,9 +28,13 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pagefellow.history import Author
 from pagefellow.pages import PageNotFound, PageStore, write_whole
+
+if TYPE_CHECKING:
+    from pagefellow.comments import CommentStore
 
 FOLDER = ".files"
 MAX_BYTES = 25 * 1024 * 1024
@@ -213,8 +218,9 @@ class StoredFile:
 
 
 class FileStore:
-    def __init__(self, pages: PageStore):
+    def __init__(self, pages: PageStore, comments: "CommentStore | None" = None):
         self.pages = pages
+        self.comments = comments  # they link to files as pages do
         self.root = pages.root / FOLDER
         self._writing = threading.Lock()  # uploads run in threads: the same file added twice at once is written once
 
@@ -265,11 +271,13 @@ class FileStore:
         return []  # links are root-relative: nothing to do
 
     def restored(self, pages: list[str], trash: Path, moved: Callable[[str], str]) -> list[Path]:
-        """Pages came back from the trash: the images they link to come back too."""
+        """Pages came back from the trash (and their comments, which come before this): the images they link to come back too."""
         texts = []
         for page in pages:
             with contextlib.suppress(PageNotFound):
                 texts.append(self.pages.get(moved(page)).content)
+            if self.comments:
+                texts.append(self.comments.written_on(moved(page)))
         return self._bring_back({name for text in texts for name in links_in(text)})
 
     def deleted(self, pages: list[str], trash: Path) -> list[Path]:
@@ -299,6 +307,8 @@ class FileStore:
             return []  # without a history, a deletion couldn't be undone
         linked = self.pages.index.mentioned(f"/{FOLDER}/{name}" for name in names)
         names = {name for name in names if f"/{FOLDER}/{name}" not in linked}
+        if names and self.comments:
+            names -= links_in(self.comments.written())
         if not names:
             return []
         history.commit()  # each image is in the history before it goes

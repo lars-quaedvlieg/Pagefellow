@@ -16,7 +16,7 @@ interface Props {
 /** In the comment box: a button that asks the agent, and what the ask runs with. */
 export function AskAgent({ onMention, asks, thread, picked, onPick }: Props) {
   return (
-    <div className="mr-auto flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center gap-1">
       <Button variant="ghost" size="sm" onClick={onMention} className="text-muted-foreground" title="Ask the agent: it answers here">
         <Bot /> @agent
       </Button>

@@ -50,6 +50,7 @@ test("share a folder from its menu: the guest sees only that, reads it, and comm
     .dblclick({ position: { x: 8, y: 8 } });
   await guest.getByRole("button", { name: "Comment", exact: true }).click();
   await guest.getByLabel("Comment", { exact: true }).fill("Can I help measure?");
+  await expect(guest.getByRole("button", { name: "Attach files" })).toHaveCount(0); // adding files is the person's
   await guest.keyboard.press("Control+Enter");
   await expect(guest.getByRole("article", { name: `Comment by ${GUEST}` })).toContainText("Can I help measure?");
   const stored = join(content, ".comments", "shared-space", "plan.json");

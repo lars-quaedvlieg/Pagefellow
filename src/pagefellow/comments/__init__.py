@@ -226,6 +226,16 @@ class CommentStore:
         pages = [*self.pages.index.pages(), *self.pages.unwritten()]
         return [(page.path, t) for page in pages for t in self._load(page.path)]
 
+    def written_on(self, page: str) -> str:
+        """A page's comments as they're kept, unread: to look for a file's address in (`pagefellow.files`)."""
+        file = self.file_of(page)
+        return file.read_text(encoding="utf-8") if file.exists() else ""
+
+    def written(self) -> str:
+        """Every page's comments, as they're kept."""
+        with self._lock:  # none goes between finding it and reading it
+            return "\n".join(file.read_text(encoding="utf-8") for file in self.root.rglob("*.json"))
+
     def start(
         self,
         page: str,

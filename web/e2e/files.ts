@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -15,17 +15,24 @@ export async function openNew(page: Page, name: string, markdown: string): Promi
   return file;
 }
 
-/** Pastes a file into the page, or drops it at (x, y), as the browser would hand it over. */
-export async function handOver(page: Page, how: "paste" | { x: number; y: number }, name: string, base64: string, type: string) {
-  await page.locator(".cm-content").evaluate(
-    (editor, { how, name, base64, type }) => {
+/** Pastes a file into the page (or `into` another field), or drops it at (x, y), as the browser would hand it over. */
+export async function handOver(
+  page: Page,
+  how: "paste" | { x: number; y: number },
+  name: string,
+  base64: string,
+  type: string,
+  into: Locator = page.locator(".cm-content"),
+) {
+  await into.evaluate(
+    (target, { how, name, base64, type }) => {
       const data = new DataTransfer();
       data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name, { type }));
       const event =
         how === "paste"
           ? new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })
           : new DragEvent("drop", { dataTransfer: data, clientX: how.x, clientY: how.y, bubbles: true, cancelable: true });
-      editor.dispatchEvent(event);
+      target.dispatchEvent(event);
     },
     { how, name, base64, type },
   );

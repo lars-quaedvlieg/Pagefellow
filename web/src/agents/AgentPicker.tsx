@@ -32,7 +32,7 @@ export function AgentPicker({ settings, value, start, thread, onChange }: Props)
     <Button
       variant={changed ? "secondary" : "ghost"}
       size="sm"
-      className={cn("min-w-0", !changed && "text-muted-foreground")}
+      className={cn("min-w-0 shrink", !changed && "text-muted-foreground")}
       aria-label={`Model and effort for this ask: ${modelLabel(value.model)}, ${value.effort}${servers ? `, with ${servers}` : ""}`}
       title="What the agent runs with: choose for this ask"
     >

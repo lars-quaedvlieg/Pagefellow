@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
+import { unescaped } from "@/lib/unescaped";
 
 /**
  * An image's size and caption, written as Obsidian does: the size after a `|` at the end of the
@@ -44,7 +45,7 @@ function imageParts(node: SyntaxNode) {
 export function figureOf(state: EditorState, node: SyntaxNode): Figure {
   const { alt, title } = imageParts(node);
   return {
-    ...sizeOf(alt ? state.sliceDoc(alt.from, alt.to).replace(/\s+/g, " ") : ""), // (wrapped onto more lines, one line)
+    ...sizeOf(alt ? unescaped(state.sliceDoc(alt.from, alt.to)).replace(/\s+/g, " ") : ""), // (wrapped onto more lines, one line)
     caption: title ? titleText(state.sliceDoc(title.from, title.to)) || null : null,
   };
 }

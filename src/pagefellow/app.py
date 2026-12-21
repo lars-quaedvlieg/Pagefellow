@@ -94,7 +94,7 @@ def create_app(
         watcher.announce([CONNECTORS_CHANGED])  # open pages fetch the list again
 
     scripts = ScriptConnectors(content, live.connectors, history, changed=connector_changed)  # `.connectors/`, written by agents
-    files = FileStore(store)
+    files = FileStore(store, comments)
     store.observers.append(files)  # images go when nothing links to them, and come back when something does
     state = State(content, state_folder)
     store.observers.append(state)  # starred and recent pages follow their page

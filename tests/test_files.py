@@ -384,3 +384,46 @@ def test_deleting_a_page_takes_its_images_but_not_ones_just_added(store: PageSto
     store.delete("a")
     assert not (store.root / ".files" / image.name).exists()
     assert (store.root / ".files" / fresh.name).exists()
+
+
+# --- and comments: what's attached to one, or shown in an agent's answer
+
+
+@pytest.fixture
+def attached(store: PageStore):
+    """A picture in a comment on page `a`, on no page, added long ago."""
+    comments = CommentStore(store)
+    files = FileStore(store, comments)
+    store.observers += [comments, files]  # as the app has them
+    image = files.add(PNG, "screenshot.png")
+    os.utime(store.root / ".files" / image.name, (0, 0))
+    store.create("a", "# A\n")
+    thread = comments.start("a", f"@agent like this one\n\n![screenshot]({image.url})", Author("Ada", agent=False), None)
+    store.create("b", "# B\n")
+    assert store.history
+    store.history.commit()
+    return comments, image, thread
+
+
+def test_a_file_in_a_comment_stays_when_pages_go_or_stop_linking_to_it(store: PageStore, attached):
+    _, image, _ = attached
+    store.delete("b")  # a sweep of what nothing links to
+    assert (store.root / ".files" / image.name).exists()
+    store.create("c", f"# C\n\n![the same]({image.url})\n")
+    store.update("c", lambda page: without_image(page.content))
+    assert (store.root / ".files" / image.name).exists()
+
+
+def test_a_file_in_a_deleted_comment_goes_with_the_next_sweep(store: PageStore, attached):
+    comments, image, thread = attached
+    comments.delete("a", thread.id)
+    store.delete("b")
+    assert not (store.root / ".files" / image.name).exists()
+
+
+def test_a_page_takes_its_comments_files_into_the_trash_and_brings_them_back(store: PageStore, attached):
+    _, image, _ = attached
+    item = store.delete("a")
+    assert not (store.root / ".files" / image.name).exists()
+    store.restore(item.id)
+    assert (store.root / ".files" / image.name).read_bytes() == PNG

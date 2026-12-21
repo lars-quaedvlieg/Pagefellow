@@ -215,6 +215,19 @@ def test_the_persons_ask_runs_with_full_access_and_its_answer_is_its_reply(conte
     assert f"(comment `{asked}` in thread `{thread['id']}`;" in started["prompt"]  # to find itself in list_comments
 
 
+def test_a_picture_attached_to_an_ask_reaches_the_agent_as_a_file_it_can_open(content: Path, certs: str, tmp_path: Path):
+    launcher = FakeLauncher(answering("A white one, then."))
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        picture = local.post("/api/files", params={"name": "hers.gif", "any_file": True}, content=b"GIF89a hers").json()
+        local.post(comments_url(), json={"body": f"@agent like this one\n\n![hers]({picture['url']})"})
+        wait_for(lambda: launcher.started)
+    [started] = launcher.started
+    assert f"![hers]({picture['url']})" in started["prompt"]
+    told = started["command"][started["command"].index("--append-system-prompt") + 1]
+    assert f"`{content}/.files/<name>`" in told  # where that is on this machine
+    assert (content / ".files" / picture["name"]).read_bytes() == b"GIF89a hers"
+
+
 def test_a_later_ask_in_the_thread_forks_its_conversation_with_what_it_has_not_seen(content: Path, certs: str, tmp_path: Path):
     launcher = FakeLauncher(answering("First answer."))
     app = make_hub(content, certs, tmp_path, launcher)

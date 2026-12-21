@@ -537,11 +537,12 @@ export const restoreVersion = (page: string, version: string) => request<Page>(h
 export type StoredFile = Schemas["StoredFile"];
 
 /** Keeps a picture or figure for a page in Pagefellow — or with `anyFile`, any file (`/file`); its `url` is what a page links to. */
-export const uploadFile = (file: File, { anyFile = false } = {}) =>
+export const uploadFile = (file: File, { anyFile = false, signal }: { anyFile?: boolean; signal?: AbortSignal } = {}) =>
   request<StoredFile>(`/api/files?name=${encodeURIComponent(file.name)}${anyFile ? "&any_file=true" : ""}`, {
     method: "POST",
     body: file,
     headers: { "content-type": "application/octet-stream" },
+    signal,
   });
 
 // ---- How folders show: their order, spaces ----------------------------------------------------

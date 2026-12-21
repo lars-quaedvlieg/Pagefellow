@@ -18,7 +18,7 @@ is `web/src/comments/` (the panel beside the page) and `web/src/inbox/`; in the 
 
 | Path | Job |
 |---|---|
-| `web/src/comments/` | The panel beside the page (`CommentsPanel`, `ThreadCard`, `CommentBox`; replying: `ReplyBox`; a thread as a tree: `branches.ts`, `BranchParts`); `use-comments.ts` loads and changes a page's threads, and keeps them as Pagefellow has them while they show. |
+| `web/src/comments/` | The panel beside the page (`CommentsPanel`, `ThreadCard`, `CommentBox`, with what's attached in `Attachments` and `attachments.ts`; replying: `ReplyBox`; a thread as a tree: `branches.ts`, `BranchParts`); `use-comments.ts` loads and changes a page's threads, and keeps them as Pagefellow has them while they show. |
 | `web/src/inbox/` | The inbox at `/.inbox` (`/.inbox/<thread>/<page>` with one open): `inbox.ts` (which group a thread is in, and why; its addresses), `store.ts` (loaded once for the inbox, the sidebar's count and the pages that mark threads read; follows Pagefellow), `InboxView` (list and thread side by side; on a phone, one at a time), `InboxList` (the groups; rows that swipe), `use-at-end.ts` (an open thread shows its end and follows), `NeedsYouDot` (the sidebar's entry, and a dot on its button). |
 
 ## Tests
@@ -56,6 +56,17 @@ Why it's built this way, and what was weighed (the rest are in
   math, code, tables, diagrams and links look as they do there), never with connectors: a guest's
   comment mustn't start one. **Alternative:** a Markdown library for React (react-markdown) —
   lighter, but a second renderer that would disagree with pages (math syntaxes, macros, diagrams).
+- **Pictures and files go with a comment** (2026-12-21, the person's ask: to show an agent a screenshot), by
+  the paperclip, a paste or a drop on the box. They're ordinary embeds after its words,
+  `![hers front](/.files/hers-front-0a1b2c3d.png)`, one on each line: drawn, opened full size, kept in the
+  history and swept up like a page's ([files](../files/README.md)). While it's written they're chips under the
+  box, never Markdown in it. They're uploaded when it's sent, so one that's removed never leaves the device; if
+  one fails, nothing is sent and everything stays in the box; Cancel stops the upload and the comment. Text
+  pasted from a spreadsheet or a word processor stays text, though it brings a picture of itself. A picture is at most 36rem tall. An agent is told
+  where the files are and opens them itself (`agents/instructions.md`). Guests can't add any: they may not add
+  files anywhere, and a file that only a comment links to isn't sent to them. **Alternative:** a list of
+  attachments on the comment — a second way to say what an embed says, which every reader of the comments
+  (the inbox, agents, notifications) would have to learn.
 - **Anchors** are the W3C Web Annotation text-quote selector (as Hypothesis uses): the text,
   context on each side, and a position hint. On every save through Pagefellow they follow their text
   through the edit (`follow`): edits inside are part of it, text typed at its edges stays outside,

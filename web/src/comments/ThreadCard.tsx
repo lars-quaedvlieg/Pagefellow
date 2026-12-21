@@ -398,7 +398,7 @@ function CommentItem({
         )}
       </div>
       <Clamped off={wide}>
-        <RenderedMarkdown text={comment.body} className={wide ? "pl-8 text-[0.9375rem]" : "prose-sm pl-8"} page={page} />
+        <RenderedMarkdown text={comment.body} className={cn("comment-text pl-8", wide ? "text-[0.9375rem]" : "prose-sm")} page={page} />
       </Clamped>
       {(onBranch || onContinue) && (
         // Under the answer, where one looks after reading it (and not crowding the line above).

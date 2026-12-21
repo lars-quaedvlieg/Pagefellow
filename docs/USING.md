@@ -36,8 +36,9 @@ inside, and why, in [ARCHITECTURE.md](ARCHITECTURE.md).
   "AI-generated" / "AI-assisted" when agents wrote it. The history is the content folder's git:
   without a git repository there, pages have no versions.
 - Comments: select text and choose "Comment" (or "On the page" in the comments panel, the speech
-  bubble in the top bar). Comments are Markdown, shown as in pages. Replies, resolve, delete; comments stay on
-  their text as the page changes. They're stored beside the page in `content/.comments/`, never
+  bubble in the top bar). Comments are Markdown, shown as in pages. Pictures and any other file go with a comment
+  or reply: the paperclip, a paste, or a drop on the box; an agent asked there opens them. Replies, resolve,
+  delete; comments stay on their text as the page changes. They're stored beside the page in `content/.comments/`, never
   in its Markdown. Agents can suggest a change instead of making it: it shows in the page like a
   tracked change, to accept or reject.
 - Pages hold pages: "+" beside Pages makes a page, "Add page inside" in a page's "…" menu puts one

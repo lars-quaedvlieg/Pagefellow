@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { styleOf, toggleIn } from "@/editor/bold-italic";
 import { cn } from "@/lib/utils";
 import { DictateButton, DictationStatus, useDictate } from "@/recordings/DictateButton";
+import { AttachButton, AttachedFiles, useAttachments } from "./Attachments";
 
 interface Props {
   label: string; // what the box is for, for screen readers: "Comment", "Reply"
@@ -22,6 +23,7 @@ interface Props {
 }
 
 /** Writing a comment or a reply: Ctrl+Enter sends, Escape cancels; Ctrl+B and Ctrl+I as in a page. Asking @agent, the box says what it runs with.
+ * Pictures and files go with it, by the paperclip, a paste or a drop: linked in its text, after the words.
  * Where Pagefellow records, it can be dictated too: what's said is typed where the cursor is. */
 export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, canAsk, thread = null, steers = false, above }: Props) {
   const [body, setBody] = useState("");
@@ -45,17 +47,27 @@ export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, 
     });
   };
   const [sending, setSending] = useState(false);
+  const attachments = useAttachments(sending);
+  const empty = !body.trim() && !attachments.files.length;
   const submit = async () => {
-    if (!body.trim() || sending || dictating) return;
+    if (empty || sending || dictating) return;
     setSending(true);
-    if (await onSubmit(body.trim(), asks ? (picked ?? null) : null)) {
+    const text = await attachments.send(body.trim());
+    if (text !== null && (await onSubmit(text, asks ? (picked ?? null) : null))) {
       setBody("");
       setPicked(null);
+      attachments.clear();
     }
     setSending(false);
   };
+  const cancel =
+    onCancel &&
+    (() => {
+      attachments.stop(); // a comment whose files are still going up isn't sent
+      onCancel();
+    });
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-2" onClick={(event) => event.stopPropagation()}>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2" onClick={(event) => event.stopPropagation()} {...attachments.dropTarget}>
       {above?.(asks)}
       <div className="relative">
         <Textarea
@@ -63,9 +75,10 @@ export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, 
           aria-label={label}
           placeholder={canAsk ? `${label}… (@agent asks the agent)` : `${label}…`}
           value={body}
-          readOnly={dictating}
+          readOnly={dictating || sending}
           autoFocus={autoFocus}
           onChange={(event) => setBody(event.target.value)}
+          onPaste={attachments.onPaste}
           onKeyDown={(event) => {
             const style = styleOf(event);
             if (style) {
@@ -77,24 +90,28 @@ export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, 
               event.preventDefault();
               void submit();
             }
-            if (event.key === "Escape" && onCancel) {
+            if (event.key === "Escape" && cancel) {
               event.preventDefault();
-              onCancel();
+              cancel();
             }
           }}
-          className={cn("min-h-16 text-sm", dictate.offered && "pr-10")}
+          className={cn("min-h-16 text-sm", dictate.offered && "pr-10", attachments.dropping && "border-ring ring-3 ring-ring/50")}
         />
         <DictateButton dictate={dictate} className="absolute right-1.5 bottom-1.5" />
       </div>
       <DictationStatus now={dictate.now} />
+      <AttachedFiles attachments={attachments} sending={sending} />
       <div className="flex flex-wrap justify-end gap-2">
-        {canAsk && <AskAgent onMention={mention} asks={asks && !steers} thread={thread} picked={picked} onPick={setPicked} />}
-        {onCancel && (
-          <Button variant="ghost" size="sm" onClick={onCancel}>
+        <div className="mr-auto flex min-w-0 items-center gap-1">
+          <AttachButton attachments={attachments} disabled={sending} />
+          {canAsk && <AskAgent onMention={mention} asks={asks && !steers} thread={thread} picked={picked} onPick={setPicked} />}
+        </div>
+        {cancel && (
+          <Button variant="ghost" size="sm" onClick={cancel}>
             Cancel
           </Button>
         )}
-        <Button size="sm" onClick={submit} disabled={!body.trim() || sending || dictating}>
+        <Button size="sm" onClick={submit} disabled={empty || sending || dictating}>
           {submitLabel}
         </Button>
       </div>

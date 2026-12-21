@@ -85,12 +85,15 @@ function placeOf(state: EditorState, id: number): number | null {
   return at;
 }
 
+/** `![alt](url)`: how a page or a comment shows a file. */
+export const embed = (alt: string, url: string) => `![${alt.replace(/[[\]]/g, "\\$&")}](${url})`;
+
 /** `![alt](url)` to put at `at`, on a line of its own (a new paragraph when there's text around it). */
 export function embedMarkdown(state: EditorState, at: number, alt: string, url: string): string {
   const line = state.doc.lineAt(at);
   const before = state.sliceDoc(line.from, at).trim() ? "\n\n" : "";
   const after = state.sliceDoc(at, line.to).trim() ? "\n\n" : "";
-  return `${before}![${alt.replace(/[[\]]/g, "\\$&")}](${url})${after}`;
+  return `${before}${embed(alt, url)}${after}`;
 }
 
 /** What an image is called, as words: "loss_curve-2.png" → "loss curve 2" (a figure's "….plotly.json" too). A file

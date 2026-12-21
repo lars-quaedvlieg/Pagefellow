@@ -1,6 +1,7 @@
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { markdownParser, mathTex, type Source } from "./markdown";
 import { safeHref } from "@/lib/safe-href";
+import { unescaped } from "@/lib/unescaped";
 import { isFigureSrc } from "@/files/figures";
 import { citationElement, citedParts, onCitationClicks, type Cites } from "./citation-view";
 import { sizeOf, titleText } from "./figure";
@@ -142,14 +143,12 @@ function renderNode(parent: HTMLElement, text: Source, node: SyntaxNode, page: D
  * shows it full size, `TableWidget`). A chart or an explainer is drawn only on a line of its own, and a src that
  * isn't safe never: their alt text instead.
  */
-const ESCAPED = /\\([!-/:-@[-`{-~])/g; // Markdown's backslash escapes (ASCII punctuation)
-
 function imageElement(text: Source, node: SyntaxNode): HTMLElement {
   const url = node.getChild("URL");
   const src = url && safeHref(text(url.from, url.to));
   const [open, close] = node.getChildren("LinkMark"); // `![` and `]`
   const written = close ? text(open.to, close.from).replace(/\s+/g, " ") : "";
-  const { alt, width, height } = sizeOf(written.replace(ESCAPED, "$1")); // in a table its size is `\|60`: a bare `|` ends the cell
+  const { alt, width, height } = sizeOf(unescaped(written)); // in a table its size is `\|60`: a bare `|` ends the cell
   const title = node.getChild("LinkTitle");
   const caption = title ? titleText(text(title.from, title.to)) : "";
   const frame = document.createElement("span");

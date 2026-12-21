@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { handOver } from "./files";
 import { settled } from "./settled";
 
 const content = process.env.E2E_CONTENT!;
@@ -20,6 +21,7 @@ async function commentOn(page: Page, word: string, body: string) {
   await page.getByLabel("Comment", { exact: true }).fill(body);
   await page.keyboard.press("Control+Enter");
 }
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="; // 1×1
 const wordPosition = { x: 8, y: 8 }; // the first word of the line it's in
 
 test("select text, comment, reply — kept beside the page, not in it", async ({ page }) => {
@@ -48,8 +50,7 @@ test("a comment's Markdown shows as in a page", async ({ page }) => {
 });
 
 test("pictures side by side in a comment's table show, and a click on one shows it full size", async ({ page, request }) => {
-  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="; // 1×1
-  const { url } = await (await request.post("/api/files?name=dot.png", { data: Buffer.from(png, "base64") })).json();
+  const { url } = await (await request.post("/api/files?name=dot.png", { data: Buffer.from(PNG, "base64") })).json();
   await openNew(page, "c-cell-images", "# Pictures\n\nTwo looks.\n");
   // As an agent writes them: alt text with quotes and brackets of its own, a caption.
   const cells = `| Light | Dark |\n|---|---|\n| ![The steps, "folded" (12 calls)\\|40](${url} "All folded") | ![One opened\\|40](${url}) |`;
@@ -63,6 +64,84 @@ test("pictures side by side in a comment's table show, and a click on one shows 
   await pictures.first().click();
   const viewer = page.getByRole("dialog", { name: 'The steps, "folded" (12 calls)' });
   await expect(viewer.getByText("All folded")).toBeVisible();
+});
+
+/** Opens a comment on the page's first words, and gives its box. */
+async function startComment(page: Page, words: string) {
+  await page.locator(".cm-content").getByText(words).dblclick({ position: wordPosition });
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  return page.getByLabel("Comment", { exact: true });
+}
+
+test("a comment takes pictures and files: pasted, dropped or chosen, sent with its words", async ({ page }) => {
+  await openNew(page, "c-attach", "# Attach\n\nSome words.\n");
+  const box = await startComment(page, "Some words.");
+  await box.fill("Like this?");
+  await handOver(page, "paste", "hers_front.png", PNG, "image/png", box);
+  await handOver(page, { x: 0, y: 0 }, "wrong.png", PNG, "image/png", box);
+  const choosing = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files" }).click();
+  await (await choosing).setFiles({ name: "Sizes [EU].csv", mimeType: "text/csv", buffer: Buffer.from("size,cm\nM,96\n") });
+  const attached = page.getByRole("list", { name: "Attached" });
+  await expect(attached.getByRole("listitem")).toHaveText(["hers_front.png", "wrong.png", "Sizes [EU].csv"]);
+  await expect(attached.locator("img")).toHaveCount(2); // the pictures, as themselves
+  await expect(box).toHaveValue("Like this?"); // their links aren't in the way while writing
+  await page.getByRole("button", { name: "Remove wrong.png" }).click();
+  const uploads: string[] = [];
+  page.on("request", (request) => request.url().includes("/api/files?") && uploads.push(new URL(request.url()).searchParams.get("name")!));
+  await box.press("Control+Enter");
+  const comment = page.getByRole("article", { name: "Comment by Ada" });
+  await expect(comment).toContainText("Like this?");
+  await expect(comment.getByRole("img", { name: "hers front" })).toBeVisible();
+  await expect(comment.getByText("Sizes [EU].csv")).toBeVisible();
+  expect(uploads).toEqual(["hers_front.png", "Sizes [EU].csv"]); // not the one that was removed
+  expect(threadsOf("c-attach")[0].comments[0].body).toMatch(
+    /^Like this\?\n\n!\[hers front\]\(\/\.files\/hers-front-\w+\.png\)\n!\[Sizes \\\[EU\\\]\.csv\]\(\/\.files\/sizes-eu-\w+\.csv\)$/,
+  );
+  // A reply can be a picture alone; then its box is empty again.
+  await handOver(page, "paste", "back.png", PNG, "image/png", page.getByLabel("Reply"));
+  await page.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect.poll(() => threadsOf("c-attach")[0].comments[1]?.body).toMatch(/^!\[back\]\(\/\.files\/back-\w+\.png\)$/);
+  await expect(attached).toHaveCount(0);
+});
+
+test("an attachment that can't be uploaded says so, and the comment waits with all of it", async ({ page }) => {
+  await openNew(page, "c-attach-fails", "# Attach\n\nOther words.\n");
+  const box = await startComment(page, "Other words.");
+  await box.fill("Look:");
+  await handOver(page, "paste", "photo.png", PNG, "image/png", box);
+  await page.route("**/api/files?*", (route) => route.fulfill({ status: 413, json: { detail: "Files can be at most 25 MB" } }));
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.getByText("Couldn't attach photo.png: Files can be at most 25 MB")).toBeVisible();
+  await expect(box).toHaveValue("Look:");
+  await expect(page.getByRole("list", { name: "Attached" })).toContainText("photo.png");
+  expect(threadsOf("c-attach-fails")).toEqual([]);
+  await page.unroute("**/api/files?*");
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.getByRole("article", { name: "Comment by Ada" }).getByRole("img", { name: "photo" })).toBeVisible();
+});
+
+test("Cancel while a file goes up: the comment isn't sent", async ({ page }) => {
+  await openNew(page, "c-attach-cancel", "# Attach\n\nMore words.\n");
+  const box = await startComment(page, "More words.");
+  await box.fill("Never mind");
+  await handOver(page, "paste", "slow.png", PNG, "image/png", box);
+  let arrives = () => {};
+  const waiting = new Promise<void>((resolve) => (arrives = resolve));
+  await page.route("**/api/files?*", async (route) => {
+    await waiting;
+    await route.continue().catch(() => {}); // the app may have let go of it
+  });
+  const posts: string[] = [];
+  page.on("request", (request) => request.method() === "POST" && request.url().includes("/api/comments") && posts.push(request.url()));
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.getByRole("status").getByText("Uploading slow.png…")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(box).toHaveCount(0);
+  arrives();
+  await page.waitForTimeout(500); // long enough for a comment that would still go
+  expect(posts).toEqual([]);
+  expect(threadsOf("c-attach-cancel")).toEqual([]);
 });
 
 test("Ctrl+B and Ctrl+I write a comment's bold and italic, as in a page", async ({ page }) => {

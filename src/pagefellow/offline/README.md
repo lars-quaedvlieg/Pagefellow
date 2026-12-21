@@ -56,7 +56,8 @@ Why it's built this way, and what was weighed (the rest are in
 - **Comments made offline** are queued and posted in order; their ids are chosen on the device
   (`NewThread.id`/`comment`, `Reply.id`), so one sent twice (a retry after a lost answer) is posted
   once. An `@agent` among them asks when it reaches Pagefellow. Pages can be made offline (shown in
-  the tree at once); moving, deleting, sharing, uploading and the version history need Pagefellow.
+  the tree at once); moving, deleting, sharing, uploading and the version history need Pagefellow
+  (a comment with files waits in its box, and says so).
 - **Who's online:** an API call's failure says it. No network, or Cloudflare's error page (the machine or
   its tunnel down): offline. Cloudflare Access's redirect to its sign-in page (calls don't follow
   redirects), or its 401/403 page: signed out — the "Sign in" button goes to `/api/signin`, a page

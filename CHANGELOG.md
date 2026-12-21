@@ -19,8 +19,8 @@ The first public version.
   versions, compared and restored.
 - A trash: a deleted page (with the pages inside it and their comments) waits there 7 days, to be restored, deleted
   for good or emptied; Move to trash happens at once, with Undo.
-- Comments on a passage, with replies and branches; suggested changes to accept or reject; an inbox of
-  every thread.
+- Comments on a passage, with replies and branches, and pictures and files attached; suggested changes to
+  accept or reject; an inbox of every thread.
 - Live blocks (connectors): built-in ones for the machine (`machine-status`, `machine-chart`), systemd services
   (`services`), a git repository (`git`) and files of numbers that grow (`metrics`); new ones as Python
   files in the content folder, each run in a process of its own.

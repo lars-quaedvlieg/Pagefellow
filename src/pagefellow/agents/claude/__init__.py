@@ -24,7 +24,7 @@ from pagefellow.agents.schemas import Effort
 
 MODELS = {  # most capable first
     "claude-fable-5-2": "Fable 5.2",
-    "claude-opus-5-5": "Opus 5.5",
+    "claude-opus-5-6": "Opus 5.6",
     "claude-sonnet-5-5": "Sonnet 5.5",
     "claude-haiku-5-5": "Haiku 5.5",
 }
@@ -33,7 +33,7 @@ EFFORTS: tuple[Effort, ...] = get_args(Effort)
 # person's MCP servers but Pagefellow's (the person's call, 2026-12-16: each costs tokens at every step of every
 # ask, ~10k for all of theirs; they're switched on for an ask in its menu, or for all in Settings).
 DEFAULTS: dict[Asker, Choice] = {
-    "person": Choice("claude-opus-5-5", "xhigh", ()),
+    "person": Choice("claude-opus-5-6", "xhigh", ()),
     "guest": Choice("claude-sonnet-5-5", "low", ()),
     "helper": Choice("claude-sonnet-5-5", "medium", ()),  # helpers: the agents an agent asks with @agent in its comments
 }
@@ -44,7 +44,13 @@ DEFAULTS: dict[Asker, Choice] = {
 
 COLD_AFTER = 58 * 60  # s: the hour, a little less to be safe
 COLD_TOKENS = 50_000  # smaller conversations are cheap to cache again: they go on without asking
-INPUT_PRICES = {"claude-fable-5-2": 8.0, "claude-opus-5-5": 4.0, "claude-sonnet-5-5": 2.0}  # $ per million input tokens
+INPUT_PRICES = {  # $ per million input tokens; models no longer offered too, for conversations that ran on them
+    "claude-fable-5-2": 8.0,
+    "claude-opus-5-6": 4.0,
+    "claude-opus-5-5": 4.0,
+    "claude-sonnet-5-6": 2.0,
+    "claude-sonnet-5-5": 2.0,
+}
 PROJECTS = Path.home() / ".claude/projects"  # its transcripts, <project>/<session>.jsonl
 
 # ---- Where it keeps what ------------------------------------------------------------------------------

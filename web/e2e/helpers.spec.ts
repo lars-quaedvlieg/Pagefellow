@@ -38,7 +38,7 @@ function setUp() {
     " ?, ?, ?, ?, ?, ?)', r)\n" +
     "db.commit()";
   const runs = [
-    ["r-lead", "th-lead", "ask-lead", "answered", "", at(-20), at(-20), at(-5), "claude-opus-5-5", "xhigh", null, null, null, 0],
+    ["r-lead", "th-lead", "ask-lead", "answered", "", at(-20), at(-20), at(-5), "claude-opus-5-6", "xhigh", null, null, null, 0],
     [
       "r-helper",
       "th-helper",
@@ -64,7 +64,7 @@ function setUp() {
       at(-10),
       at(-10),
       at(-8),
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       "xhigh",
       null,
       null,

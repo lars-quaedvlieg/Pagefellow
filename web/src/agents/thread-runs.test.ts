@@ -45,7 +45,7 @@ const tree: Thread = {
     c("ask3", 5, "ans1"),
     c("ans3", 6, "ask3", { author: AGENT, run: "r3" }),
   ],
-  runs: [run("r1", "ask1", "claude-opus-5-5"), run("r2", "ask2", "claude-sonnet-5-5"), run("r3", "ask3", "claude-haiku-5-5")],
+  runs: [run("r1", "ask1", "claude-opus-5-6"), run("r2", "ask2", "claude-sonnet-5-5"), run("r3", "ask3", "claude-haiku-5-5")],
   continued: [],
 };
 
@@ -75,7 +75,7 @@ it("an ask that moved on is shown as it is now, in its own thread; a new one is 
       thread: "t",
       run: { ...run("r2", "ask2", "claude-sonnet-5-5"), status: "running" as const, activity: "Reading the page" },
     },
-    { page: "p", thread: "t", run: run("r4", "ask4", "claude-opus-5-5") },
+    { page: "p", thread: "t", run: run("r4", "ask4", "claude-opus-5-6") },
   ];
   expect(movedOn("p", tree, asks).runs.map((r) => [r.id, r.status, r.activity])).toEqual([
     ["r1", "answered", ""],
@@ -88,7 +88,7 @@ it("an ask that moved on is shown as it is now, in its own thread; a new one is 
 });
 
 it("an agent may go on after its answer: waiting for a job it left running, or at work again", () => {
-  const answered = run("r1", "ask1", "claude-opus-5-5");
+  const answered = run("r1", "ask1", "claude-opus-5-6");
   expect([goesOn(answered), isLive(answered)]).toEqual([false, false]);
   for (const phase of ["waiting", "thinking", "writing", "tool"] as const) {
     expect([goesOn({ ...answered, phase }), isLive({ ...answered, phase })]).toEqual([true, true]);
@@ -100,8 +100,8 @@ it("an agent may go on after its answer: waiting for a job it left running, or a
 it("an ask runs with what the answer it follows ran with, its MCP servers too", () => {
   // Runs from before servers could be chosen say none (null): what the ask then gets is the default's (`withServers`).
   expect(choiceAt(tree, "ans2")).toEqual({ model: "claude-sonnet-5-5", effort: "high", servers: null });
-  expect(choiceAt(tree, "ans1")).toEqual({ model: "claude-opus-5-5", effort: "high", servers: null }); // a branch from step one
-  expect(choiceAt(tree, "ask1")).toEqual({ model: "claude-opus-5-5", effort: "high", servers: null }); // its own ask, answered or not
+  expect(choiceAt(tree, "ans1")).toEqual({ model: "claude-opus-5-6", effort: "high", servers: null }); // a branch from step one
+  expect(choiceAt(tree, "ask1")).toEqual({ model: "claude-opus-5-6", effort: "high", servers: null }); // its own ask, answered or not
   const withMail = { ...tree, runs: tree.runs!.map((r) => (r.id === "r2" ? { ...r, servers: ["claude.ai Gmail"] } : r)) };
   expect(choiceAt(withMail, "ans2")?.servers).toEqual(["claude.ai Gmail"]);
   expect(choiceAt({ ...tree, runs: [] }, "ans2")).toBeNull(); // nothing asked of an agent above it

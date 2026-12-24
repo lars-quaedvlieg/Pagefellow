@@ -47,7 +47,7 @@ export async function saveAgentDefaults(defaults: Schemas["AgentSettingsChange"]
   listeners.forEach((listener) => listener());
 }
 
-/** A model as Pagefellow names it: "claude-opus-5-5" → "Opus 5.5" (an id it can't read, as it is). */
+/** A model as Pagefellow names it: "claude-opus-5-6" → "Opus 5.6" (an id it can't read, as it is). */
 export function modelLabel(model: string): string {
   const named = /^claude-([a-z]+)-(\d+)-(\d+)$/.exec(model);
   return named ? `${named[1][0].toUpperCase()}${named[1].slice(1)} ${named[2]}.${named[3]}` : model;

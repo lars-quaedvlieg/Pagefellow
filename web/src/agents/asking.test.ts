@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { asksAgent, describeChoice, mayAsk, modelLabel, sameChoice, switchServer, withServers } from "./asking";
 
 test("a model is named as Pagefellow names it; an id it can't read stays as it is", () => {
-  expect(modelLabel("claude-opus-5-5")).toBe("Opus 5.5");
+  expect(modelLabel("claude-opus-5-6")).toBe("Opus 5.6");
   expect(modelLabel("claude-fable-5-2")).toBe("Fable 5.2");
   expect(modelLabel("gpt-9")).toBe("gpt-9");
   expect(describeChoice({ model: "claude-haiku-5-5", effort: "max" })).toBe("Haiku 5.5 · max");
@@ -35,11 +35,11 @@ test("a choice says the MCP servers it gives an ask by their labels, and two cho
     { name: "garmin", label: "garmin", where: "this machine", status: "connected" },
     { name: "claude.ai Gmail", label: "Gmail", where: "claude.ai", status: "needs-auth" },
   ];
-  const opus = { model: "claude-opus-5-5", effort: "xhigh" as const };
-  expect(describeChoice({ ...opus, servers: [] }, servers)).toBe("Opus 5.5 · xhigh");
-  expect(describeChoice({ ...opus, servers: ["claude.ai Gmail"] }, servers)).toBe("Opus 5.5 · xhigh · Gmail");
-  expect(describeChoice({ ...opus, servers: ["claude.ai Gmail", "garmin"] }, servers)).toBe("Opus 5.5 · xhigh · Gmail +1");
-  expect(describeChoice({ ...opus, servers: ["gone"] }, servers)).toBe("Opus 5.5 · xhigh · gone"); // no longer listed: its name
+  const opus = { model: "claude-opus-5-6", effort: "xhigh" as const };
+  expect(describeChoice({ ...opus, servers: [] }, servers)).toBe("Opus 5.6 · xhigh");
+  expect(describeChoice({ ...opus, servers: ["claude.ai Gmail"] }, servers)).toBe("Opus 5.6 · xhigh · Gmail");
+  expect(describeChoice({ ...opus, servers: ["claude.ai Gmail", "garmin"] }, servers)).toBe("Opus 5.6 · xhigh · Gmail +1");
+  expect(describeChoice({ ...opus, servers: ["gone"] }, servers)).toBe("Opus 5.6 · xhigh · gone"); // no longer listed: its name
   expect(sameChoice({ ...opus, servers: ["a", "b"] }, { ...opus, servers: ["b", "a"] })).toBe(true);
   expect(sameChoice({ ...opus, servers: ["a"] }, { ...opus, servers: [] })).toBe(false);
   // An ask from before servers could be chosen says none: a follow-up starts from the default's, as Pagefellow does.

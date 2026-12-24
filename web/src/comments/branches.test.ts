@@ -45,7 +45,7 @@ const tree: Thread = {
     c("ask3", 5, "ans1"),
     c("ans3", 6, "ask3", { author: AGENT, run: "r3" }),
   ],
-  runs: [run("r1", "ask1", "claude-opus-5-5"), run("r2", "ask2", "claude-sonnet-5-5"), run("r3", "ask3", "claude-haiku-5-5")],
+  runs: [run("r1", "ask1", "claude-opus-5-6"), run("r2", "ask2", "claude-sonnet-5-5"), run("r3", "ask3", "claude-haiku-5-5")],
   continued: [],
 };
 const ids = (comments: Comment[]) => comments.map((x) => x.id);

@@ -255,7 +255,7 @@ Why it's built this way, and what was weighed (the rest are in
   **Alternative:** notes as a list of their own beside the steps. **Why not:** a note says what comes
   next, so the steps after it are what it's about.
 - **The model and effort** (2026-12-08, the person's ask; `claude --model`, `--effort`): with `@agent` in
-  the comment box, the box shows a chip ("Opus 5.5 · xhigh") that opens a menu (a sheet from
+  the comment box, the box shows a chip ("Opus 5.6 · xhigh") that opens a menu (a sheet from
   the bottom on a phone) to choose both for this ask; the comment carries the choice (`agent` in its
   POST, kept with it offline) and the run records it (`agent_runs.model`, `.effort`), shown in its
   status. Without a choice, a follow-up keeps what the nearest ask or answer above it on its branch

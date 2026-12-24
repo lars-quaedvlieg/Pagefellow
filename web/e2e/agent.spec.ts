@@ -109,7 +109,7 @@ test("a follow-up whose conversation went cold waits: the person resumes it or s
 test("the person chooses an ask's model and effort; a reply starts from the thread's, and becomes the default from there", async ({
   page,
 }) => {
-  const defaults = { person: { model: "claude-opus-5-5", effort: "xhigh" }, guest: { model: "claude-sonnet-5-5", effort: "low" } };
+  const defaults = { person: { model: "claude-opus-5-6", effort: "xhigh" }, guest: { model: "claude-sonnet-5-5", effort: "low" } };
   await page.request.put("/api/agent-settings", { data: defaults }); // as a fresh hub has them
   await openNew(page, "a-choose", "# Choose\n\nThe series converges uniformly.\n");
   await page
@@ -121,7 +121,7 @@ test("the person chooses an ask's model and effort; a reply starts from the thre
   await box.fill("Is this right?");
   await expect(page.getByRole("button", { name: /^Model and effort/ })).toHaveCount(0); // no ask, nothing to choose
   await box.fill("@agent is this right?");
-  await page.getByRole("button", { name: "Model and effort for this ask: Opus 5.5, xhigh" }).click();
+  await page.getByRole("button", { name: "Model and effort for this ask: Opus 5.6, xhigh" }).click();
   await page.getByRole("radio", { name: "Haiku 5.5" }).click();
   await page.getByRole("radio", { name: "low" }).click();
   await page.keyboard.press("Escape");
@@ -164,7 +164,7 @@ test("the person's MCP servers are off unless switched on: for one ask in its me
       ],
     }),
   );
-  const none = { model: "claude-opus-5-5", effort: "xhigh", servers: [] };
+  const none = { model: "claude-opus-5-6", effort: "xhigh", servers: [] };
   const defaults = { person: none, guest: { model: "claude-sonnet-5-5", effort: "low", servers: [] } };
   try {
     await page.request.put("/api/agent-settings", { data: defaults }); // as a fresh hub has them: none
@@ -175,14 +175,14 @@ test("the person's MCP servers are off unless switched on: for one ask in its me
       .dblclick({ position: { x: 8, y: 8 } });
     await page.getByRole("button", { name: "Comment", exact: true }).click();
     await page.getByLabel("Comment", { exact: true }).fill("@agent how did I sleep?");
-    await page.getByRole("button", { name: "Model and effort for this ask: Opus 5.5, xhigh" }).click();
+    await page.getByRole("button", { name: "Model and effort for this ask: Opus 5.6, xhigh" }).click();
     await expect(page.getByText("needs-auth")).toBeVisible(); // what Claude Code said of it, beside it
     await expect(page.getByRole("switch", { name: "Gmail (claude.ai)" })).not.toBeChecked();
     await page.getByRole("switch", { name: "garmin (this machine)" }).click();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Model and effort for this ask: Opus 5.5, xhigh, with garmin" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Model and effort for this ask: Opus 5.6, xhigh, with garmin" })).toBeVisible();
     await page.getByRole("button", { name: "Comment", exact: true }).click();
-    await expect(page.getByLabel("Agent: Queued")).toContainText("Opus 5.5 · xhigh · garmin"); // the run says what it got
+    await expect(page.getByLabel("Agent: Queued")).toContainText("Opus 5.6 · xhigh · garmin"); // the run says what it got
 
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Your asks: MCP servers, None" }).click();

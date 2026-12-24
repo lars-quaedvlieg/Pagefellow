@@ -43,8 +43,8 @@ class AgentServer(BaseModel):
 
 
 class AgentModel(BaseModel):
-    id: str  # e.g. claude-opus-5-5
-    label: str  # e.g. Opus 5.5
+    id: str  # e.g. claude-opus-5-6
+    label: str  # e.g. Opus 5.6
 
 
 class AgentDefaults(BaseModel):

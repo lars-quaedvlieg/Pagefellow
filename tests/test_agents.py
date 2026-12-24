@@ -46,7 +46,7 @@ def without(content: Path, tmp_path: Path):
 
 def test_without_agents_at_agent_is_just_text_and_the_app_is_told_not_to_offer_it(without: TestClient):
     assert without.get("/api/me").json()["agents"] is False
-    choice = {"model": "claude-opus-5-5", "effort": "high"}  # from a tab opened while Pagefellow had agents
+    choice = {"model": "claude-opus-5-6", "effort": "high"}  # from a tab opened while Pagefellow had agents
     thread = without.post(comments_url(), json={"body": "@agent are you there?", "agent": choice})
     assert thread.status_code == 201
     assert without.post(comments_url(FOURIER, thread.json()["id"], "replies"), json={"body": "@agent hello?"}).status_code == 201
@@ -192,7 +192,7 @@ def test_another_program_runs_the_asks_and_pagefellow_does_the_rest(content: Pat
         assert (settings["models"], settings["efforts"]) == ([{"id": "echo-1", "label": "Echo 1"}], ["low"])
         assert settings["person"] == {"model": "echo-1", "effort": "low", "servers": None}  # it doesn't say: asks get them all
         assert settings["terminal"] is None  # nothing to go on with in a terminal: the app offers none
-        claudes = {"model": "claude-opus-5-5", "effort": "low"}
+        claudes = {"model": "claude-opus-5-6", "effort": "low"}
         assert local.post(comments_url(), json={"body": "@agent go", "agent": claudes}).status_code == 422  # not this program's
         thread = local.post(comments_url(), json={"body": "@agent what is it?"}).json()["id"]
         wait_for(lambda: len(comments_of(local, thread)) == 2)

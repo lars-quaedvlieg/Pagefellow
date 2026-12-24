@@ -6,7 +6,7 @@
 lists every server a session there would get, with its state: the person's own (`claude mcp add`) and the
 connectors of their claude.ai account. That takes some seconds and starts each server once, so Pagefellow
 asks every few hours and keeps the answer (`pagefellow.agents.worker`). Only a server's name, where it's set
-up and its state are kept: never its settings, which can hold keys.
+up, its state and its tools' names are kept: never its settings, which can hold keys.
 
 **Leaving them out** (measured 2026-12-16, a one-line ask, Sonnet 5.5: 38.6k tokens of prompt with all of the
 person's servers, 28.4k with Pagefellow's alone). An ask that gets none of them (the default) is started with
@@ -20,6 +20,15 @@ with another set (`--resume`): what changes is told to it as it goes, and its ca
 every server kept the 29.5k already cached and added 9.4k; taking one away, 0.2k).
 **Alternative:** `--strict-mcp-config` with the chosen servers too. **Why not:** it drops every claude.ai
 connector, chosen or not, and the person's own servers would have to be copied onto the command line, keys too.
+
+**Only reading** (`Choice.read_only`): of the servers it gets, an ask may use only the tools their server says read
+(MCP's `readOnlyHint`, in the same status). The others are denied by name, which takes them out of what the model
+is told; and a hook refuses every MCP tool but the known reading ones and Pagefellow's own (`only_reading`), so a
+tool a server added since the last listing, or a server whose tools aren't known, is refused too. Both hold for the
+helpers Claude Code starts itself (tested on 2.1.358, with permission checks off, as asks run). What it doesn't do is
+lock the agent in: it still has a shell on the person's machine. It keeps it from sending or deleting with those
+servers by mistake, or because a mail it read told it to.
+**Alternative:** only deny the others by name. **Why not:** a tool added since the last listing would be allowed.
 """
 
 import contextlib
@@ -39,6 +48,7 @@ CLAUDE_AI = "claude.ai"  # where claude.ai's connectors are set up (`Server.wher
 ASK_SECONDS = 60  # for Claude Code to start and say where every server stands
 WHERE = {"claudeai": CLAUDE_AI, "user": "this machine", "local": "this machine", "project": "this machine", "dynamic": "Claude Code"}
 NOT_CLAUDE_AI = {"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}}  # its setting that leaves claude.ai's connectors out
+ONLY_READS = "Refused: this ask may only read with MCP servers, and this tool is not known to only read."  # no quotes: it goes in a command
 
 
 def tools_of(server: str) -> str:
@@ -47,20 +57,38 @@ def tools_of(server: str) -> str:
     return "mcp__" + re.sub(r"[^A-Za-z0-9_-]", "_", server)
 
 
-def switched_off(chosen: Sequence[str], offered: Sequence[Server], own: Sequence[str]) -> list[str]:
+def tool_of(server: str, tool: str) -> str:
+    return f"{tools_of(server)}__" + re.sub(r"[^A-Za-z0-9_-]", "_", tool)
+
+
+def switched_off(chosen: Sequence[str], offered: Sequence[Server], own: Sequence[str], read_only: bool = False) -> list[str]:
     """What leaves out the person's servers an ask wasn't given: `chosen`, those it gets; `offered`, all of them as
     Claude Code last listed them; `own`, Pagefellow's, which it always gets (on the command line). With none
     chosen, every server not on the command line is left out; with some, those listed and not chosen (none
-    listed yet: nothing is left out)."""
-    if not chosen:
+    listed yet: nothing is left out). `read_only`: of those it gets, also every tool not known to read (none
+    listed yet: nothing is known to, so every server is left out)."""
+    if not chosen or (read_only and not offered):
         return ["--strict-mcp-config"]
     if not offered:
         return []
-    off = [s.name for s in offered if s.name not in chosen and s.name not in own]
-    parts = ["--disallowedTools", ",".join(tools_of(name) for name in off)] if off else []
-    if not any(s.where == CLAUDE_AI and s.name in chosen for s in offered):
-        parts += ["--settings", json.dumps(NOT_CLAUDE_AI)]
-    return parts
+    given = [s for s in offered if s.name in chosen and s.name not in own]
+    denied = [tools_of(s.name) for s in offered if s.name not in chosen and s.name not in own]
+    settings: dict[str, dict] = {}
+    if not any(s.where == CLAUDE_AI for s in given):
+        settings |= NOT_CLAUDE_AI
+    if read_only:
+        denied += [tool_of(s.name, tool) for s in given for tool in s.others]
+        settings |= only_reading([tool_of(s.name, tool) for s in given for tool in s.reads], own)
+    parts = ["--disallowedTools", ",".join(denied)] if denied else []
+    return [*parts, "--settings", json.dumps(settings)] if settings else parts
+
+
+def only_reading(reads: Sequence[str], own: Sequence[str]) -> dict[str, dict]:
+    """The setting that refuses every MCP tool but `reads` and those of Pagefellow's own servers: a hook before each
+    call, whose matcher (a regular expression on the tool's name) leaves those out."""
+    allowed = "|".join(name.removeprefix("mcp__") for name in [*(tool_of(server, "") + ".*" for server in own), *reads])
+    refuse = {"type": "command", "command": f"echo '{ONLY_READS}' >&2; exit 2"}  # 2: refused, with this said to the agent
+    return {"hooks": {"PreToolUse": [{"matcher": f"^mcp__(?!(?:{allowed})$)", "hooks": [refuse]}]}}
 
 
 def servers_of(status: list[dict]) -> list[Server]:
@@ -72,7 +100,10 @@ def servers_of(status: list[dict]) -> list[Server]:
             continue
         where = WHERE.get(str(server.get("scope") or ""), str(server.get("scope") or ""))
         label = name.removeprefix("claude.ai ") if where == CLAUDE_AI else name
-        found.append(Server(name=name, label=label, where=where, status=str(server.get("status") or "")))
+        tools = [tool for tool in server.get("tools") or [] if isinstance(tool, dict) and tool.get("name")]
+        reads = tuple(str(tool["name"]) for tool in tools if (tool.get("annotations") or {}).get("readOnly") is True)
+        others = tuple(str(tool["name"]) for tool in tools if str(tool["name"]) not in reads)
+        found.append(Server(name, label, where, str(server.get("status") or ""), reads, others))
     return found
 
 

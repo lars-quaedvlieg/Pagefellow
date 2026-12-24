@@ -1034,6 +1034,11 @@ export interface components {
             effort: "low" | "medium" | "high" | "xhigh" | "max";
             /** Servers */
             servers?: string[] | null;
+            /**
+             * Read Only
+             * @default false
+             */
+            read_only: boolean;
         };
         /**
          * AgentHelper
@@ -1083,6 +1088,11 @@ export interface components {
             effort: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /** Servers */
             servers?: string[] | null;
+            /**
+             * Read Only
+             * @default false
+             */
+            read_only: boolean;
             /** Schedule */
             schedule?: string | null;
             /** Lead */
@@ -1720,6 +1730,13 @@ export interface components {
             /** Timezone */
             timezone?: string | null;
             agent?: components["schemas"]["AgentChoice"] | null;
+            /** Servers */
+            servers?: string[] | null;
+            /**
+             * Read Only
+             * @default true
+             */
+            read_only: boolean;
         };
         /** NewThread */
         NewThread: {
@@ -2105,6 +2122,10 @@ export interface components {
             model: string | null;
             /** Effort */
             effort: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /** Servers */
+            servers: string[] | null;
+            /** Read Only */
+            read_only: boolean;
             /** Paused */
             paused: boolean;
             /** Created */
@@ -2142,6 +2163,10 @@ export interface components {
             /** Timezone */
             timezone?: string | null;
             agent?: components["schemas"]["AgentChoice"] | null;
+            /** Servers */
+            servers?: string[] | null;
+            /** Read Only */
+            read_only?: boolean | null;
             /** Paused */
             paused?: boolean | null;
         };
@@ -2474,6 +2499,11 @@ export interface components {
             effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /** Servers */
             servers?: string[] | null;
+            /**
+             * Read Only
+             * @default false
+             */
+            read_only: boolean;
         };
         /** ThreadRead */
         ThreadRead: {

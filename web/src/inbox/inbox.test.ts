@@ -16,6 +16,7 @@ const run = (status: AgentRun["status"], minute: number, extra: Partial<AgentRun
   status,
   activity: "",
   fresh: false,
+  read_only: false,
   model: null,
   effort: null,
   session: null,

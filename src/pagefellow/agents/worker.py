@@ -361,7 +361,7 @@ class Worker:
         if not offered or run.servers is None:
             return ""
         on, off = [s.name for s in offered if s.name in run.servers], [s.name for s in offered if s.name not in run.servers]
-        return prompts.servers(on, off, guest=run.guest)
+        return prompts.servers(on, off, guest=run.guest, read_only=run.read_only)
 
     def _when_limited(self, run: Run) -> str:
         """When the usage limit stopped a run, in words for it (its local time)."""

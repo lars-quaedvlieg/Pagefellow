@@ -26,7 +26,9 @@ import { formatDateTime, timeAgo } from "@/lib/format";
 import { useConnection } from "@/offline/connection";
 import { PageLink } from "@/router";
 import { LOOK } from "./AgentRunStatus";
+import { sameServers, useAgentSettings } from "./asking";
 import { dayAndTime, readersZone, reloadSchedules, SCHEDULED, useSchedules } from "./schedules";
+import { ServersButton, type ServersChoice } from "./ServerSwitches";
 
 /** Its place in the sidebar, under the inbox (the person's, where Pagefellow has agents). */
 export function ScheduledNav({ current }: { current: boolean }) {
@@ -45,8 +47,9 @@ export function ScheduledNav({ current }: { current: boolean }) {
 }
 
 /**
- * The person's scheduled tasks: when each comes due, how its last run went (with its thread), and
- * Run now, Pause or Resume, Delete. They're set up by asking @agent in words, so the view says how.
+ * The person's scheduled tasks: when each comes due, how its last run went (with its thread), which of the
+ * person's MCP servers its runs get, and Run now, Pause or Resume, Delete. They're set up by asking @agent in
+ * words, so the view says how.
  */
 export function SchedulesView() {
   const tasks = useSchedules();
@@ -108,6 +111,38 @@ function HowToAsk() {
 function stateOf(task: ScheduledTask): "paused" | "done" | "on" {
   if (task.paused) return "paused";
   return task.next === null ? "done" : "on";
+}
+
+/** Which of the person's MCP servers its runs get, and whether only to read with (nothing where they have none). */
+function TaskServers({ task, disabled }: { task: ScheduledTask; disabled: boolean }) {
+  const settings = useAgentSettings();
+  // What was just switched shows at once, and the next switch goes on from it, until the list that comes back says so too.
+  const [switched, setSwitched] = useState<ServersChoice | null>(null);
+  if (switched && sameServers(switched, task)) setSwitched(null);
+  if (!settings?.servers.length) return null;
+  const change = (choice: ServersChoice) => {
+    setSwitched(choice);
+    changeSchedule(task.id, { servers: choice.servers ?? [], read_only: choice.read_only }).then(reloadSchedules, (error: unknown) => {
+      setSwitched(null);
+      toast.error(problemOf(error));
+    });
+  };
+  return (
+    <>
+      <dt className="self-center text-muted-foreground">MCP servers</dt>
+      <dd className="min-w-0">
+        <ServersButton
+          label={task.name}
+          servers={settings.servers}
+          value={switched ?? { servers: task.servers, read_only: task.read_only }}
+          unset="Your default's"
+          align="start"
+          disabled={disabled}
+          onChange={change}
+        />
+      </dd>
+    </>
+  );
 }
 
 function TaskCard({ task }: { task: ScheduledTask }) {
@@ -195,6 +230,7 @@ function TaskCard({ task }: { task: ScheduledTask }) {
             {task.page_title}
           </PageLink>
         </dd>
+        <TaskServers task={task} disabled={!online} />
       </dl>
       {task.note && (
         <p className="flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-400">

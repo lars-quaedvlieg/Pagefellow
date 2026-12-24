@@ -86,7 +86,8 @@ class ClaudeCode(AgentProgram):
     ) -> list[str]:
         """Its messages on stdin (`message`), its log (a JSON object a line) on stdout. With `fork`, it goes on
         from that conversation as it is now, as a new one (`--fork-session`): the old one stays as it is. The
-        person's MCP servers the choice doesn't name are left out (`servers.switched_off`)."""
+        person's MCP servers the choice doesn't name are left out, and with `read_only` the others' tools that
+        don't only read (`servers.switched_off`)."""
         parts = ["claude", "-p", "--input-format", "stream-json", "--replay-user-messages", "--output-format", "stream-json"]
         parts += ["--verbose", "--name", name, "--session-id", session]
         if fork:
@@ -95,7 +96,7 @@ class ClaudeCode(AgentProgram):
             parts += ["--model", choice.model, "--effort", choice.effort]
         parts += ["--dangerously-skip-permissions", "--mcp-config", json.dumps({"mcpServers": servers})]
         if choice and choice.servers is not None:
-            parts += mcp.switched_off(choice.servers, offered, list(servers))
+            parts += mcp.switched_off(choice.servers, offered, list(servers), choice.read_only)
         return [*parts, "--append-system-prompt", instructions]
 
     def servers(self) -> list[Server]:

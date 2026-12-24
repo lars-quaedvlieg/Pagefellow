@@ -4,6 +4,7 @@ import type { Comment, Thread } from "@/api";
 import { Button } from "@/components/ui/button";
 import type { Anchor } from "@/editor/anchors";
 import type { Comments } from "@/comments/use-comments";
+import { ranBefore } from "@/agents/thread-runs";
 import { ContinuesFrom } from "./BranchParts";
 import { CommentBox } from "./CommentBox";
 import { continueFrom, useContinuing } from "./continuing";
@@ -104,7 +105,7 @@ export function CommentsPanel({
             submitLabel="Comment"
             canAsk={canAsk}
             autoFocus
-            thread={continuing?.model && continuing.effort ? { model: continuing.model, effort: continuing.effort } : null}
+            thread={continuing && ranBefore(continuing)}
             onCancel={() => {
               onDraft(null);
               continueFrom(null);

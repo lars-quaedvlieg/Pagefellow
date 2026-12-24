@@ -23,7 +23,8 @@ export type ThreadOrigin = Schemas["ThreadOrigin"];
 export type Continuation = Schemas["Continuation"];
 export type Comment = Schemas["Comment"];
 export type AgentRun = Schemas["AgentRun"];
-export type AgentChoice = Schemas["AgentChoice"]; // what an @agent ask runs with: model and effort
+// What an @agent ask runs with: model and effort, and which of the person's MCP servers (only to read with, if it says so).
+export type AgentChoice = Omit<Schemas["AgentChoice"], "read_only"> & { read_only?: boolean };
 export type AgentSettings = Schemas["AgentSettings"];
 export type AgentAsk = Schemas["AgentAsk"]; // an ask that moved on, as it is now, and where it is
 export type Trashed = Schemas["Trashed"]; // a deleted page in the trash, where it waits a week
@@ -322,7 +323,10 @@ export const listConnectors = () => metaOr("connectors", () => request<Connector
 export const getAgentSettings = () => metaOr("agent-settings", () => request<AgentSettings>("/api/agent-settings"));
 
 /** Changes the defaults (kept by Pagefellow, for every device): needs a connection. */
-export async function setAgentDefaults(defaults: Schemas["AgentSettingsChange"]): Promise<AgentSettings> {
+export type AgentDefaultsChange = Pick<Schemas["AgentSettingsChange"], "after_limit"> &
+  Record<"person" | "guest", AgentChoice> & { helper?: AgentChoice | null };
+
+export async function setAgentDefaults(defaults: AgentDefaultsChange): Promise<AgentSettings> {
   const saved = await request<AgentSettings>("/api/agent-settings", json("PUT", defaults));
   await kept.putMeta("agent-settings", saved);
   return saved;

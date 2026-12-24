@@ -50,6 +50,7 @@ class ThreadOrigin(BaseModel):
     model: str | None = None  # what the answer ran with: the default for this thread's first ask
     effort: Effort | None = None
     servers: list[str] | None = None  # … and which of the person's MCP servers it got (None: all, or not known)
+    read_only: bool = False  # … only to read with
 
 
 class Continuation(BaseModel):

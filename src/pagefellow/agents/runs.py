@@ -58,7 +58,7 @@ import re
 import secrets
 from collections import defaultdict
 from collections.abc import Callable, Generator
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 
 from fastapi import FastAPI
@@ -95,7 +95,6 @@ from pagefellow.sharing import Shares
 from pagefellow.state import State
 
 THEN_STOPPED = "then stopped"  # an answered run's activity: what it went on with, the person stopped
-SERVER_KEYS = ("name", "label", "where", "status")  # what's kept of each of the person's MCP servers (`Server`)
 
 _MENTION = re.compile(r"(?<![\w@/.\\-])@agent\b(?!-)", re.IGNORECASE)
 _FENCED = re.compile(r"^ {0,3}(```|~~~).*?^ {0,3}\1", re.MULTILINE | re.DOTALL)
@@ -110,6 +109,13 @@ def mentions_agent(body: str) -> bool:
     """Whether a comment asks the agent: `@agent` in its text, not in code (`@agent` there is about it) nor written
     `\\@agent` (someone else's words, shared into a comment)."""
     return bool(_MENTION.search(_INLINE_CODE.sub("", _FENCED.sub("", body))))
+
+
+def _server_of(kept: dict) -> Server:
+    """One of the person's MCP servers, from what `keep_servers` kept."""
+    text = lambda key: str(kept.get(key) or "")
+    tools = lambda key: tuple(map(str, kept.get(key) or ()))
+    return Server(text("name"), text("label"), text("where"), text("status"), tools("reads"), tools("others"))
 
 
 class AgentRuns(Agents):
@@ -188,15 +194,14 @@ class AgentRuns(Agents):
         with contextlib.suppress(RunNotFound):
             found = self.get(run)
             if found.model and found.effort:
-                return AgentChoice(
-                    model=found.model, effort=found.effort, servers=list(found.servers) if found.servers is not None else None
-                )
+                servers = list(found.servers) if found.servers is not None else None
+                return AgentChoice(model=found.model, effort=found.effort, servers=servers, read_only=found.read_only)
         return None
 
     @contextlib.contextmanager
     def asking_with(self, comment: str, choice: AgentChoice | None) -> Generator[None]:
         if choice:
-            self._chosen[comment] = self.program.choice(choice.model, choice.effort, choice.servers)
+            self._chosen[comment] = self.program.choice(choice.model, choice.effort, choice.servers, choice.read_only)
         try:
             yield
         finally:
@@ -243,7 +248,7 @@ class AgentRuns(Agents):
         # servers are always the guests' default: not the person's above, which guests aren't shown.
         asker: Asker = "guest" if comment.author.guest else "person"
         choice = self._chosen.get(comment.id) or self._choice_above(page, thread, comment) or self.defaults()[asker]
-        choice = self.with_servers(replace(choice, servers=None) if asker == "guest" else choice, asker)
+        choice = self.with_servers(replace(choice, servers=None, read_only=False) if asker == "guest" else choice, asker)
         activity = ""
         base = self.base(page, thread, comment)
         session = base[0].session if base else None
@@ -262,6 +267,7 @@ class AgentRuns(Agents):
             model=choice.model,
             effort=choice.effort,
             servers=choice.servers,
+            read_only=choice.read_only,
         )
         self.add(run)
 
@@ -325,31 +331,32 @@ class AgentRuns(Agents):
         """What asks run with unless the asker chooses: the person's, guests', helpers'. One set before servers could be
         chosen gets the program's default's (for Claude Code, none); a program's that doesn't say (None) gives all."""
         kept: dict[Asker, Choice] = {"helper": self.program.defaults["person"], **self.program.defaults}  # one without a helpers' default
-        for who, model, effort, servers in self.state.rows("SELECT who, model, effort, servers FROM agent_defaults"):
+        for who, model, effort, servers, read_only in self.state.rows("SELECT who, model, effort, servers, read_only FROM agent_defaults"):
             with contextlib.suppress(UnknownChoice, BadServer):  # a model the program no longer offers: its own default
                 if who in kept:
-                    chosen = self.program.choice(model, effort, servers_from(servers))
+                    chosen = self.program.choice(model, effort, servers_from(servers), bool(read_only))
                     kept[who] = chosen if chosen.servers is not None else replace(chosen, servers=kept[who].servers)
         return kept
 
     def set_defaults(self, person: Choice, guest: Choice, helper: Choice | None = None) -> dict[Asker, Choice]:
         """New defaults; one that doesn't say which servers keeps the ones it had."""
-        before = self.defaults()
         upsert = (
-            "INSERT INTO agent_defaults (who, model, effort, servers) VALUES (?, ?, ?, ?)"
-            " ON CONFLICT (who) DO UPDATE SET model = excluded.model, effort = excluded.effort, servers = excluded.servers"
+            "INSERT INTO agent_defaults (who, model, effort, servers, read_only) VALUES (?, ?, ?, ?, ?) ON CONFLICT (who) DO UPDATE SET"
+            " model = excluded.model, effort = excluded.effort, servers = excluded.servers, read_only = excluded.read_only"
         )
-        chosen: tuple[tuple[Asker, Choice], ...] = (("person", person), ("guest", guest), *((("helper", helper),) if helper else ()))
-        rows = (
-            (who, choice.model, choice.effort, servers_kept(before[who].servers if choice.servers is None else choice.servers))
-            for who, choice in chosen
-        )
+        given: tuple[tuple[Asker, Choice], ...] = (("person", person), ("guest", guest), *((("helper", helper),) if helper else ()))
+        chosen = [(who, self.with_servers(choice, who)) for who, choice in given]
+        rows = ((who, choice.model, choice.effort, servers_kept(choice.servers), int(choice.read_only)) for who, choice in chosen)
         self.state.run(*((upsert, row) for row in rows))
         return self.defaults()
 
     def with_servers(self, choice: Choice, asker: Asker) -> Choice:
-        """A choice that says which servers: as it is; one that doesn't (made before they could be chosen), with the asker's default's."""
-        return choice if choice.servers is not None else replace(choice, servers=self.defaults()[asker].servers)
+        """A choice that says which servers: as it is; one that doesn't (made before they could be chosen), with the asker's
+        default's, only to read with if either says so."""
+        if choice.servers is not None:
+            return choice
+        default = self.defaults()[asker]
+        return replace(choice, servers=default.servers, read_only=choice.read_only or default.read_only)
 
     # ---- The person's MCP servers, to choose from: the program's word, kept ----------------------------------
 
@@ -358,24 +365,30 @@ class AgentRuns(Agents):
         that runs agents asks every few hours: `Worker`); [] if it never did."""
         try:
             kept = json.loads(self._servers_file.read_text())
-            return [
-                Server(**{key: str(server.get(key) or "") for key in SERVER_KEYS})
-                for server in kept["servers"]
-                if server.get("name") not in self._own
-            ]
+            return [_server_of(server) for server in kept["servers"] if server.get("name") not in self._own]
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return []
 
     def servers_listed(self) -> float | None:
-        """When the program last listed them (Unix time), if it did."""
+        """When the program last listed them (Unix time), if it did, their tools too (not noted until 2026-12-24)."""
         try:
-            return self._servers_file.stat().st_mtime
-        except OSError:
+            whole = all("reads" in server for server in json.loads(self._servers_file.read_text())["servers"])
+            return self._servers_file.stat().st_mtime if whole else None
+        except (OSError, ValueError, KeyError, TypeError):
             return None
 
     def keep_servers(self, servers: list[Server]) -> None:
-        """What the program said, in place of what it said before (only what `Server` holds: never a server's settings)."""
-        kept = {"servers": [{key: getattr(server, key) for key in SERVER_KEYS} for server in servers]}
+        """What the program said, in place of what it said before (only what `Server` holds: never a server's settings).
+        One that didn't connect this time says no tools: it keeps those it had, so an ask that may only read still can
+        once it's back."""
+        had = {server.name: server for server in self.servers()}
+        servers = [
+            replace(server, reads=had[server.name].reads, others=had[server.name].others)
+            if server.status != "connected" and not (server.reads or server.others) and server.name in had
+            else server
+            for server in servers
+        ]
+        kept = {"servers": [asdict(server) for server in servers]}
         self._servers_file.parent.mkdir(parents=True, exist_ok=True)
         new = self._servers_file.with_suffix(".new")
         new.write_text(json.dumps(kept))
@@ -549,12 +562,14 @@ class AgentRuns(Agents):
 
     def _offered(self, run: Run) -> Choice | None:
         """What a run ran with, if the program still offers it."""
-        return self.offered(run.model, run.effort, run.servers)
+        return self.offered(run.model, run.effort, run.servers, run.read_only)
 
-    def offered(self, model: str | None, effort: Effort | None, servers: tuple[str, ...] | None = None) -> Choice | None:
+    def offered(
+        self, model: str | None, effort: Effort | None, servers: tuple[str, ...] | None = None, read_only: bool = False
+    ) -> Choice | None:
         """That model and effort (and servers), if both are given and the program (still) offers them."""
         with contextlib.suppress(UnknownChoice, BadServer):
-            return self.program.choice(model, effort, servers) if model and effort else None
+            return self.program.choice(model, effort, servers, read_only) if model and effort else None
         return None
 
     # ---- An agent asks agents --------------------------------------------------------------------------------
@@ -584,9 +599,10 @@ class AgentRuns(Agents):
             return
         defaults = self.defaults()
         choice = defaults["helper"]
-        servers = defaults["guest"].servers if lead.guest else choice.servers  # a guest's ask: never more than guests get
+        given = defaults["guest"] if lead.guest else choice  # its servers. A guest's ask: never more than guests get
+        read_only = given.read_only or lead.read_only  # nor may it do more with them than the agent that asks it
         made = Run(secrets.token_hex(6), page, thread.id, comment.id, lead.asker, lead.guest, "queued", now(), lead=lead.id)
-        self.add(replace(made, model=choice.model, effort=choice.effort, servers=servers))
+        self.add(replace(made, model=choice.model, effort=choice.effort, servers=given.servers, read_only=read_only))
 
     def helpers_of(self, run_id: str) -> list[Run]:
         """The helpers a run asked, oldest first."""

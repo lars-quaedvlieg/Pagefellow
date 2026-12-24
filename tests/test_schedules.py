@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from mcp import Client
 from mcp_types import Implementation
 from people import ADA, visitor
-from test_agent_runs import FOURIER, FakeLauncher, answering, comments_url, make_hub, wait_for
+from test_agent_runs import EVERY_ONE, FOURIER, FakeLauncher, answering, comments_url, left_out, listed, make_hub, may_call, wait_for
 
 from pagefellow.agents.schedules import BadSchedule, Schedule, check_when, in_words, machine_zone, next_due
 from pagefellow.files import FileStore
@@ -91,6 +91,34 @@ def test_the_person_sets_up_lists_pauses_and_deletes_a_task(content: Path, certs
         assert local.delete(f"/api/schedules/{made['id']}").status_code == 204
         assert local.get("/api/schedules").json() == []
         assert local.delete(f"/api/schedules/{made['id']}").status_code == 404
+
+
+def test_a_tasks_runs_get_its_own_mcp_servers_and_only_read_with_them_unless_the_person_says_otherwise(
+    content: Path, certs: str, tmp_path: Path, mcp_status: None
+):
+    launcher = FakeLauncher(answering("Done."))
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        listed(local)
+        plain = local.post("/api/schedules", json=WEEKLY).json()
+        assert (plain["servers"], plain["read_only"]) == (None, True)
+        mail = local.post("/api/schedules", json={**WEEKLY, "servers": ["claude.ai Gmail"]}).json()
+        assert (mail["servers"], mail["read_only"], mail["model"]) == (["claude.ai Gmail"], True, None)
+        renamed = local.patch(f"/api/schedules/{mail['id']}", json={"name": "Mail"}).json()
+        assert (renamed["servers"], renamed["read_only"]) == (["claude.ai Gmail"], True)  # not given: as they were
+        assert local.patch(f"/api/schedules/{mail['id']}", json={"servers": ["a,b"]}).status_code == 422
+        for at, (task_id, change) in enumerate(
+            [(plain["id"], {}), (mail["id"], {}), (mail["id"], {"read_only": False}), (mail["id"], {"servers": []})]
+        ):
+            assert local.patch(f"/api/schedules/{task_id}", json=change).status_code == 200
+            assert local.post(f"/api/schedules/{task_id}/run").status_code == 200
+            wait_for(lambda at=at: len(launcher.started) == at + 1)
+            wait_for(lambda t=task_id: {s["id"]: s for s in local.get("/api/schedules").json()}[t]["last_status"] == "answered")
+    default, reading, writing, none = (run["command"] for run in launcher.started)
+    assert left_out(default) == EVERY_ONE  # the person's default: none
+    assert may_call(reading, "mcp__claude_ai_Gmail__search_threads") and not may_call(reading, "mcp__claude_ai_Gmail__send_message")
+    assert not may_call(reading, "mcp__garmin__get_sleep")
+    assert may_call(writing, "mcp__claude_ai_Gmail__send_message") and not may_call(writing, "mcp__garmin__get_sleep")
+    assert left_out(none) == EVERY_ONE
 
 
 def test_a_task_that_cant_be_is_refused(content: Path, certs: str, tmp_path: Path):
@@ -321,6 +349,19 @@ def test_an_agent_sets_up_lists_changes_and_deletes_a_task(content: Path, certs:
         assert refused.is_error and "more often than once an hour" in refused.content[0].text
         assert not call(app, "delete_scheduled_task", task=task["id"]).is_error
         assert local.get("/api/schedules").json() == []
+
+
+def test_an_agent_gives_a_task_the_persons_servers_by_name_to_read_with(content: Path, certs: str, tmp_path: Path, mcp_status: None):
+    app = make_hub(content, certs, tmp_path, FakeLauncher(answering()))
+    with TestClient(app) as local:
+        listed(local)
+        wrong = call(app, "schedule_task", **WEEKLY, servers=["Gmail"])  # its label, not its name
+        assert wrong.is_error and "'garmin', 'claude.ai Gmail'" in wrong.content[0].text
+        task = call(app, "schedule_task", **WEEKLY, servers=["claude.ai Gmail"]).structured_content
+        assert (task["servers"], task["read_only"]) == (["claude.ai Gmail"], True)
+        changed = call(app, "change_scheduled_task", task=task["id"], servers=["garmin"], read_only=False).structured_content
+        assert (changed["servers"], changed["read_only"]) == (["garmin"], False)
+        assert call(app, "change_scheduled_task", task=task["id"], servers=[]).structured_content["servers"] == []
 
 
 def test_without_agents_there_are_no_tools_for_tasks(tmp_path: Path):

@@ -142,7 +142,8 @@ describe("made offline, sent later", () => {
 
   test("a new thread that goes on from an answer elsewhere: sent with which answer", async () => {
     down();
-    const origin = { page: "q", thread: "t0", comment: "c0", run: "r0", title: "Q", said: "An answer.", model: null, effort: null };
+    const ran = { model: null, effort: null, read_only: false };
+    const origin = { page: "q", thread: "t0", comment: "c0", run: "r0", title: "Q", said: "An answer.", ...ran };
     const thread = await startThread("p", "On from there", null, null, origin);
     expect(thread.origin).toEqual(origin); // shown so at once
     const [[, op]] = await kept.queued();

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
-from pagefellow.agents.program import UnknownChoice
+from pagefellow.agents.program import BadServer, UnknownChoice
 from pagefellow.agents.schedules import BadSchedule, ScheduleNotFound
 from pagefellow.agents.schemas import ScheduledTask
 from pagefellow.tooling import READS, REPLACES, WRITES, agent_of, page_path
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from pagefellow.agents.runs import AgentRuns
 
-REFUSALS = (BadSchedule, ScheduleNotFound, UnknownChoice)
+REFUSALS = (BadSchedule, ScheduleNotFound, UnknownChoice, BadServer)
 
 
 def refusing(tool: Callable) -> Callable:
@@ -47,6 +47,13 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
         default = runs.defaults()["person"]
         return runs.program.choice(model or default.model, effort or default.effort)
 
+    def known(servers: list[str] | None) -> list[str] | None:
+        """The servers an agent names, refused if one isn't the person's: a name it got wrong would give the task nothing."""
+        there = [server.name for server in runs.servers()]
+        if servers and there and (wrong := [name for name in servers if name not in there]):
+            raise BadSchedule(f"The person has no MCP server {', '.join(map(repr, wrong))}: theirs are {', '.join(map(repr, there))}")
+        return servers
+
     @tool(WRITES)
     @refusing
     def schedule_task(
@@ -59,6 +66,8 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
         timezone: str = "",
         model: str = "",
         effort: str = "",
+        servers: list[str] | None = None,
+        read_only: bool = True,
     ) -> ScheduledTask:
         """Sets up a scheduled task: an agent run that comes by itself, again and again (`cron`) or
         once (`at`). Use it when the person asks for something done later or regularly: a daily digest,
@@ -74,8 +83,11 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
         09:00), `30 7 * * 1-5` (weekdays at 07:30), `0 8 1 * *` (the 1st of each month); at most once
         an hour. `at`: a local time, e.g. `2026-12-18T15:00`. `timezone`: an IANA name (the
         machine's if not given). `model` and `effort`: what each run runs with (the person's default
-        then, if not given). `name`: a few words. Say back to the person when it comes due (`when`,
-        `next`) and where its answers will be."""
+        then, if not given). `servers`: which of the person's MCP servers each run gets, by name (their
+        mail, calendar, …; the person's default's if not given, usually none): only those the task needs
+        and the person agreed to. With `read_only` (unless false) it can't send, change or delete
+        anything there: false only when the person wants the task to. `name`: a few words. Say back to
+        the person when it comes due (`when`, `next`), where its answers will be, and what it can reach."""
         made = schedules.add(
             name,
             prompt,
@@ -85,6 +97,8 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
             at=at or None,
             timezone=timezone or None,
             choice=choice(model, effort),
+            servers=known(servers),
+            read_only=read_only,
         )
         return schedules.sent(made)
 
@@ -92,8 +106,9 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
     @refusing
     def list_scheduled_tasks() -> list[ScheduledTask]:
         """The person's scheduled tasks: what each asks, when it comes due (`when` in words, `next`
-        and `last` in UTC), whether it's paused, its page, and how its last run went (`last_status`,
-        and `last_thread`, its thread on the page)."""
+        and `last` in UTC), whether it's paused, its page, which of the person's MCP servers its runs get
+        (`servers`; null: the person's default's) and whether only to read with (`read_only`), and how its
+        last run went (`last_status`, and `last_thread`, its thread on the page)."""
         return [schedules.sent(task) for task in schedules.all()]
 
     @tool(WRITES)
@@ -109,10 +124,13 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
         model: str | None = None,
         effort: str | None = None,
         paused: bool | None = None,
+        servers: list[str] | None = None,
+        read_only: bool | None = None,
     ) -> ScheduledTask:
         """Changes a scheduled task (`task`: its id, from list_scheduled_tasks): only what's given; a new `cron`
-        or `at` replaces the other (as in schedule_task). `paused`: true stops it coming due until it's
-        resumed (false). Only when the person asks: a task's own run doesn't change its task."""
+        or `at` replaces the other, and new `servers` the ones it had (`[]`: none), as in schedule_task.
+        `paused`: true stops it coming due until it's resumed (false). Only when the person asks: a task's
+        own run doesn't change its task."""
         changed = schedules.change(
             task,
             name=name,
@@ -123,6 +141,8 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
             timezone=timezone or None,
             choice=choice(model or "", effort or ""),
             paused=paused,
+            servers=known(servers),
+            read_only=read_only,
         )
         return schedules.sent(changed)
 

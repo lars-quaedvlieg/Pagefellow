@@ -34,9 +34,11 @@ The first public version.
 - Optional: `@agent` in comments, run by Claude Code on the machine (`PAGEFELLOW_AGENTS`), or by another program
   through a small interface (`PAGEFELLOW_AGENT_PROGRAM`). Asking again while it works steers the agent at work,
   also after its answer while a job it left running goes on: one agent per branch. The person's MCP servers are
-  off unless an ask switches them on (the comment box's menu, or a default in Settings), to save tokens.
+  off unless an ask switches them on (the comment box's menu, or a default in Settings), to save tokens; "Read only"
+  leaves out their tools that send, change or delete.
 - Scheduled tasks: asks of `@agent` that come by themselves, once or on a cron schedule, each in a new thread
-  on its page; set up by asking an agent (its MCP tools), listed in "Scheduled".
+  on its page; set up by asking an agent (its MCP tools), listed in "Scheduled". Each can have MCP servers of its
+  own, only to read with unless the person says otherwise.
 - Optional: a sign-in, to open Pagefellow to other devices and share pages and folders with guests, each
   share with its own settings (`PAGEFELLOW_SIGNIN`; Cloudflare Access ships, and the interface takes others).
 - Optional: voice recordings written down by speech models on the machine, and written up by Claude

@@ -107,7 +107,9 @@ read like any Claude Code session.
 **Scheduled tasks** are asks that come by themselves, once or again and again: "@agent every Monday at 9,
 look through the week's changes and tidy up". The agent sets the task up, and each time it comes due a new
 thread on its page asks an agent, whose answer shows in your inbox. "Scheduled", in the sidebar, lists them,
-and runs, pauses or deletes one. Only the hub with `PAGEFELLOW_AGENTS=run` makes them come due; times are in
+and runs, pauses or deletes one. A task can have some of your MCP servers of its own (your mail or calendar, say),
+switched on there or by the agent that sets it up; unless you say otherwise it can only read with them, as nobody
+watches it work. Only the hub with `PAGEFELLOW_AGENTS=run` makes them come due; times are in
 the machine's time zone unless a task says its own.
 
 **Another program** (Codex, say, or a loop over a model's API) is a class that gives a command line and reads

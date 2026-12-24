@@ -43,6 +43,13 @@ test("a choice says the MCP servers it gives an ask by their labels, and two cho
   expect(describeChoice({ ...opus, servers: ["gone"] }, servers)).toBe("Opus 5.6 · xhigh · gone"); // no longer listed: its name
   expect(sameChoice({ ...opus, servers: ["a", "b"] }, { ...opus, servers: ["b", "a"] })).toBe(true);
   expect(sameChoice({ ...opus, servers: ["a"] }, { ...opus, servers: [] })).toBe(false);
+  // Only to read with them is another choice, and said; with no servers there's nothing to say.
+  const reading = { ...opus, servers: ["claude.ai Gmail"], read_only: true };
+  expect(describeChoice(reading, servers)).toBe("Opus 5.6 · xhigh · Gmail, read only");
+  expect(describeChoice({ ...reading, servers: [] }, servers)).toBe("Opus 5.6 · xhigh");
+  expect(sameChoice(reading, { ...reading, read_only: false })).toBe(false);
+  expect(sameChoice({ ...reading, read_only: false }, { ...opus, servers: ["claude.ai Gmail"] })).toBe(true); // not said: no
+  expect(withServers({ ...opus, servers: null }, reading)).toEqual(reading);
   // An ask from before servers could be chosen says none: a follow-up starts from the default's, as Pagefellow does.
   expect(withServers({ ...opus, servers: null }, { ...opus, servers: ["garmin"] }).servers).toEqual(["garmin"]);
   expect(withServers({ ...opus, servers: [] }, { ...opus, servers: ["garmin"] }).servers).toEqual([]);

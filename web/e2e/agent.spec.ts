@@ -178,11 +178,15 @@ test("the person's MCP servers are off unless switched on: for one ask in its me
     await page.getByRole("button", { name: "Model and effort for this ask: Opus 5.6, xhigh" }).click();
     await expect(page.getByText("needs-auth")).toBeVisible(); // what Claude Code said of it, beside it
     await expect(page.getByRole("switch", { name: "Gmail (claude.ai)" })).not.toBeChecked();
+    await expect(page.getByRole("switch", { name: "Read only" })).toHaveCount(0); // nothing to read with yet
     await page.getByRole("switch", { name: "garmin (this machine)" }).click();
+    await page.getByRole("switch", { name: "Read only" }).click();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Model and effort for this ask: Opus 5.6, xhigh, with garmin" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Model and effort for this ask: Opus 5.6, xhigh, with garmin, read only" }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Comment", exact: true }).click();
-    await expect(page.getByLabel("Agent: Queued")).toContainText("Opus 5.6 · xhigh · garmin"); // the run says what it got
+    await expect(page.getByLabel("Agent: Queued")).toContainText("Opus 5.6 · xhigh · garmin, read only"); // the run says what it got
 
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Your asks: MCP servers, None" }).click();
@@ -191,6 +195,28 @@ test("the person's MCP servers are off unless switched on: for one ask in its me
       .poll(async () => (await (await page.request.get("/api/agent-settings")).json()).person.servers)
       .toEqual(["claude.ai Gmail"]);
     await expect(page.getByRole("button", { name: "Your asks: MCP servers, Gmail" })).toBeVisible();
+
+    // A scheduled task has its own (here, not in schedules.spec.ts: the list is one file for the whole hub).
+    const task = { name: "Morning mail", prompt: "Who wrote?", page: "notes/asks/a-servers", cron: "0 6 * * *", timezone: "Europe/London" };
+    const answer = await page.request.post("/api/schedules", { data: task });
+    expect(answer.status()).toBe(201);
+    const made = await answer.json();
+    const kept = async () => {
+      const tasks: { id: string }[] = await (await page.request.get("/api/schedules")).json();
+      return tasks.find((each) => each.id === made.id);
+    };
+    await page.goto("/.scheduled");
+    const card = page.getByRole("listitem", { name: "Morning mail" });
+    await card.getByRole("button", { name: "Morning mail: MCP servers, Your default's" }).click();
+    await page.getByRole("switch", { name: "garmin (this machine)" }).click();
+    await page.getByRole("switch", { name: "Gmail (claude.ai)" }).click(); // at once: goes on from the first
+    await expect.poll(kept).toMatchObject({ servers: ["claude.ai Gmail", "garmin"], read_only: true });
+    await expect(page.getByRole("switch", { name: "Read only" })).toBeChecked(); // unless the person says otherwise
+    await page.getByRole("switch", { name: "Read only" }).click();
+    await expect.poll(kept).toMatchObject({ servers: ["claude.ai Gmail", "garmin"], read_only: false });
+    await page.keyboard.press("Escape");
+    await expect(card.getByRole("button", { name: "Morning mail: MCP servers, Gmail +1", exact: true })).toBeVisible();
+    await page.request.delete(`/api/schedules/${made.id}`);
   } finally {
     rmSync(listed, { force: true });
     await page.request.put("/api/agent-settings", { data: defaults });

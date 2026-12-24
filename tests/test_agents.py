@@ -190,7 +190,12 @@ def test_another_program_runs_the_asks_and_pagefellow_does_the_rest(content: Pat
     with TestClient(make_hub(content, certs, tmp_path, launcher, Echo())) as local:
         settings = local.get("/api/agent-settings").json()
         assert (settings["models"], settings["efforts"]) == ([{"id": "echo-1", "label": "Echo 1"}], ["low"])
-        assert settings["person"] == {"model": "echo-1", "effort": "low", "servers": None}  # it doesn't say: asks get them all
+        assert settings["person"] == {
+            "model": "echo-1",
+            "effort": "low",
+            "servers": None,
+            "read_only": False,
+        }  # it doesn't say: asks get them all
         assert settings["terminal"] is None  # nothing to go on with in a terminal: the app offers none
         claudes = {"model": "claude-opus-5-6", "effort": "low"}
         assert local.post(comments_url(), json={"body": "@agent go", "agent": claudes}).status_code == 422  # not this program's

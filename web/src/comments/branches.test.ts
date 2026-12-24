@@ -21,6 +21,7 @@ const run = (id: string, comment: string, model: string): AgentRun => ({
   status: "answered",
   activity: "",
   fresh: false,
+  read_only: false,
   model,
   effort: "high",
   session: `s-${id}`,

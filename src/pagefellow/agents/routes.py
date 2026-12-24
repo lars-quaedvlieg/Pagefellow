@@ -33,7 +33,7 @@ ERROR_HANDLERS = {
 
 def choice_of(choice: Choice) -> schemas.AgentChoice:
     servers = list(choice.servers) if choice.servers is not None else None
-    return schemas.AgentChoice(model=choice.model, effort=choice.effort, servers=servers)
+    return schemas.AgentChoice(model=choice.model, effort=choice.effort, servers=servers, read_only=choice.read_only)
 
 
 def settings_of(runs: "AgentRuns", defaults: dict[Asker, Choice] | None = None, *, guests: bool = False) -> schemas.AgentSettings:
@@ -42,7 +42,7 @@ def settings_of(runs: "AgentRuns", defaults: dict[Asker, Choice] | None = None, 
     defaults = defaults or runs.defaults()
     person, guest, helper = (choice_of(defaults[who]) for who in ("person", "guest", "helper"))
     if guests:
-        person, guest, helper = (c.model_copy(update={"servers": None}) for c in (person, guest, helper))
+        person, guest, helper = (c.model_copy(update={"servers": None, "read_only": False}) for c in (person, guest, helper))
     models = [schemas.AgentModel(id=id_, label=label) for id_, label in program.models.items()]
     listed = None if guests else runs.servers_listed()
     return schemas.AgentSettings(
@@ -75,8 +75,8 @@ def router(runs: "AgentRuns") -> APIRouter:
 
     @api.put("/agent-settings", response_model=schemas.AgentSettings)
     def set_agent_settings(new: schemas.AgentSettingsChange):
-        person, guest = (runs.program.choice(c.model, c.effort, c.servers) for c in (new.person, new.guest))
-        helper = runs.program.choice(new.helper.model, new.helper.effort, new.helper.servers) if new.helper else None
+        choice = lambda c: runs.program.choice(c.model, c.effort, c.servers, c.read_only)
+        person, guest, helper = choice(new.person), choice(new.guest), choice(new.helper) if new.helper else None
         if new.after_limit is not None:
             runs.set_after_limit(new.after_limit)
         return settings_of(runs, runs.set_defaults(person, guest, helper))
@@ -133,7 +133,7 @@ def router(runs: "AgentRuns") -> APIRouter:
     # tools (`pagefellow.agents.tools`).
 
     tasks = runs.schedules
-    chosen = lambda agent: runs.program.choice(agent.model, agent.effort) if agent else None  # a task's servers: the person's default's
+    chosen = lambda agent: runs.program.choice(agent.model, agent.effort) if agent else None  # its servers are given beside it
 
     @api.get("/schedules", response_model=list[schemas.ScheduledTask])
     def list_schedules():
@@ -141,8 +141,8 @@ def router(runs: "AgentRuns") -> APIRouter:
 
     @api.post("/schedules", response_model=schemas.ScheduledTask, status_code=201)
     def add_schedule(new: schemas.NewScheduledTask):
-        made = tasks.add(new.name, new.prompt, new.page, runs.person.name, new.cron, new.at, new.timezone, chosen(new.agent))
-        return tasks.sent(made)
+        given = new.model_dump(exclude={"agent"})
+        return tasks.sent(tasks.add(**given, made_by=runs.person.name, choice=chosen(new.agent)))
 
     @api.patch("/schedules/{task}", response_model=schemas.ScheduledTask)
     def change_schedule(task: str, change: schemas.ScheduledTaskChange):

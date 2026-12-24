@@ -1,4 +1,4 @@
-import type { AgentAsk, AgentChoice, AgentRun, Comment, Thread } from "@/api";
+import type { AgentAsk, AgentChoice, AgentRun, Comment, Thread, ThreadOrigin } from "@/api";
 import { pathTo } from "@/comments/branches";
 
 // A thread's asks of @agent: how far they are as Pagefellow tells of it, and what they mean for its
@@ -73,12 +73,22 @@ export function choiceAt(thread: Thread, id: string): AgentChoice | null {
   for (let at = path.length - 1; at >= 0; at--) {
     const comment = path[at];
     const run = runs.find((r) => r.id === comment.run) ?? runs.filter((r) => r.comment === comment.id).at(-1);
-    if (run?.model && run.effort) return { model: run.model, effort: run.effort, servers: run.servers ?? null };
+    if (run?.model && run.effort) return ranWith(run.model, run.effort, run);
   }
   // Nothing asked here yet: what the answer in another thread it goes on from ran with.
-  const origin = thread.origin;
-  return origin?.model && origin.effort ? { model: origin.model, effort: origin.effort, servers: origin.servers ?? null } : null;
+  return thread.origin ? ranBefore(thread.origin) : null;
 }
+
+/** What the answer a thread goes on from ran with (null: not known). */
+export const ranBefore = (origin: ThreadOrigin): AgentChoice | null =>
+  origin.model && origin.effort ? ranWith(origin.model, origin.effort, origin) : null;
+
+const ranWith = (model: string, effort: AgentChoice["effort"], { servers, read_only }: Pick<AgentChoice, "servers" | "read_only">) => ({
+  model,
+  effort,
+  servers: servers ?? null,
+  read_only: !!read_only,
+});
 
 /**
  * The run whose answer `id` is (answered, with a conversation to go on from), as Pagefellow finds it

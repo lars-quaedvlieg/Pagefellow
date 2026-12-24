@@ -21,6 +21,7 @@ const run = (id: string, comment: string, model: string): AgentRun => ({
   status: "answered",
   activity: "",
   fresh: false,
+  read_only: false,
   model,
   effort: "high",
   session: `s-${id}`,
@@ -99,14 +100,16 @@ it("an agent may go on after its answer: waiting for a job it left running, or a
 
 it("an ask runs with what the answer it follows ran with, its MCP servers too", () => {
   // Runs from before servers could be chosen say none (null): what the ask then gets is the default's (`withServers`).
-  expect(choiceAt(tree, "ans2")).toEqual({ model: "claude-sonnet-5-5", effort: "high", servers: null });
-  expect(choiceAt(tree, "ans1")).toEqual({ model: "claude-opus-5-6", effort: "high", servers: null }); // a branch from step one
-  expect(choiceAt(tree, "ask1")).toEqual({ model: "claude-opus-5-6", effort: "high", servers: null }); // its own ask, answered or not
-  const withMail = { ...tree, runs: tree.runs!.map((r) => (r.id === "r2" ? { ...r, servers: ["claude.ai Gmail"] } : r)) };
-  expect(choiceAt(withMail, "ans2")?.servers).toEqual(["claude.ai Gmail"]);
+  expect(choiceAt(tree, "ans2")).toEqual({ model: "claude-sonnet-5-5", effort: "high", servers: null, read_only: false });
+  expect(choiceAt(tree, "ans1")).toEqual({ model: "claude-opus-5-6", effort: "high", servers: null, read_only: false }); // a branch from step one
+  expect(choiceAt(tree, "ask1")).toEqual({ model: "claude-opus-5-6", effort: "high", servers: null, read_only: false }); // its own ask, answered or not
+  const mail = { servers: ["claude.ai Gmail"], read_only: true };
+  const withMail = { ...tree, runs: tree.runs!.map((r) => (r.id === "r2" ? { ...r, ...mail } : r)) };
+  expect(choiceAt(withMail, "ans2")).toMatchObject(mail); // and still only to read with
   expect(choiceAt({ ...tree, runs: [] }, "ans2")).toBeNull(); // nothing asked of an agent above it
-  const origin = { page: "p", thread: "t0", comment: "c0", run: "r0", model: "claude-haiku-5-5", effort: "low" as const, servers: [] };
-  expect(choiceAt({ ...tree, runs: [], origin }, "ans2")).toEqual({ model: "claude-haiku-5-5", effort: "low", servers: [] }); // where it goes on from
+  const ran = { model: "claude-haiku-5-5", effort: "low" as const, servers: ["garmin"], read_only: true };
+  const origin = { page: "p", thread: "t0", comment: "c0", run: "r0", ...ran };
+  expect(choiceAt({ ...tree, runs: [], origin }, "ans2")).toEqual(ran); // where it goes on from
 });
 
 it("an answer can be continued elsewhere if its run answered with a conversation", () => {

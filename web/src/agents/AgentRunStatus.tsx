@@ -119,7 +119,7 @@ export function AgentRunStatus({ run, onAction, atEnd }: Props) {
             {took ? ` · ${minutesOf(took)}` : ""}
             {run.model &&
               run.effort &&
-              ` · ${describeChoice({ model: run.model, effort: run.effort, servers: run.servers }, settings?.servers)}`}
+              ` · ${describeChoice({ model: run.model, effort: run.effort, servers: run.servers, read_only: run.read_only }, settings?.servers)}`}
           </span>
         ) : null}
         {run.lead && (

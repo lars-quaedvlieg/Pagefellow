@@ -90,6 +90,11 @@ SERVERS = (
     "Of the person's MCP servers, this ask has {on}{off}. If you need one that's off, say so in your answer: the person "
     "switches it on in the agent menu of the comment box and asks again (or for every ask, in Settings → Agents)."
 )
+# An ask that may only read with them (2026-12-24): their other tools are missing, or refused, and it shouldn't go round that.
+ONLY_READS = (
+    " It may only read with them: their tools that send, change or delete anything are off, on purpose, so don't do that "
+    "another way either. If it's needed, say so in your answer."
+)
 
 GUESTS_SERVERS = (  # a guest neither sees the person's servers nor switches them on: not theirs to know
     "A guest asked: of the person's MCP servers, this ask has {on}; the rest are off, and which ones guests' asks get "
@@ -123,12 +128,14 @@ def helper_ended(page: str, thread: str, asked: str, ended: str) -> str:
     return HELPER_ENDED.format(page=page, thread=thread, asked=asked, ended=ended)
 
 
-def servers(on: list[str], off: list[str], guest: bool = False) -> str:
-    """What a run is told of the person's MCP servers: those it has, and those switched off (not named to a guest's)."""
+def servers(on: list[str], off: list[str], guest: bool = False, read_only: bool = False) -> str:
+    """What a run is told of the person's MCP servers: those it has, and those switched off (not named to a guest's),
+    and whether it may only read with them."""
     has = ", ".join(f"`{name}`" for name in on) if on else "none (only Pagefellow's)"
+    only = ONLY_READS if on and read_only else ""
     if guest:
-        return GUESTS_SERVERS.format(on=has)
-    return SERVERS.format(on=has, off=f"; switched off: {', '.join(f'`{name}`' for name in off)}" if off else "")
+        return GUESTS_SERVERS.format(on=has) + only
+    return SERVERS.format(on=has, off=f"; switched off: {', '.join(f'`{name}`' for name in off)}" if off else "") + only
 
 
 def carry_on(page: str, thread: str, when: str) -> str:

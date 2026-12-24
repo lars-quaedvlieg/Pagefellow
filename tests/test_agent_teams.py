@@ -21,6 +21,7 @@ from test_agent_runs import (
     lines_of,
     listed,
     make_hub,
+    may_call,
     replay,
     result,
     runs_on,
@@ -103,7 +104,8 @@ def test_with_going_on_turned_off_it_waits_until_the_person_says_go_on(content: 
     launcher = FakeLauncher(lambda run, command: None)
     with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
         settings = local.get("/api/agent-settings").json()
-        assert settings["after_limit"] is True and settings["helper"] == {"model": "claude-sonnet-5-5", "effort": "medium", "servers": []}
+        helper = {"model": "claude-sonnet-5-5", "effort": "medium", "servers": [], "read_only": False}
+        assert settings["after_limit"] is True and settings["helper"] == helper
         changed = local.put("/api/agent-settings", json={"person": settings["person"], "guest": settings["guest"], "after_limit": False})
         assert changed.json()["after_limit"] is False and changed.json()["helper"] == settings["helper"]  # not given: as it was
         local.post(comments_url(), json={"body": "@agent build the page"})
@@ -188,10 +190,18 @@ def test_a_helper_of_a_guests_ask_gets_no_more_of_the_persons_servers_than_guest
         wait_for(lambda: len(launcher.started) == 3)
         asked = mcp(local, "add_comment", {"page": FOURIER, "body": "@agent check it too"}, key_of(launcher.started[2]))
         wait_for(lambda: len(launcher.started) == 4)
+        reading = {**quick, "servers": ["claude.ai Gmail"], "read_only": True}
+        local.post(comments_url(), json={"body": "@agent who wrote?", "agent": reading})
+        wait_for(lambda: len(launcher.started) == 5)
+        mcp(local, "add_comment", {"page": FOURIER, "body": "@agent rename my run"}, key_of(launcher.started[4]))
+        wait_for(lambda: len(launcher.started) == 6)
         launcher.running.clear()
-    _, guests_helper, _, persons_helper = launcher.started
+    _, guests_helper, _, persons_helper, _, readers_helper = launcher.started
     assert left_out(guests_helper["command"]) == EVERY_ONE  # the guests' default, not the helpers'
     assert left_out(persons_helper["command"]) == (["mcp__claude_ai_Gmail"], True)  # the helpers' default: Garmin
+    assert may_call(persons_helper["command"], "mcp__garmin__set_name")
+    assert may_call(readers_helper["command"], "mcp__garmin__get_sleep")  # the helpers' default too …
+    assert not may_call(readers_helper["command"], "mcp__garmin__set_name")  # … but no more than the agent that asked it may do
 
 
 def asked_thread(local: TestClient, run: dict) -> str:

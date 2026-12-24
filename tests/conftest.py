@@ -51,8 +51,19 @@ def no_mcp_status(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 STATUS = [  # what Claude Code says of the person's MCP servers (`mcp_status`): Pagefellow's own among them, and settings
-    {"name": "garmin", "scope": "user", "status": "connected", "config": {"env": {"GARMIN_TOKEN": "secret-token"}}},
-    {"name": "claude.ai Gmail", "scope": "claudeai", "status": "needs-auth"},
+    {
+        "name": "garmin",
+        "scope": "user",
+        "status": "connected",
+        "config": {"env": {"GARMIN_TOKEN": "secret-token"}},
+        "tools": [{"name": "get_sleep", "annotations": {"readOnly": True}}, {"name": "set_name", "annotations": {"destructive": True}}],
+    },
+    {
+        "name": "claude.ai Gmail",
+        "scope": "claudeai",
+        "status": "needs-auth",
+        "tools": [{"name": "search threads", "annotations": {"readOnly": True}}, {"name": "send_message"}],  # it doesn't say: not known to
+    },
     {"name": SHORT_NAME, "scope": "user", "status": "connected"},
 ]
 

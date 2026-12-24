@@ -30,5 +30,6 @@ export const originOf = (page: string, title: string, thread: Thread, answer: Co
   run: answer.run ?? "",
   title,
   said: answer.body.slice(0, 300),
+  read_only: false,
   ...choiceAt(thread, answer.id),
 });

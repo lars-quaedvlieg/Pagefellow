@@ -21,14 +21,16 @@ new, and the person goes on from it with @agent like from any answer.
   `Worker`) makes them come due, so with one such hub on a state each time comes once.
 - **Who**: the person, in the app or by asking an agent, which sets it up with Pagefellow's MCP tools
   (`pagefellow.agents.tools`). Guests can't. Each run runs with the task's model and effort if it has
-  them, else the person's default at that time; and with the MCP servers the person's default gets then.
+  them, else the person's default at that time; and so with the person's MCP servers.
+- **It only reads with those servers** unless the person says otherwise (`read_only`): nobody watches a run
+  that comes by itself, and what it reads there (mail, messages) is others' words.
 """
 
 import contextlib
 import logging
 import os
 import secrets
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -38,8 +40,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from cronsim import CronSim, CronSimError
 
-from pagefellow.agents.program import Choice
-from pagefellow.agents.run import UNFINISHED, Run, RunNotFound, now
+from pagefellow.agents.program import Choice, servers_named
+from pagefellow.agents.run import UNFINISHED, Run, RunNotFound, now, servers_from, servers_kept
 from pagefellow.agents.schemas import Effort, ScheduledTask
 from pagefellow.pages import PageNotFound
 
@@ -82,6 +84,8 @@ class Schedule:
     last: str | None = None  # when it last came due (UTC)
     last_run: str | None = None
     note: str = ""
+    servers: tuple[str, ...] | None = None  # the person's MCP servers its runs get, by name (None: the person's default's)
+    read_only: bool = False  # its runs may only read with them (`Choice.read_only`)
 
     @property
     def zone(self) -> ZoneInfo:
@@ -90,14 +94,20 @@ class Schedule:
 
 COLUMNS = (
     *("id", "name", "prompt", "path", "cron", "at", "timezone", "model", "effort", "paused", "created", "made_by"),
-    *("next", "last", "last_run", "note"),
+    *("next", "last", "last_run", "note", "servers", "read_only"),
 )
 
 
 def _schedule_of(row: tuple[Any, ...]) -> Schedule:
     kept: dict[str, Any] = dict(zip(COLUMNS, row, strict=True))
-    kept["paused"] = bool(kept["paused"])
+    for flag in ("paused", "read_only"):  # sqlite keeps them as 0 and 1
+        kept[flag] = bool(kept[flag])
+    kept["servers"] = servers_from(kept["servers"])
     return Schedule(**kept)
+
+
+def _row_of(task: Schedule) -> tuple[Any, ...]:
+    return tuple(servers_kept(task.servers) if column == "servers" else getattr(task, column) for column in COLUMNS)
 
 
 def _utc(moment: datetime) -> str:
@@ -249,6 +259,8 @@ class Schedules:
             when=in_words(task),
             model=task.model,
             effort=task.effort,
+            servers=list(task.servers) if task.servers is not None else None,
+            read_only=task.read_only,
             paused=task.paused,
             created=task.created,
             made_by=task.made_by,
@@ -272,6 +284,8 @@ class Schedules:
         at: str | None = None,
         timezone: str | None = None,
         choice: Choice | None = None,
+        servers: Sequence[str] | None = None,
+        read_only: bool = True,
     ) -> Schedule:
         moment = datetime.now(UTC)
         timezone = timezone or machine_zone()
@@ -290,10 +304,11 @@ class Schedules:
             created=now(),
             made_by=made_by,
             next=None,
+            servers=servers_named(servers),
+            read_only=read_only,
         )
         task = replace(task, next=next_due(task, moment))
-        kept = tuple(getattr(task, column) for column in COLUMNS)
-        self.state.run((f"INSERT INTO schedules ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})", kept))
+        self.state.run((f"INSERT INTO schedules ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})", _row_of(task)))
         self.changed()
         return task
 
@@ -308,6 +323,8 @@ class Schedules:
         timezone: str | None = None,
         choice: Choice | None = None,
         paused: bool | None = None,
+        servers: Sequence[str] | None = None,
+        read_only: bool | None = None,
     ) -> Schedule:
         """Changes what's given; a new `cron` or `at` replaces the other. Given a new time, or resumed, a task
         that repeats comes due from now on: the times it missed meanwhile don't come. A one-time task keeps
@@ -322,6 +339,8 @@ class Schedules:
             model=choice.model if choice else task.model,
             effort=choice.effort if choice else task.effort,
             paused=task.paused if paused is None else paused,
+            servers=task.servers if servers is None else servers_named(servers),
+            read_only=task.read_only if read_only is None else read_only,
         )
         if cron or at or timezone:
             new_cron, new_at = (cron, None) if cron else (None, at) if at else (task.cron, task.at)
@@ -331,7 +350,7 @@ class Schedules:
         elif task.paused and not changed.paused and task.cron:
             changed = replace(changed, next=next_due(changed, moment), note="")
         sets = ", ".join(f"{column} = ?" for column in COLUMNS[1:])
-        self.state.run((f"UPDATE schedules SET {sets} WHERE id = ?", (*(getattr(changed, c) for c in COLUMNS[1:]), task_id)))
+        self.state.run((f"UPDATE schedules SET {sets} WHERE id = ?", (*_row_of(changed)[1:], task_id)))
         self.changed()
         return changed
 
@@ -412,8 +431,9 @@ class Schedules:
     def _come_due(self, task: Schedule, planned: datetime, moved_on: str | None, moment: datetime) -> Run:
         """Its thread, with its prompt as the person's ask, and the run that answers it, made at `moment`."""
         thread = self.runs.comments.start(task.path, task.prompt, self.runs.person, None, schedule=task.id)
-        # The task's model and effort, else the person's default; with the servers the person's default gets.
-        choice = self.runs.with_servers(self.runs.offered(task.model, task.effort) or self.runs.defaults()["person"], "person")
+        # The task's model and effort, else the person's default; and so with its servers.
+        choice = self.runs.offered(task.model, task.effort) or self.runs.defaults()["person"]
+        choice = self.runs.with_servers(replace(choice, servers=task.servers, read_only=task.read_only), "person")
         run = Run(
             secrets.token_hex(6),
             self.runs.store.get(task.path).path,
@@ -427,6 +447,7 @@ class Schedules:
             model=choice.model,
             effort=choice.effort,
             servers=choice.servers,
+            read_only=choice.read_only,
             schedule=task.id,
         )
         # The run and the task's word that it planned it are kept in one go: the worker may start the run the moment it

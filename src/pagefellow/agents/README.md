@@ -286,10 +286,20 @@ Why it's built this way, and what was weighed (the rest are in
   resumes the same conversation (tested: the cache is kept; switching all on costs once what they add,
   ~9k). The agent's prompt says which are on and which off, so it can say what to switch on.
   **Guests** neither see nor choose servers: their asks, and the helpers those ask, get the guests'
-  default, and their agent isn't told the others' names. Scheduled tasks take the person's default.
+  default, and their agent isn't told the others' names. A scheduled task has its own (below).
   **Alternative:** `--strict-mcp-config` with the chosen ones too. **Why not:** it drops every claude.ai
   connector, chosen or not. **Alternative:** a default per page (Garmin on Health). **Why not yet:** the
   person chose a default in Settings; per page may come later.
+- **Only to read with them** (2026-12-24, the person's ask, for a morning digest of their mail and messages): "Read only",
+  under the servers' switches, is part of the choice too (`Choice.read_only`): the ask gets only the tools its servers
+  say read (MCP's `readOnlyHint`, listed with the servers: `Server.reads`). The others are denied by name, so the agent
+  isn't told of them, and a hook refuses any MCP tool not known to read, so one a server added since the last listing is
+  refused too (`claude/servers.py`, tested with the real Claude Code, its own helpers included). A server that doesn't
+  connect at a listing keeps the tools it had. A follow-up keeps it, until the person switches it off for that ask; a
+  helper may do no more than the agent that asked it. Pagefellow's own tools aren't limited: that's where the answer goes.
+  It's no lock: the agent still has a shell on the machine. It stops a mail or a message the agent reads from talking it into sending
+  one. **Alternative:** a rule per tool in the person's `~/.claude/settings.json`. **Why not:** it holds for every ask,
+  also the one where they do want a mail sent.
 - **Every ask runs with full access** (the person's call; guests' too since 2026-12-08): Claude Code headless (`claude -p`,
   permission checks off) in `~`, with the MCP servers the ask has switched on (above); Pagefellow's is pointed at the hub that runs
   it, naming the agent "Agent" (`X-Pagefellow-Agent`), so its page changes are attributed and merged like
@@ -348,6 +358,12 @@ is a prompt, when it comes due, and a page (`agents/schedules.py`, table `schedu
   digest every weekday at 8am", it wrote a cron expression, a prompt that stands alone and the page.
   **Alternative:** a form in the app (name, prompt, a picker for when): not built yet; asking is how
   this hub's person works, and the agent writes a better prompt than a form gets.
+- **Its own MCP servers, only to read with unless the person says otherwise** (2026-12-24, the person's ask): until then
+  a task got the person's default ones, so one that reads the mail meant every ask got the mail. Now a task says which
+  (`schedules.servers`; none said: the default's), chosen on its card in the Scheduled view, or by the agent that sets it
+  up (`schedule_task`'s `servers`, by name: a name that isn't the person's is refused). A new task only reads with them
+  (`read_only`): nobody watches a run that comes by itself, and mail and messages are others' words. Tasks from
+  before keep what they had.
 - **When: cron, in a time zone, or once** (`cronsim`, which knows summer time and says an expression in
   words: "At 09:00 on Monday"). The machine's zone unless a task names one (an IANA name). At most once
   an hour: each time is a whole agent run on the person's plan.

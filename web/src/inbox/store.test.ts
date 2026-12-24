@@ -14,6 +14,7 @@ const run = (activity: string): AgentRun => ({
   status: "running",
   activity,
   fresh: false,
+  read_only: false,
   model: null,
   effort: null,
   session: null,

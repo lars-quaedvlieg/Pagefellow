@@ -1,5 +1,13 @@
 import { useSyncExternalStore } from "react";
-import { type AgentChoice, type AgentSettings, getAgentSettings, type Me, type Schemas, setAgentDefaults } from "@/api";
+import {
+  type AgentChoice,
+  type AgentDefaultsChange,
+  type AgentSettings,
+  getAgentSettings,
+  type Me,
+  type Schemas,
+  setAgentDefaults,
+} from "@/api";
 
 // Asking @agent in a comment (`pagefellow.agents`): who may, whether a comment does, and what the ask runs
 // with (one of the agent program's models, an effort, and which of the person's MCP servers it gets).
@@ -42,7 +50,7 @@ export function useAgentSettings(agents = true): AgentSettings | null {
 }
 
 /** Changes the defaults, for every box. Needs a connection: throws without one. */
-export async function saveAgentDefaults(defaults: Schemas["AgentSettingsChange"]) {
+export async function saveAgentDefaults(defaults: AgentDefaultsChange) {
   settings = await setAgentDefaults(defaults);
   listeners.forEach((listener) => listener());
 }
@@ -54,7 +62,7 @@ export function modelLabel(model: string): string {
 }
 
 /** The servers a choice gives an ask, as the person reads them: "Gmail", "Gmail +1"; "" for none (or not said). */
-export function describeServers(choice: AgentChoice, servers: AgentServer[] = []): string {
+export function describeServers(choice: Pick<AgentChoice, "servers">, servers: AgentServer[] = []): string {
   const names = choice.servers ?? [];
   const label = (name: string) => servers.find((server) => server.name === name)?.label ?? name;
   if (!names.length) return "";
@@ -63,24 +71,36 @@ export function describeServers(choice: AgentChoice, servers: AgentServer[] = []
 
 export function describeChoice(choice: AgentChoice, servers?: AgentServer[]): string {
   const given = describeServers(choice, servers);
-  return `${modelLabel(choice.model)} · ${choice.effort}${given ? ` · ${given}` : ""}`;
+  return `${modelLabel(choice.model)} · ${choice.effort}${given ? ` · ${given}` : ""}${onlyReads(choice) ? ", read only" : ""}`;
 }
 
-const serversOf = (choice: AgentChoice) => [...(choice.servers ?? [])].sort().join("\n");
+/** Whether a choice says to only read with the servers it gives (with none there's nothing to say). */
+export const onlyReads = (choice: Pick<AgentChoice, "servers" | "read_only">) => !!choice.read_only && !!choice.servers?.length;
+
+const serversOf = (choice: Pick<AgentChoice, "servers">) => [...(choice.servers ?? [])].sort().join("\n");
+
+/** Whether two choices give an ask the same servers, to do the same with. */
+export const sameServers = (a: Pick<AgentChoice, "servers" | "read_only">, b: Pick<AgentChoice, "servers" | "read_only">) =>
+  serversOf(a) === serversOf(b) && !!a.read_only === !!b.read_only;
 
 export const sameChoice = (a: AgentChoice | null | undefined, b: AgentChoice | null | undefined) =>
-  !!a && !!b && a.model === b.model && a.effort === b.effort && serversOf(a) === serversOf(b);
+  !!a && !!b && a.model === b.model && a.effort === b.effort && sameServers(a, b);
 
 /**
  * A choice that doesn't say which servers (an ask from before they could be chosen, which got all of them) with
  * the default's, as Pagefellow takes it (`runs.with_servers`).
  */
 export const withServers = (choice: AgentChoice, fallback: AgentChoice): AgentChoice =>
-  choice.servers == null ? { ...choice, servers: fallback.servers ?? null } : choice;
+  choice.servers == null ? { ...choice, servers: fallback.servers ?? null, read_only: !!choice.read_only || !!fallback.read_only } : choice;
 
 /** A choice with one server switched on or off: the listed ones in the list's order, then any chosen that the
  * list doesn't have (now), which stay chosen: they may come back. */
-export function switchServer(choice: AgentChoice, listed: string[], name: string, on: boolean): AgentChoice {
+export function switchServer<Choice extends Pick<AgentChoice, "servers">>(
+  choice: Choice,
+  listed: string[],
+  name: string,
+  on: boolean,
+): Choice {
   const chosen = new Set(choice.servers ?? []);
   if (on) chosen.add(name);
   else chosen.delete(name);

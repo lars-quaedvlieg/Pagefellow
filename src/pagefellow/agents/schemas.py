@@ -31,6 +31,7 @@ class AgentChoice(BaseModel):
     # By name (`AgentServer.name`): the ask gets only those. None: not said (an ask then gets what the one it follows
     # got, or the asker's default; a run: asked before servers could be chosen, it got all of them).
     servers: list[str] | None = None
+    read_only: bool = False  # with those servers it may only read: only the tools they say do
 
 
 class AgentServer(BaseModel):
@@ -94,6 +95,7 @@ class AgentRun(BaseModel):
     model: str | None  # what it runs with (None: asked before that could be chosen: Claude Code's own setting)
     effort: Effort | None
     servers: list[str] | None = None  # the person's MCP servers it gets (None: asked before they could be chosen: all)
+    read_only: bool = False  # it may only read with them
     schedule: str | None = None  # the scheduled task it's a run of
     lead: str | None = None  # a helper's: the run whose agent asked it (@agent in its comment)
     resumes: str | None = None  # limited: when the plan's usage limit resets
@@ -219,6 +221,8 @@ class ScheduledTask(BaseModel):
     when: str  # the two in words, e.g. "At 09:00 on Monday"
     model: str | None  # what each run runs with (None: the person's default then)
     effort: Effort | None
+    servers: list[str] | None  # the person's MCP servers each run gets, by name (None: the person's default's then)
+    read_only: bool  # each run may only read with them
     paused: bool
     created: str
     made_by: str  # the person's name, or an agent's
@@ -237,7 +241,9 @@ class NewScheduledTask(BaseModel):
     cron: str | None = None  # either this
     at: str | None = None  # or this
     timezone: str | None = None  # the machine's if not given
-    agent: AgentChoice | None = None  # the person's default at each run if not given
+    agent: AgentChoice | None = None  # its model and effort: the person's default at each run if not given
+    servers: list[str] | None = None  # the person's MCP servers it gets, by name: the person's default's at each run if not given
+    read_only: bool = True  # it may only read with them, unless the person says otherwise: nobody watches its runs
 
 
 class ScheduledTaskChange(BaseModel):
@@ -249,5 +255,7 @@ class ScheduledTaskChange(BaseModel):
     cron: str | None = None
     at: str | None = None
     timezone: str | None = None
-    agent: AgentChoice | None = None
+    agent: AgentChoice | None = None  # its model and effort
+    servers: list[str] | None = None
+    read_only: bool | None = None
     paused: bool | None = None

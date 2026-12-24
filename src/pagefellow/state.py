@@ -151,6 +151,14 @@ MIGRATIONS: list[list[str]] = [
         "ALTER TABLE agent_runs ADD COLUMN servers TEXT",
         "ALTER TABLE agent_defaults ADD COLUMN servers TEXT",
     ],
+    [
+        # A scheduled task's own MCP servers (2026-12-24; NULL: the person's default's, as until then), and asks that may
+        # only read with the servers they get (`read_only`): each run's, the defaults', and a task's.
+        "ALTER TABLE schedules ADD COLUMN servers TEXT",
+        "ALTER TABLE schedules ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE agent_runs ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE agent_defaults ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0",
+    ],
 ]
 
 

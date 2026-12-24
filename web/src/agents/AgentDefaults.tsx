@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { type AgentChoice, type AgentSettings, problemOf, type Schemas } from "@/api";
+import { type AgentChoice, type AgentDefaultsChange, type AgentSettings, problemOf } from "@/api";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useConnection } from "@/offline/connection";
@@ -11,7 +11,7 @@ export function AgentDefaults() {
   const settings = useAgentSettings();
   const online = useConnection().reach === "online";
   if (!settings) return null;
-  const saving = (change: Partial<Schemas["AgentSettingsChange"]>) =>
+  const saving = (change: Partial<AgentDefaultsChange>) =>
     saveAgentDefaults({ person: settings.person, guest: settings.guest, ...change }).catch((error) => toast.error(problemOf(error)));
   const save = (who: "person" | "guest" | "helper") => (choice: AgentChoice) => saving({ [who]: choice });
   return (

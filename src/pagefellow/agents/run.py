@@ -65,6 +65,7 @@ class Run:
     model: str | None = None  # what it runs with (None: asked before that could be chosen: the program's own setting)
     effort: Effort | None = None
     servers: tuple[str, ...] | None = None  # the person's MCP servers it gets (None: asked before they could be chosen: all)
+    read_only: bool = False  # it may only read with those (`Choice.read_only`)
     schedule: str | None = None  # the scheduled task it's a run of (`pagefellow.agents.schedules`)
     lead: str | None = None  # a helper's: the run whose agent asked it (@agent in its comment)
     told: str | None = None  # a helper's: when what came of it went to its lead
@@ -94,26 +95,26 @@ class Run:
     @property
     def choice(self) -> Choice | None:
         """What it runs with, if that's known (whether the program still offers it: `AgentProgram.choice`)."""
-        return Choice(self.model, self.effort, self.servers) if self.model and self.effort else None
+        return Choice(self.model, self.effort, self.servers, self.read_only) if self.model and self.effort else None
 
     def seen_by(self, guest: str) -> "Run":
         """As a guest may see it: their own, what it's doing; another's, only how far it is (what it does
         may name the person's files). Never which of the person's MCP servers it got: not theirs to know."""
         if self.guest and self.asker == guest:
-            return replace(self, servers=None)
-        return replace(self, activity="", session=None, note=None, servers=None)
+            return replace(self, servers=None, read_only=False)
+        return replace(self, activity="", session=None, note=None, servers=None, read_only=False)
 
 
 COLUMNS = (
     *("id", "path", "thread", "comment", "asker", "guest", "status", "created", "activity", "session", "started", "finished"),
-    *("fresh", "model", "effort", "servers", "schedule", "lead", "told", "resumes", "carry_on", "listens"),
+    *("fresh", "model", "effort", "servers", "read_only", "schedule", "lead", "told", "resumes", "carry_on", "listens"),
 )
 
 
 def run_of(row: tuple[Any, ...]) -> Run:
     """A row of `agent_runs` (its `COLUMNS`)."""
     kept: dict[str, Any] = dict(zip(COLUMNS, row, strict=True))
-    for flag in ("guest", "fresh", "carry_on", "listens"):  # sqlite keeps them as 0 and 1
+    for flag in ("guest", "fresh", "read_only", "carry_on", "listens"):  # sqlite keeps them as 0 and 1
         kept[flag] = bool(kept[flag])
     kept["servers"] = servers_from(kept["servers"])
     return Run(**kept)

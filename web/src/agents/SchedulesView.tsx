@@ -26,7 +26,7 @@ import { formatDateTime, timeAgo } from "@/lib/format";
 import { useConnection } from "@/offline/connection";
 import { PageLink } from "@/router";
 import { LOOK } from "./AgentRunStatus";
-import { sameServers, useAgentSettings } from "./asking";
+import { sameServers, useAgentSettings, withServers } from "./asking";
 import { dayAndTime, readersZone, reloadSchedules, SCHEDULED, useSchedules } from "./schedules";
 import { ServersButton, type ServersChoice } from "./ServerSwitches";
 
@@ -120,7 +120,11 @@ function TaskServers({ task, disabled }: { task: ScheduledTask; disabled: boolea
   const [switched, setSwitched] = useState<ServersChoice | null>(null);
   if (switched && sameServers(switched, task)) setSwitched(null);
   if (!settings?.servers.length) return null;
+  const own: ServersChoice = switched ?? { servers: task.servers, read_only: task.read_only };
+  const value = withServers(own, settings.person);
   const change = (choice: ServersChoice) => {
+    // Its first servers of its own are only to read with, as a new task's, until that's switched off (as `Schedules.change`).
+    if (!own.servers && choice.read_only === value.read_only) choice = { ...choice, read_only: true };
     setSwitched(choice);
     changeSchedule(task.id, { servers: choice.servers ?? [], read_only: choice.read_only }).then(reloadSchedules, (error: unknown) => {
       setSwitched(null);
@@ -134,8 +138,8 @@ function TaskServers({ task, disabled }: { task: ScheduledTask; disabled: boolea
         <ServersButton
           label={task.name}
           servers={settings.servers}
-          value={switched ?? { servers: task.servers, read_only: task.read_only }}
-          unset="Your default's"
+          value={value}
+          from={own.servers ? undefined : "Your default's"}
           align="start"
           disabled={disabled}
           onChange={change}

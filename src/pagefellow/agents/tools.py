@@ -15,13 +15,18 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pagefellow.agents.program import BadServer, UnknownChoice
 from pagefellow.agents.schedules import BadSchedule, ScheduleNotFound
 from pagefellow.agents.schemas import ScheduledTask
-from pagefellow.tooling import READS, REPLACES, WRITES, agent_of, page_path
+from pagefellow.tooling import READS, REPLACES, WRITES, agent_of, page_path, run_key_of
 
 if TYPE_CHECKING:
     from mcp_types import ToolAnnotations
 
     from pagefellow.agents.runs import AgentRuns
 
+# To a run that may only read, asking for a task that may do more (`within`).
+READS_ONLY = (
+    "You may only read with the person's MCP servers, so a task you set up or change may only read with them too: give"
+    " `read_only` true. If it has to do more, say so in your answer: the person can switch that on (Scheduled, on the task's card)."
+)
 REFUSALS = (BadSchedule, ScheduleNotFound, UnknownChoice, BadServer)
 
 
@@ -54,6 +59,15 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
             raise BadSchedule(f"The person has no MCP server {', '.join(map(repr, wrong))}: theirs are {', '.join(map(repr, there))}")
         return servers
 
+    def within(ctx: Context, read_only: bool) -> bool:
+        """A task's `read_only`, refused if the run that asks may do less itself (`Choice.read_only`): else a mail it
+        read could have it set up a run that sends one. (A run given no servers has nothing to be held to, but a helper is
+        held to what the agent that asked it is.)"""
+        run = runs.by_key(run_key_of(ctx))
+        if not read_only and run and run.read_only and (run.lead or run.servers != ()):
+            raise BadSchedule(READS_ONLY)
+        return read_only
+
     @tool(WRITES)
     @refusing
     def schedule_task(
@@ -85,8 +99,8 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
         machine's if not given). `model` and `effort`: what each run runs with (the person's default
         then, if not given). `servers`: which of the person's MCP servers each run gets, by name (their
         mail, calendar, …; the person's default's if not given, usually none): only those the task needs
-        and the person agreed to. With `read_only` (unless false) it can't send, change or delete
-        anything there: false only when the person wants the task to. `name`: a few words. Say back to
+        and the person agreed to. With `read_only` (unless false) it gets only those of their
+        tools that read, none that send, change or delete: false only when the person wants the task to. `name`: a few words. Say back to
         the person when it comes due (`when`, `next`), where its answers will be, and what it can reach."""
         made = schedules.add(
             name,
@@ -98,7 +112,7 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
             timezone=timezone or None,
             choice=choice(model, effort),
             servers=known(servers),
-            read_only=read_only,
+            read_only=within(ctx, read_only),
         )
         return schedules.sent(made)
 
@@ -115,6 +129,7 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
     @refusing
     def change_scheduled_task(
         task: str,
+        ctx: Context,
         name: str | None = None,
         prompt: str | None = None,
         page: str | None = None,
@@ -128,9 +143,11 @@ def add_tools(tool: "Callable[[ToolAnnotations], Callable[[Callable], Callable]]
         read_only: bool | None = None,
     ) -> ScheduledTask:
         """Changes a scheduled task (`task`: its id, from list_scheduled_tasks): only what's given; a new `cron`
-        or `at` replaces the other, and new `servers` the ones it had (`[]`: none), as in schedule_task.
+        or `at` replaces the other, and new `servers` the ones it had (`[]`: none), as in schedule_task;
+        a task that had none of its own only reads with them, unless `read_only` is false.
         `paused`: true stops it coming due until it's resumed (false). Only when the person asks: a task's
         own run doesn't change its task."""
+        within(ctx, schedules.get(task).read_only if read_only is None else read_only)
         changed = schedules.change(
             task,
             name=name,

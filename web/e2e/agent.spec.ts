@@ -207,9 +207,12 @@ test("the person's MCP servers are off unless switched on: for one ask in its me
     };
     await page.goto("/.scheduled");
     const card = page.getByRole("listitem", { name: "Morning mail" });
-    await card.getByRole("button", { name: "Morning mail: MCP servers, Your default's" }).click();
+    await card.getByRole("button", { name: "Morning mail: MCP servers, Your default's: Gmail, read only" }).click();
+    await expect(page.getByRole("switch", { name: "Gmail (claude.ai)" })).toBeChecked(); // what applies until it has its own
     await page.getByRole("switch", { name: "garmin (this machine)" }).click();
     await page.getByRole("switch", { name: "Gmail (claude.ai)" }).click(); // at once: goes on from the first
+    await expect.poll(kept).toMatchObject({ servers: ["garmin"], read_only: true });
+    await page.getByRole("switch", { name: "Gmail (claude.ai)" }).click();
     await expect.poll(kept).toMatchObject({ servers: ["claude.ai Gmail", "garmin"], read_only: true });
     await expect(page.getByRole("switch", { name: "Read only" })).toBeChecked(); // unless the person says otherwise
     await page.getByRole("switch", { name: "Read only" }).click();

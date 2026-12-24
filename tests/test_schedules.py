@@ -106,6 +106,11 @@ def test_a_tasks_runs_get_its_own_mcp_servers_and_only_read_with_them_unless_the
         renamed = local.patch(f"/api/schedules/{mail['id']}", json={"name": "Mail"}).json()
         assert (renamed["servers"], renamed["read_only"]) == (["claude.ai Gmail"], True)  # not given: as they were
         assert local.patch(f"/api/schedules/{mail['id']}", json={"servers": ["a,b"]}).status_code == 422
+        older = local.post("/api/schedules", json={**WEEKLY, "read_only": False}).json()["id"]  # as one from before tasks had their own
+        assert not local.patch(f"/api/schedules/{older}", json={"name": "Older"}).json()["read_only"]
+        assert local.patch(f"/api/schedules/{older}", json={"servers": ["garmin"]}).json()["read_only"]  # its first ones: to read with
+        assert local.patch(f"/api/schedules/{older}", json={"servers": ["garmin"], "read_only": False}).json()["read_only"] is False
+        assert local.patch(f"/api/schedules/{older}", json={"servers": []}).json()["read_only"] is False  # then as the person set it
         for at, (task_id, change) in enumerate(
             [(plain["id"], {}), (mail["id"], {}), (mail["id"], {"read_only": False}), (mail["id"], {"servers": []})]
         ):

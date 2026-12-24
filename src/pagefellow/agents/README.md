@@ -296,7 +296,9 @@ Why it's built this way, and what was weighed (the rest are in
   isn't told of them, and a hook refuses any MCP tool not known to read, so one a server added since the last listing is
   refused too (`claude/servers.py`, tested with the real Claude Code, its own helpers included). A server that doesn't
   connect at a listing keeps the tools it had. A follow-up keeps it, until the person switches it off for that ask; a
-  helper may do no more than the agent that asked it. Pagefellow's own tools aren't limited: that's where the answer goes.
+  helper may do no more than the agent that asked it. Pagefellow's own tools aren't limited: that's where the answer goes;
+  but they give no way round it: such an agent can't set up or change a task that may do more (`agents/tools.py`, `within`),
+  and its `@agent` never reaches an agent at work that may (`_asked_by_agent`: a helper answers instead).
   It's no lock: the agent still has a shell on the machine. It stops a mail or a message the agent reads from talking it into sending
   one. **Alternative:** a rule per tool in the person's `~/.claude/settings.json`. **Why not:** it holds for every ask,
   also the one where they do want a mail sent.
@@ -363,7 +365,8 @@ is a prompt, when it comes due, and a page (`agents/schedules.py`, table `schedu
   (`schedules.servers`; none said: the default's), chosen on its card in the Scheduled view, or by the agent that sets it
   up (`schedule_task`'s `servers`, by name: a name that isn't the person's is refused). A new task only reads with them
   (`read_only`): nobody watches a run that comes by itself, and mail and messages are others' words. Tasks from
-  before keep what they had.
+  before keep what they had, until they're given servers of their own: those are to read with too. While a task has none
+  of its own, its card shows the default's, which it gets; the first switch goes on from those.
 - **When: cron, in a time zone, or once** (`cronsim`, which knows summer time and says an expression in
   words: "At 09:00 on Monday"). The machine's zone unless a task names one (an IANA name). At most once
   an hour: each time is a whole agent run on the person's plan.

@@ -590,12 +590,14 @@ class AgentRuns(Agents):
     def _asked_by_agent(self, page: str, thread: Thread, comment: Comment) -> None:
         """An agent's comment asks @agent: if a run of this hub at work wrote it (its key came with it, `asked_by`),
         and it isn't a helper itself, a helper answers it, straight away, wherever it is. A reply that reaches an
-        agent at work on its branch steers it, as a person's does, unless that's the run that wrote it."""
+        agent at work on its branch steers it, as a person's does, unless that's the run that wrote it, or one that may
+        do more with the person's servers than the run that wrote it (`Choice.read_only`): then a helper answers it."""
         lead = self.by_key(_ASKING.get() or "")
         if lead is None or lead.lead or lead.status not in AT_WORK or not self.program.takes_messages:
             return  # not one of this hub's runs, a helper (one layer deep), or one that couldn't take what comes back
         at_work = self._at_work_above(page, thread, comment)
-        if at_work and at_work.id != lead.id and self._steer(at_work, comment):
+        may_steer = at_work and at_work.id != lead.id and (at_work.read_only or not lead.read_only)
+        if at_work and may_steer and self._steer(at_work, comment):
             return
         defaults = self.defaults()
         choice = defaults["helper"]

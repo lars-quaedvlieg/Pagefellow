@@ -90,7 +90,10 @@ export const sameChoice = (a: AgentChoice | null | undefined, b: AgentChoice | n
  * A choice that doesn't say which servers (an ask from before they could be chosen, which got all of them) with
  * the default's, as Pagefellow takes it (`runs.with_servers`).
  */
-export const withServers = (choice: AgentChoice, fallback: AgentChoice): AgentChoice =>
+export const withServers = <Choice extends Pick<AgentChoice, "servers" | "read_only">>(
+  choice: Choice,
+  fallback: Pick<AgentChoice, "servers" | "read_only">,
+): Choice =>
   choice.servers == null ? { ...choice, servers: fallback.servers ?? null, read_only: !!choice.read_only || !!fallback.read_only } : choice;
 
 /** A choice with one server switched on or off: the listed ones in the list's order, then any chosen that the

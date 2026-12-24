@@ -61,7 +61,9 @@ export function ServerSwitches<Choice extends ServersChoice>({ servers, value, d
         <label className="flex items-center justify-between gap-3 border-t pt-2 pr-3 text-sm">
           <span>
             Read only
-            <span className="block text-xs text-muted-foreground">It can't send, change or delete anything with them.</span>
+            <span className="block text-xs text-muted-foreground">
+              It gets only their tools that read: none that send, change or delete.
+            </span>
           </span>
           <Switch
             checked={!!value.read_only}
@@ -77,14 +79,14 @@ export function ServerSwitches<Choice extends ServersChoice>({ servers, value, d
 
 interface ButtonProps<Choice extends ServersChoice> extends Props<Choice> {
   label: string;
-  unset?: string; // what the button says while the choice doesn't say which servers
+  from?: string; // whose servers these are, where the choice doesn't say which: "Your default's"
   align?: "start" | "end"; // which side of the button its list lines up with
 }
 
 /** In Settings, and on a scheduled task: its servers, behind a button that says which ("None", "Gmail +1, read only"). */
-export function ServersButton<Choice extends ServersChoice>({ label, unset = "None", align = "end", ...props }: ButtonProps<Choice>) {
-  const named = describeServers(props.value, props.servers) || (props.value.servers ? "None" : unset);
-  const said = `${named}${onlyReads(props.value) ? ", read only" : ""}`;
+export function ServersButton<Choice extends ServersChoice>({ label, from, align = "end", ...props }: ButtonProps<Choice>) {
+  const named = describeServers(props.value, props.servers) || "None";
+  const said = `${from ? `${from}: ` : ""}${named}${onlyReads(props.value) ? ", read only" : ""}`;
   return (
     <Popover>
       <PopoverTrigger asChild>

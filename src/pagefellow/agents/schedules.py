@@ -328,9 +328,12 @@ class Schedules:
     ) -> Schedule:
         """Changes what's given; a new `cron` or `at` replaces the other. Given a new time, or resumed, a task
         that repeats comes due from now on: the times it missed meanwhile don't come. A one-time task keeps
-        its time: resumed after it, it comes due at once; once it has run, never again."""
+        its time: resumed after it, it comes due at once; once it has run, never again. Its first servers of its own are
+        only to read with unless said otherwise, as a new task's (one from before tasks had their own isn't set to)."""
         task = self.get(task_id)
         moment = datetime.now(UTC)
+        if read_only is None:
+            read_only = task.read_only or (servers is not None and task.servers is None)
         changed = replace(
             task,
             name=self._name(name) if name is not None else task.name,
@@ -340,7 +343,7 @@ class Schedules:
             effort=choice.effort if choice else task.effort,
             paused=task.paused if paused is None else paused,
             servers=task.servers if servers is None else servers_named(servers),
-            read_only=task.read_only if read_only is None else read_only,
+            read_only=read_only,
         )
         if cron or at or timezone:
             new_cron, new_at = (cron, None) if cron else (None, at) if at else (task.cron, task.at)

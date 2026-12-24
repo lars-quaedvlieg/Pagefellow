@@ -19,13 +19,27 @@ interface Props {
   canAsk?: boolean; // offers @agent: a comment with it asks the agent, who answers in the thread
   thread?: AgentChoice | null; // what the answer it follows ran with: a follow-up starts from it
   steers?: boolean; // an @agent in it reaches the agent at work above, which runs as it does: nothing to choose
-  above?: (asks: boolean) => React.ReactNode; // over the box, by whether it asks @agent: where the reply goes
+  above?: (asks: boolean, sending: boolean) => React.ReactNode; // over the box, by whether it asks @agent: where it goes
+  given?: { markdown: string; files: File[] }; // what it's about, shared from another app: goes after the words, or without any
+  cancelLabel?: string;
 }
 
 /** Writing a comment or a reply: Ctrl+Enter sends, Escape cancels; Ctrl+B and Ctrl+I as in a page. Asking @agent, the box says what it runs with.
  * Pictures and files go with it, by the paperclip, a paste or a drop: linked in its text, after the words.
  * Where Pagefellow records, it can be dictated too: what's said is typed where the cursor is. */
-export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, canAsk, thread = null, steers = false, above }: Props) {
+export function CommentBox({
+  label,
+  submitLabel,
+  onSubmit,
+  onCancel,
+  autoFocus,
+  canAsk,
+  thread = null,
+  steers = false,
+  above,
+  given,
+  cancelLabel = "Cancel",
+}: Props) {
   const [body, setBody] = useState("");
   const asks = !!canAsk && asksAgent(body);
   const [picked, setPicked] = useState<AgentChoice | null>(null); // for this ask; null: where it starts
@@ -47,12 +61,12 @@ export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, 
     });
   };
   const [sending, setSending] = useState(false);
-  const attachments = useAttachments(sending);
-  const empty = !body.trim() && !attachments.files.length;
+  const attachments = useAttachments(sending, given?.files);
+  const empty = !body.trim() && !given?.markdown && !attachments.files.length;
   const submit = async () => {
     if (empty || sending || dictating) return;
     setSending(true);
-    const text = await attachments.send(body.trim());
+    const text = await attachments.send([body.trim(), given?.markdown].filter(Boolean).join("\n\n"));
     if (text !== null && (await onSubmit(text, asks ? (picked ?? null) : null))) {
       setBody("");
       setPicked(null);
@@ -68,7 +82,7 @@ export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, 
     });
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2" onClick={(event) => event.stopPropagation()} {...attachments.dropTarget}>
-      {above?.(asks)}
+      {above?.(asks, sending)}
       <div className="relative">
         <Textarea
           ref={box}
@@ -108,7 +122,7 @@ export function CommentBox({ label, submitLabel, onSubmit, onCancel, autoFocus, 
         </div>
         {cancel && (
           <Button variant="ghost" size="sm" onClick={cancel}>
-            Cancel
+            {cancelLabel}
           </Button>
         )}
         <Button size="sm" onClick={submit} disabled={empty || sending || dictating}>

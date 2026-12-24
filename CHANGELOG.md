@@ -29,7 +29,8 @@ The first public version.
 - Sources and citations with Pandoc's syntax, references under each page.
 - An MCP server for agents on the same machine, with their changes attributed to them; pages can be locked
   for agents; explainers (an agent's interactive HTML page, sandboxed in the page).
-- An installable app that works offline: pages, comments and edits made offline are sent later.
+- An installable app that works offline: pages, comments and edits made offline are sent later. In an Android phone's
+  Share menu: links, text, pictures and files from other apps go to a page as a comment.
 - Optional: `@agent` in comments, run by Claude Code on the machine (`PAGEFELLOW_AGENTS`), or by another program
   through a small interface (`PAGEFELLOW_AGENT_PROGRAM`). Asking again while it works steers the agent at work,
   also after its answer while a job it left running goes on: one agent per branch. The person's MCP servers are

@@ -51,6 +51,7 @@ def comments_url(page: str = FOURIER, *rest: str) -> str:
         ("@agent-pi run it", False),
         ("write `@agent` to ask it", False),
         ("```\n@agent in code\n```", False),
+        ("> ask \\@agent to do it", False),
         ("no one asked", False),
     ],
 )

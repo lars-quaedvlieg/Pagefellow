@@ -19,6 +19,7 @@ test.each([
   ["@agent-pi run it", false],
   ["write `@agent` to ask it", false],
   ["```\n@agent in code\n```", false],
+  ["> ask \\@agent to do it", false],
   ["no one asked", false],
 ])("%j asks the agent: %s", (body, asks) => {
   expect(asksAgent(body)).toBe(asks);

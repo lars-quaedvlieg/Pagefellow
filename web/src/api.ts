@@ -536,14 +536,21 @@ export const restoreVersion = (page: string, version: string) => request<Page>(h
 
 export type StoredFile = Schemas["StoredFile"];
 
-/** Keeps a picture or figure for a page in Pagefellow — or with `anyFile`, any file (`/file`); its `url` is what a page links to. */
-export const uploadFile = (file: File, { anyFile = false, signal }: { anyFile?: boolean; signal?: AbortSignal } = {}) =>
-  request<StoredFile>(`/api/files?name=${encodeURIComponent(file.name)}${anyFile ? "&any_file=true" : ""}`, {
+const MAX_FILE_MB = 25; // as Pagefellow takes them (`files.MAX_BYTES`)
+export const TOO_BIG = `Files can be at most ${MAX_FILE_MB} MB`;
+export const isTooBig = (file: File) => file.size > MAX_FILE_MB * 1024 * 1024;
+
+/** Keeps a picture or figure for a page in Pagefellow — or with `anyFile`, any file (`/file`); its `url` is what a page links to.
+ *  One that's too big isn't sent at all: a phone's video could take minutes to be refused, by a proxy that doesn't say why. */
+export async function uploadFile(file: File, { anyFile = false, signal }: { anyFile?: boolean; signal?: AbortSignal } = {}) {
+  if (isTooBig(file)) throw new Refused(TOO_BIG);
+  return request<StoredFile>(`/api/files?name=${encodeURIComponent(file.name)}${anyFile ? "&any_file=true" : ""}`, {
     method: "POST",
     body: file,
     headers: { "content-type": "application/octet-stream" },
     signal,
   });
+}
 
 // ---- How folders show: their order, spaces ----------------------------------------------------
 

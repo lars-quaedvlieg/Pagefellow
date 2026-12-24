@@ -88,8 +88,8 @@ export function switchServer(choice: AgentChoice, listed: string[], name: string
   return { ...choice, servers: [...listed.filter((each) => chosen.has(each)), ...unlisted] };
 }
 
-// Whether a comment asks @agent: as Pagefellow reads it (`runs.mentions_agent`), not in code.
-const MENTION = /(?<![\w@/.-])@agent\b(?!-)/i;
+// Whether a comment asks @agent: as Pagefellow reads it (`runs.mentions_agent`), not in code nor as `\@agent`.
+const MENTION = /(?<![\w@/.\\-])@agent\b(?!-)/i;
 const FENCED = /^ {0,3}(```|~~~)[\s\S]*?^ {0,3}\1/gm;
 const INLINE_CODE = /(`+)(?!`)[\s\S]+?(?<!`)\1(?!`)/g;
 

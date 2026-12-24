@@ -80,6 +80,7 @@ can be without.
 | Sources and citations | `sources/` | `sources/` | [sources](../src/pagefellow/sources/README.md) |
 | Connectors and live blocks | `connectors/` | `connectors/` | [connectors](../src/pagefellow/connectors/README.md) |
 | Offline | `offline/` | `offline/` | [offline](../src/pagefellow/offline/README.md) |
+| Shared from other apps | — | `shared-in/` | [shared-in](../web/src/shared-in/README.md) |
 | @agent in comments (optional) | `agents/` | `agents/` | [agents](../src/pagefellow/agents/README.md) |
 | Recordings (optional) | `recordings/` | `recordings/` | [recordings](../src/pagefellow/recordings/README.md) |
 | Notifications (optional) | `notifications/` | `notifications.ts` | [notifications](../src/pagefellow/notifications/README.md) |

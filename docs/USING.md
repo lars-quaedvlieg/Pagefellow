@@ -41,6 +41,10 @@ inside, and why, in [ARCHITECTURE.md](ARCHITECTURE.md).
   delete; comments stay on their text as the page changes. They're stored beside the page in `content/.comments/`, never
   in its Markdown. Agents can suggest a change instead of making it: it shows in the page like a
   tracked change, to accept or reject.
+- From another app on an Android phone, with Pagefellow installed (Chrome's menu, "Add to Home screen"): Share → Pagefellow
+  puts a link, text, pictures or files (at most 25 MB each) on a page as a comment. Pick the page, write something above it
+  if you like (`@agent` asks an agent about it), and Send. Closed instead, it waits on the phone. A sound becomes a
+  page, where Pagefellow records.
 - Pages hold pages: "+" beside Pages makes a page, "Add page inside" in a page's "…" menu puts one
   inside it, and the page shows as a folder. A page's address follows its title (old addresses
   still open it). Rename, move and delete

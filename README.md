@@ -31,7 +31,8 @@ the user running Pagefellow**, with no permission checks. More in [SECURITY.md](
   comment, cite sources and write connectors, and every change is marked as theirs.
 - **Sources and citations** with Pandoc's syntax (`[@key]`), listed under each page.
 - **An installable app that works offline** (a PWA): pages, comments and edits made without a
-  connection are sent when Pagefellow can be reached again.
+  connection are sent when Pagefellow can be reached again. On an Android phone it's in the Share menu: a link, text, a
+  picture or a file from any app goes to a page as a comment.
 - **Optional parts**, each off until you set it up: `@agent` in comments, a sign-in (to open Pagefellow to
   other devices and share pages), voice recordings that become pages, and notifications on your devices.
 

@@ -1,7 +1,7 @@
-import { FileText, LoaderCircle, Paperclip, X } from "lucide-react";
+import { FileText, LoaderCircle, Paperclip, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { toast } from "sonner";
-import { problemOf, uploadFile } from "@/api";
+import { isTooBig, problemOf, TOO_BIG, uploadFile } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useMe } from "@/me";
@@ -10,7 +10,6 @@ import { pastedFiles, withAttachments } from "./attachments";
 interface Attached {
   id: number;
   file: File;
-  preview: string | null; // a picture's, from the device itself
 }
 
 export interface Attachments {
@@ -30,35 +29,18 @@ export interface Attachments {
 }
 
 let ids = 0;
+const attached = (files: File[]): Attached[] => files.map((file) => ({ id: ++ids, file }));
 
 /** The files attached to a comment being written: chosen, pasted or dropped. They're uploaded when it's sent, so one that's removed never leaves the device.
- * `locked`: the comment is on its way, nothing more goes with it. */
-export function useAttachments(locked: boolean): Attachments {
+ * `locked`: the comment is on its way, nothing more goes with it. `given`: what it starts with. */
+export function useAttachments(locked: boolean, given: File[] = []): Attachments {
   const offered = !useMe().guest;
   const takes = offered && !locked;
-  const [files, setFiles] = useState<Attached[]>([]);
+  const [files, setFiles] = useState(() => attached(given));
   const [uploading, setUploading] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const going = useRef<AbortController | null>(null); // the upload under way
-  const previews = useRef(new Set<string>());
-  useEffect(() => {
-    const made = previews.current;
-    return () => made.forEach((url) => URL.revokeObjectURL(url)); // the box went
-  }, []);
-
-  const release = ({ preview }: Attached) => {
-    if (!preview) return;
-    URL.revokeObjectURL(preview);
-    previews.current.delete(preview);
-  };
-  const add = (added: File[]) => {
-    const attached = added.map((file) => {
-      const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
-      if (preview) previews.current.add(preview);
-      return { id: ++ids, file, preview };
-    });
-    setFiles((now) => [...now, ...attached]);
-  };
+  const add = (added: File[]) => setFiles((now) => [...now, ...attached(added)]);
   const holdsFiles = (event: DragEvent) => takes && event.dataTransfer.types.includes("Files");
 
   return {
@@ -67,14 +49,8 @@ export function useAttachments(locked: boolean): Attachments {
     uploading,
     dropping,
     add,
-    remove: (id) => {
-      files.filter((attached) => attached.id === id).forEach(release);
-      setFiles((now) => now.filter((attached) => attached.id !== id));
-    },
-    clear: () => {
-      files.forEach(release);
-      setFiles([]);
-    },
+    remove: (id) => setFiles((now) => now.filter((each) => each.id !== id)),
+    clear: () => setFiles([]),
     send: async (text) => {
       const uploaded: { file: File; url: string }[] = [];
       const { signal } = (going.current = new AbortController());
@@ -162,11 +138,19 @@ export function AttachedFiles({ attachments, sending }: { attachments: Attachmen
   return (
     <>
       <ul aria-label="Attached" className="flex flex-wrap gap-2">
-        {files.map(({ id, file, preview }) => (
+        {files.map(({ id, file }) => (
           <li key={id} className="flex max-w-full min-w-0 items-center gap-2 rounded-md border bg-background p-1">
-            <Preview src={preview} />
-            <span className="max-w-40 min-w-0 truncate text-xs" title={file.name}>
-              {file.name}
+            <Preview file={file} />
+            <span className="grid max-w-40 min-w-0 text-xs">
+              <span className="truncate" title={file.name}>
+                {file.name}
+              </span>
+              {isTooBig(file) && (
+                <span className="flex items-start gap-1 text-destructive">
+                  <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+                  Too big. {TOO_BIG}.
+                </span>
+              )}
             </span>
             <Button
               variant="ghost"
@@ -192,10 +176,17 @@ export function AttachedFiles({ attachments, sending }: { attachments: Attachmen
 }
 
 /** A picture, small; anything else (also a picture this browser can't show) as a file. */
-function Preview({ src }: { src: string | null }) {
+function Preview({ file }: { file: File }) {
+  const picture = useRef<HTMLImageElement>(null);
   const [failed, setFailed] = useState(false);
-  return src && !failed ? (
-    <img src={src} alt="" onError={() => setFailed(true)} className="size-10 shrink-0 rounded-sm object-cover" />
+  useEffect(() => {
+    if (!picture.current) return;
+    const url = URL.createObjectURL(file); // from the device itself
+    picture.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return file.type.startsWith("image/") && !failed ? (
+    <img ref={picture} alt="" onError={() => setFailed(true)} className="size-10 shrink-0 rounded-sm object-cover" />
   ) : (
     <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-sm bg-muted text-muted-foreground">
       <FileText className="size-5" />

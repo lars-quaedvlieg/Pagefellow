@@ -48,6 +48,7 @@ import { useRecorderOpen } from "@/recordings/recorder";
 import { useNotifications } from "@/notifications";
 import { RecorderPanel } from "@/recordings/RecorderPanel";
 import { SharedFiles } from "@/recordings/SharedFiles";
+import { SharedIn } from "@/shared-in/SharedIn";
 import { HOME, NavigateProvider, urlOf, useLocationPath } from "@/router";
 import { reloadLibrary } from "@/sources/store";
 import { SourcesUiProvider } from "@/sources/SourcesUi";
@@ -282,6 +283,7 @@ export default function App() {
       />
       <ImageViewer />
       <SharedFiles />
+      {!recorderOpen && <SharedIn tree={tree} recent={personal.recent} />}
       {/* Not over the words of a recording. */}
       <Toaster position={recorderOpen ? "top-right" : "bottom-right"} />
     </SidebarProvider>

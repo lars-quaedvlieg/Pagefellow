@@ -109,8 +109,9 @@ a corrected text, a folder it may belong in, and what in it the person's agent c
 - **A recording from another recorder goes the same way** (`POST …/file`; `Session.go_on`): a file comes in parts
   (Cloudflare takes at most 100 MB at a time; a lost connection goes on where Pagefellow is), PyAV (FFmpeg's libraries)
   reads it, and from there it's a recording that has stopped. It's dated by the file when that says so. Pagefellow is
-  in an Android phone's Share menu through the manifest's `share_target`: the service worker keeps what's shared in a
-  cache, so it's on the device before anything is sent. Only an installed app gets that, and not on every system, so
+  in an Android phone's Share menu through the manifest's `share_target` (for anything: what isn't a sound goes to a page
+  as a comment, [shared-in](../../../web/src/shared-in/README.md)): the service worker keeps what's shared in a cache,
+  so it's on the device before anything is sent. Only an installed app gets that, and not on every system, so
   there's a button to choose a file as well. FFmpeg may only open the file itself, as a kind of sound: a playlist
   with a sound's name could otherwise have it read other files. Known: another site can post to `/.share` too, with a
   file of its own, and nothing tells the service worker that apart. It gets a page in Recordings that the person sees

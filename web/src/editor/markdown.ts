@@ -1,12 +1,16 @@
 import type { SyntaxNode } from "@lezer/common";
-import { GFM, parser } from "@lezer/markdown";
+import { styleTags, tags } from "@lezer/highlight";
+import { GFM, parser, type MarkdownConfig } from "@lezer/markdown";
 import { citationSyntax } from "./citation-syntax";
 import { columnsSyntax } from "./columns-syntax";
 import { frontMatterSyntax } from "./frontmatter-syntax";
 import { mathSyntax } from "./math-syntax";
 
+/** An escaped character (`\@`, `\*`) is ordinary text; coloured as an escape, it'd look like code. */
+const plainEscapes: MarkdownConfig = { props: [styleTags({ Escape: tags.content })] };
+
 /** The page's Markdown dialect: CommonMark, GitHub's tables / task lists / autolinks, math, citations, columns, front matter. */
-export const markdownExtensions = [GFM, mathSyntax, citationSyntax, columnsSyntax, frontMatterSyntax];
+export const markdownExtensions = [GFM, mathSyntax, citationSyntax, columnsSyntax, frontMatterSyntax, plainEscapes];
 
 /** The same parser on its own, for text outside the editor (a table re-read by its widget). */
 export const markdownParser = parser.configure(markdownExtensions);

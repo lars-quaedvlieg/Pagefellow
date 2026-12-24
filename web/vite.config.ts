@@ -8,7 +8,7 @@ import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 import { NAME, SHORT_NAME } from "./src/brand.ts";
 
-/** The service worker's scripts of our own (`importScripts` below): for sounds shared from a phone, and notifications. */
+/** The service worker's scripts of our own (`importScripts` below): for what's shared from a phone, and notifications. */
 const WORKER_SCRIPTS = ["share-target.js", "notifications.js"];
 
 /** The names of `src/brand.ts` where the app's code can't ask for them: the tab's title until the app sets it, and
@@ -199,6 +199,10 @@ const SOUND_TYPES = ["*", "mp4", "m4a", "x-m4a", "mpeg", "ogg", "opus", "aac", "
 const SOUND_ENDINGS = [".m4a", ".mp3", ".ogg", ".opus", ".aac", ".wav", ".flac", ".webm", ".amr", ".3gp"];
 const SOUNDS = [...SOUND_TYPES.map((type) => `audio/${type}`), ...SOUND_ENDINGS];
 
+// Any other file. Not `*/*`: Chrome reads it in a manifest, but it isn't documented whether Android's Share menu then offers
+// the app, and with a type it won't take the app isn't there for anything, sounds neither.
+const FILES = ["image/*", "video/*", "text/*", "application/*"];
+
 /**
  * Pagefellow as an app that works offline (the person's: `src/main.tsx` registers it only for them).
  * A service worker keeps the whole frontend — every chunk, so any code block, diagram, figure or
@@ -228,12 +232,21 @@ const OFFLINE = VitePWA({
       { src: "/icon-maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
       { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
-    // In a phone's Share menu, for sounds: the service worker takes them (src/offline/share-target.js).
+    // In a phone's Share menu, for anything: the service worker takes it (src/offline/share-target.js). A sound goes
+    // to Recordings: a file goes under the first name that takes its type.
     share_target: {
       action: "/.share",
       method: "POST",
       enctype: "multipart/form-data",
-      params: { files: [{ name: "sound", accept: SOUNDS }] },
+      params: {
+        title: "title",
+        text: "text",
+        url: "url",
+        files: [
+          { name: "sound", accept: SOUNDS },
+          { name: "file", accept: FILES },
+        ],
+      },
     },
     // A long press on the app's icon; on a phone, also an icon of its own on the home screen, which a gesture can open.
     // It opens the app recording (src/recordings/shortcut.ts); a hub that doesn't record says so.

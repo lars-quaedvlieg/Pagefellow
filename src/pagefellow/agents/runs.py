@@ -97,7 +97,7 @@ from pagefellow.state import State
 THEN_STOPPED = "then stopped"  # an answered run's activity: what it went on with, the person stopped
 SERVER_KEYS = ("name", "label", "where", "status")  # what's kept of each of the person's MCP servers (`Server`)
 
-_MENTION = re.compile(r"(?<![\w@/.-])@agent\b(?!-)", re.IGNORECASE)
+_MENTION = re.compile(r"(?<![\w@/.\\-])@agent\b(?!-)", re.IGNORECASE)
 _FENCED = re.compile(r"^ {0,3}(```|~~~).*?^ {0,3}\1", re.MULTILINE | re.DOTALL)
 _INLINE_CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
 
@@ -107,7 +107,8 @@ _ASKING: contextvars.ContextVar[str | None] = contextvars.ContextVar("asking", d
 
 
 def mentions_agent(body: str) -> bool:
-    """Whether a comment asks the agent: `@agent` in its text, not in code (`@agent` there is about it)."""
+    """Whether a comment asks the agent: `@agent` in its text, not in code (`@agent` there is about it) nor written
+    `\\@agent` (someone else's words, shared into a comment)."""
     return bool(_MENTION.search(_INLINE_CODE.sub("", _FENCED.sub("", body))))
 
 

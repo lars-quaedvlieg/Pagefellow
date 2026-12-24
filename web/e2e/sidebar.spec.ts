@@ -1,11 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { drag } from "./drag";
 import { clickOnHover } from "./pointer";
 
 const content = process.env.E2E_CONTENT!;
-const read = (path: string) => readFileSync(join(content, path), "utf8");
+/** What a file says; nothing while it isn't written yet, so a test can wait for it. */
+const read = (path: string) => (existsSync(join(content, path)) ? readFileSync(join(content, path), "utf8") : "");
 
 /** A folder of pages for one test (tests share Pagefellow, so each makes its own), as new: also for a second try. */
 function folder(name: string, title: string, pages: Record<string, string>) {

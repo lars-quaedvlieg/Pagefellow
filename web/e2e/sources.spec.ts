@@ -8,9 +8,10 @@ const content = process.env.E2E_CONTENT!;
 async function pick(page: Page, name: RegExp) {
   const option = page.getByRole("option", { name });
   await expect(option).toBeVisible();
-  // Until the click has taken (the option's gone): an early one does nothing, and is made again.
+  // Until the click has taken (the option's gone): an early one does nothing, and is made again. One that took,
+  // on a busy machine only after its second was over, isn't: there's nothing left to click.
   await expect(async () => {
-    await option.click({ timeout: 1_000 });
+    if (await option.count()) await option.click({ timeout: 1_000 });
     await expect(option).toHaveCount(0, { timeout: 1_000 });
   }).toPass();
 }
@@ -21,6 +22,8 @@ const library = () =>
 test("sources: a page's citations, its references, adding a source from them or from the [@ menu, and the Sources list", async ({
   page,
 }) => {
+  // A second try starts as the first did: without the sources that one added.
+  for (const key of ["mertikopoulos2018", "sutton2019"]) await page.request.delete(`/api/sources/${key}`);
   mkdirSync(join(content, "notes", "reading"), { recursive: true }); // inside notes: rows at the top would push other tests' rows down
   const file = join(content, "notes", "reading", "self-play.md");
   writeFileSync(

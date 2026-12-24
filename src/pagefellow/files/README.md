@@ -17,11 +17,11 @@ with a comment `web/src/comments/Attachments.tsx`.
 
 | Path | Job |
 |---|---|
-| `web/src/files/ImageViewer.tsx` | A picture full size over the page (a Plotly figure as big as the window); `image-viewer.ts` opens it from anywhere. |
+| `web/src/files/ImageViewer.tsx` | A picture full size over the page (a Plotly figure as big as the window), or several to go through; `image-viewer.ts` opens it from anywhere. |
 | `PlotlyFigure.tsx`, `FigureFile.tsx` | A Plotly figure, drawn in Pagefellow's look (loads plotly.js with the first one); a figure file from `/.files/`. |
 | `PdfFile.tsx`, `MediaFile.tsx`, `OtherFile.tsx`, `FileBar.tsx`, `FileProblem.tsx` | Files in pages (`/file`): a PDF's pages (pdf.js, loaded with the first one), a video or sound player, text highlighted or a card to download; the bar with a file's name and its buttons. |
 | `ExplainerFrame.tsx` | An explainer in its sandboxed frame: the page's theme and the blocks' live data it asks for in, its height out, the figure's buttons in its corner. |
-| `figures.ts` | What a `/.files/` or `/.recordings/` link shows: a picture, figure, file or recording. |
+| `figures.ts` | What a `/.files/` or `/.recordings/` link shows: a picture, figure, file or recording. `kinds.ts`: a file's icon, by its extension. |
 
 ## Tests
 
@@ -71,8 +71,10 @@ Why it's built this way, and what was weighed (the rest are in
   it, the ✕ or Escape closes it. Reading, a click on an image opens it. Editing, a click edits it (as
   with links), so it opens with Ctrl/⌘ + click or the button in a block image's corner (on hover; on
   touch screens while it's edited). A connector's picture opens with a click either way: it isn't
-  the page's text. **Alternative:** a lightbox library (yet-another-react-lightbox) — galleries,
-  pinch zoom; more than one picture at a time needs, and the shadcn dialog already looks like the app.
+  the page's text. The pictures attached to a comment open together (`viewImages`): the arrows at the
+  sides, their keys or a swipe show the next, after the last the first. **Alternative:** a lightbox library
+  (yet-another-react-lightbox) — pinch zoom, sliding; more than a few pictures need, and the shadcn dialog
+  already looks like the app.
 
 ### Plotly figures: kept and linked like images, drawn by plotly.js in Pagefellow's look
 - **Why** (2026-10-06): the research pages want interactive figures made in Python (Plotly

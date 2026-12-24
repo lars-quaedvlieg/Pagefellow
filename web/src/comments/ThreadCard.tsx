@@ -17,6 +17,8 @@ import { formatDateTime, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { sharedEdges } from "@/editor/comments";
 import { useMe } from "@/me";
+import { AttachmentStrip } from "./AttachmentStrip";
+import { splitAttachments } from "./attachments";
 import { BranchMenu, BranchSwitcher, ContinuedIn, OriginLine } from "./BranchParts";
 import { branchCount } from "./branches";
 import { Clamped, NOT_A_MENU } from "./Clamped";
@@ -360,6 +362,8 @@ function CommentItem({
 }) {
   const now = useNow(60_000);
   const { author } = comment;
+  // What a person attached shows small, under their words. In an agent's answer a picture is part of what it says.
+  const { words, files } = author.agent ? { words: comment.body, files: [] } : splitAttachments(comment.body);
   return (
     <li
       className={cn(
@@ -397,9 +401,16 @@ function CommentItem({
           </Button>
         )}
       </div>
-      <Clamped off={wide}>
-        <RenderedMarkdown text={comment.body} className={cn("comment-text pl-8", wide ? "text-[0.9375rem]" : "prose-sm")} page={page} />
-      </Clamped>
+      {words && (
+        <Clamped off={wide}>
+          <RenderedMarkdown text={words} className={cn("comment-text pl-8", wide ? "text-[0.9375rem]" : "prose-sm")} page={page} />
+        </Clamped>
+      )}
+      {files.length > 0 && (
+        <div className="pt-1 pl-8">
+          <AttachmentStrip files={files} />
+        </div>
+      )}
       {(onBranch || onContinue) && (
         // Under the answer, where one looks after reading it (and not crowding the line above).
         <div className="pl-8">

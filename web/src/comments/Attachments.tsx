@@ -1,10 +1,11 @@
-import { FileText, LoaderCircle, Paperclip, TriangleAlert, X } from "lucide-react";
+import { LoaderCircle, Paperclip, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { toast } from "sonner";
 import { isTooBig, problemOf, TOO_BIG, uploadFile } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useMe } from "@/me";
+import { AttachmentCard } from "./AttachmentCard";
 import { pastedFiles, withAttachments } from "./attachments";
 
 interface Attached {
@@ -131,37 +132,16 @@ export function AttachButton({ attachments, disabled }: { attachments: Attachmen
   );
 }
 
-/** What's attached, under the box: a picture as itself, any file by its name, each with a way to take it off. */
+/** What's attached, under the box, much as the comment will show it: pictures side by side, other files as cards, each with a way to take it off. */
 export function AttachedFiles({ attachments, sending }: { attachments: Attachments; sending: boolean }) {
   const { files, uploading, remove } = attachments;
   if (!files.length) return null;
   return (
     <>
-      <ul aria-label="Attached" className="flex flex-wrap gap-2">
+      <ul aria-label="Attached" className="flex flex-wrap items-start gap-2">
         {files.map(({ id, file }) => (
-          <li key={id} className="flex max-w-full min-w-0 items-center gap-2 rounded-md border bg-background p-1">
-            <Preview file={file} />
-            <span className="grid max-w-40 min-w-0 text-xs">
-              <span className="truncate" title={file.name}>
-                {file.name}
-              </span>
-              {isTooBig(file) && (
-                <span className="flex items-start gap-1 text-destructive">
-                  <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
-                  Too big. {TOO_BIG}.
-                </span>
-              )}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={`Remove ${file.name}`}
-              disabled={sending}
-              onClick={() => remove(id)}
-              className="text-muted-foreground"
-            >
-              <X />
-            </Button>
+          <li key={id} className="flex max-w-full min-w-0">
+            <Draft file={file} sending={sending} onRemove={() => remove(id)} />
           </li>
         ))}
       </ul>
@@ -175,21 +155,50 @@ export function AttachedFiles({ attachments, sending }: { attachments: Attachmen
   );
 }
 
-/** A picture, small; anything else (also a picture this browser can't show) as a file. */
-function Preview({ file }: { file: File }) {
+/** A picture, small; anything else (also a picture this browser can't show, or one that's too big to send) as a card. */
+function Draft({ file, sending, onRemove }: { file: File; sending: boolean; onRemove: () => void }) {
   const picture = useRef<HTMLImageElement>(null);
   const [failed, setFailed] = useState(false);
+  const tooBig = isTooBig(file);
+  const shown = file.type.startsWith("image/") && !failed && !tooBig;
   useEffect(() => {
-    if (!picture.current) return;
+    if (!shown || !picture.current) return;
     const url = URL.createObjectURL(file); // from the device itself
     picture.current.src = url;
     return () => URL.revokeObjectURL(url);
-  }, [file]);
-  return file.type.startsWith("image/") && !failed ? (
-    <img ref={picture} alt="" onError={() => setFailed(true)} className="size-10 shrink-0 rounded-sm object-cover" />
-  ) : (
-    <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-sm bg-muted text-muted-foreground">
-      <FileText className="size-5" />
-    </span>
+  }, [file, shown]);
+  const removes = { "aria-label": `Remove ${file.name}`, title: "Remove", disabled: sending, onClick: onRemove };
+  if (shown)
+    return (
+      <span className="relative flex max-w-full min-w-12">
+        <img
+          ref={picture}
+          alt={file.name}
+          title={file.name}
+          onError={() => setFailed(true)}
+          className="h-20 min-w-12 rounded-md border bg-muted object-scale-down"
+        />
+        <Button variant="secondary" size="icon-xs" {...removes} className="absolute top-1 right-1 rounded-full border shadow-sm">
+          <X />
+        </Button>
+      </span>
+    );
+  return (
+    <AttachmentCard
+      name={file.name}
+      size={file.size}
+      problem={
+        tooBig && (
+          <span className="flex items-start gap-1 text-destructive">
+            <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+            Too big. {TOO_BIG}.
+          </span>
+        )
+      }
+    >
+      <Button variant="ghost" size="icon-xs" {...removes} className="text-muted-foreground">
+        <X />
+      </Button>
+    </AttachmentCard>
   );
 }

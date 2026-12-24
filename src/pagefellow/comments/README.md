@@ -18,7 +18,7 @@ is `web/src/comments/` (the panel beside the page) and `web/src/inbox/`; in the 
 
 | Path | Job |
 |---|---|
-| `web/src/comments/` | The panel beside the page (`CommentsPanel`, `ThreadCard`, `CommentBox`, with what's attached in `Attachments` and `attachments.ts`; replying: `ReplyBox`; a thread as a tree: `branches.ts`, `BranchParts`); `use-comments.ts` loads and changes a page's threads, and keeps them as Pagefellow has them while they show. |
+| `web/src/comments/` | The panel beside the page (`CommentsPanel`, `ThreadCard`, `CommentBox`, with what's attached in `Attachments` while it's written, `AttachmentStrip` once it's sent, and `attachments.ts`; replying: `ReplyBox`; a thread as a tree: `branches.ts`, `BranchParts`); `use-comments.ts` loads and changes a page's threads, and keeps them as Pagefellow has them while they show. |
 | `web/src/inbox/` | The inbox at `/.inbox` (`/.inbox/<thread>/<page>` with one open): `inbox.ts` (which group a thread is in, and why; its addresses), `store.ts` (loaded once for the inbox, the sidebar's count and the pages that mark threads read; follows Pagefellow), `InboxView` (list and thread side by side; on a phone, one at a time), `InboxList` (the groups; rows that swipe), `use-at-end.ts` (an open thread shows its end and follows), `NeedsYouDot` (the sidebar's entry, and a dot on its button). |
 
 ## Tests
@@ -58,15 +58,25 @@ Why it's built this way, and what was weighed (the rest are in
   lighter, but a second renderer that would disagree with pages (math syntaxes, macros, diagrams).
 - **Pictures and files go with a comment** (2026-12-21, the person's ask: to show an agent a screenshot), by
   the paperclip, a paste or a drop on the box. They're ordinary embeds after its words,
-  `![hers front](/.files/hers-front-0a1b2c3d.png)`, one on each line: drawn, opened full size, kept in the
-  history and swept up like a page's ([files](../files/README.md)). While it's written they're chips under the
+  `![hers front](/.files/hers-front-0a1b2c3d.png)`, one on each line: kept in the
+  history and swept up like a page's ([files](../files/README.md)). While it's written they're small under the
   box, never Markdown in it. They're uploaded when it's sent, so one that's removed never leaves the device; if
   one fails, nothing is sent and everything stays in the box; Cancel stops the upload and the comment. Text
-  pasted from a spreadsheet or a word processor stays text, though it brings a picture of itself. A picture is at most 36rem tall. An agent is told
+  pasted from a spreadsheet or a word processor stays text, though it brings a picture of itself. An agent is told
   where the files are and opens them itself (`agents/instructions.md`). Guests can't add any: they may not add
   files anywhere, and a file that only a comment links to isn't sent to them. **Alternative:** a list of
   attachments on the comment — a second way to say what an embed says, which every reader of the comments
   (the inbox, agents, notifications) would have to learn.
+- **What's attached shows small, under the words** (2026-12-24; drawn as in a page, each picture took the
+  whole width: two photos made a comment 1,000 px tall). `splitAttachments` takes the embeds a comment ends
+  with off its words, and `AttachmentStrip` draws them: pictures side by side, equally tall, none cut off, up to
+  three in a row (`picture-rows.ts`), one alone at most 320 px long; any other file as a card with its type and
+  size. A click opens a picture full size, with the comment's others to go through, or the file. Below a long
+  comment that's cut, they still show. Only the drawing: what a comment says is unchanged, so older ones show so
+  too. An agent's answer shows as a page does, its pictures as wide as the text and at most 36rem tall: there
+  they're part of what it says. So is a person's between their words, or with a size or a caption.
+  **Alternatives:** drawing it so in the page's renderer (it lays out lines, and these want a row); a
+  carousel library (embla, through shadcn) for the full-size view, which needs only "next" and "previous".
 - **Anchors** are the W3C Web Annotation text-quote selector (as Hypothesis uses): the text,
   context on each side, and a position hint. On every save through Pagefellow they follow their text
   through the edit (`follow`): edits inside are part of it, text typed at its edges stays outside,

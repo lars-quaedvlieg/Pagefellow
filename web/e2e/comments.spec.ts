@@ -1,7 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { handOver } from "./files";
+import { handOver, pdfOf } from "./files";
 import { settled } from "./settled";
 
 const content = process.env.E2E_CONTENT!;
@@ -83,8 +83,10 @@ test("a comment takes pictures and files: pasted, dropped or chosen, sent with i
   await page.getByRole("button", { name: "Attach files" }).click();
   await (await choosing).setFiles({ name: "Sizes [EU].csv", mimeType: "text/csv", buffer: Buffer.from("size,cm\nM,96\n") });
   const attached = page.getByRole("list", { name: "Attached" });
-  await expect(attached.getByRole("listitem")).toHaveText(["hers_front.png", "wrong.png", "Sizes [EU].csv"]);
-  await expect(attached.locator("img")).toHaveCount(2); // the pictures, as themselves
+  await expect(attached.getByRole("listitem")).toHaveCount(3);
+  await expect(attached.getByRole("img", { name: "hers_front.png" })).toBeVisible(); // the pictures, as themselves
+  await expect(attached.getByRole("img", { name: "wrong.png" })).toBeVisible();
+  await expect(attached.getByText("Sizes [EU].csv")).toBeVisible();
   await expect(box).toHaveValue("Like this?"); // their links aren't in the way while writing
   await page.getByRole("button", { name: "Remove wrong.png" }).click();
   const uploads: string[] = [];
@@ -105,6 +107,109 @@ test("a comment takes pictures and files: pasted, dropped or chosen, sent with i
   await expect(attached).toHaveCount(0);
 });
 
+/** Keeps a drawing of this size in Pagefellow, and gives its address. */
+async function drawing(request: APIRequestContext, name: string, width: number, height: number): Promise<string> {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="teal"/></svg>`;
+  return (await (await request.post(`/api/files?name=${name}.svg`, { data: Buffer.from(svg) })).json()).url;
+}
+
+/** Opens a page with a comment on it that has two pictures and a PDF attached. */
+async function openWithAttachments(page: Page, request: APIRequestContext, name: string) {
+  const [beach, door] = [await drawing(request, "beach", 1600, 900), await drawing(request, "door", 700, 900)];
+  const pdf = (await (await request.post("/api/files?name=sizes.pdf&any_file=true", { data: pdfOf(["Size M"]) })).json()).url;
+  writeFileSync(join(content, `${name}.md`), "# Attached\n\nSome words.\n");
+  const body = `Which one?\n\n![beach](${beach})\n![door](${door})\n![Sizes.pdf](${pdf})`;
+  await request.post(`/api/comments?page=${name}`, { data: { body } });
+  await page.goto(`/${name}`);
+  await page.getByRole("button", { name: "Comments (1 open)" }).click();
+  const comment = page.getByRole("article", { name: "Comment by Ada" });
+  await expect(comment).toContainText("Which one?");
+  return comment;
+}
+
+test("what's attached to a comment shows small: pictures side by side, another file as a card that opens it", async ({ page, request }) => {
+  const comment = await openWithAttachments(page, request, "c-attached-row");
+  const box = async (name: string) => (await comment.getByRole("img", { name }).boundingBox())!;
+  await expect.poll(async () => (await box("door")).width / (await box("door")).height).toBeCloseTo(700 / 900, 1); // loaded, and whole
+  const [beach, door] = [await box("beach"), await box("door")];
+  expect(Math.abs(beach.y - door.y)).toBeLessThan(2);
+  expect(Math.abs(beach.height - door.height)).toBeLessThan(3);
+  expect(door.x).toBeGreaterThan(beach.x + beach.width);
+  expect(beach.height).toBeLessThanOrEqual(224);
+
+  const card = comment.getByRole("list", { name: "Files" }).getByRole("button", { name: "Sizes.pdf" });
+  await expect(card).toContainText(/PDF · \d+ bytes/);
+  await card.click();
+  await expect(page.getByRole("dialog", { name: "Sizes.pdf" }).getByText("Size M")).toBeAttached(); // its page's text
+});
+
+test("a comment's pictures open full size together: the arrows, their keys and the count go through them", async ({ page, request }) => {
+  const comment = await openWithAttachments(page, request, "c-attached-steps");
+  await comment.getByRole("img", { name: "beach" }).click();
+  const [beach, door] = ["beach", "door"].map((name) => page.getByRole("dialog", { name }).getByRole("img", { name }));
+  await expect(beach).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("1 / 2"); // the PDF isn't one of them
+  await page.getByRole("button", { name: "Next picture" }).click();
+  await expect(door).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("2 / 2");
+  await page.keyboard.press("ArrowRight"); // after the last, the first
+  await expect(beach).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect(door).toBeVisible();
+  await page.getByRole("dialog").getByRole("status").click(); // the count isn't beside the picture
+  await expect(door).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(comment.getByRole("button", { name: "beach" })).toBeFocused(); // the keyboard goes on from there
+});
+
+test("an agent's answer shows its pictures as a page does; an attachment that's gone says so", async ({ page, request }) => {
+  const url = await drawing(request, "plan", 1600, 900);
+  writeFileSync(join(content, "c-attached-not.md"), "# Not\n\nSome words.\n");
+  const said = (id: string, agent: boolean, body: string) => ({
+    id,
+    author: { name: agent ? "Claude" : "Ada", agent },
+    created: "2026-12-10T00:46:00+00:00",
+    body,
+  });
+  const comments = [
+    said("c1", true, `The plan:\n\n![plan](${url})`),
+    said("c2", false, "Mine:\n\n![lost](/.files/lost-00000000.png)\n![lost.pdf](/.files/lost-00000000.pdf)"),
+  ];
+  mkdirSync(dirname(commentsOf("c-attached-not")), { recursive: true });
+  writeFileSync(commentsOf("c-attached-not"), JSON.stringify({ threads: [{ id: "t1", anchor: null, resolved: false, comments }] }));
+  await page.goto("/c-attached-not");
+  await page.getByRole("button", { name: "Comments (1 open)" }).click();
+  const thread = page.getByRole("article", { name: "Comment by Claude" });
+  await expect(thread.locator(".cm-image-block").getByRole("img", { name: "plan" })).toBeVisible();
+  await expect(thread.getByText("Image not found: lost")).toBeVisible();
+  await expect(thread.getByRole("button", { name: "lost.pdf" })).toContainText("File not found");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a swipe shows the next of a comment's pictures; one up or down doesn't", async ({ page, request }) => {
+    const comment = await openWithAttachments(page, request, "c-attached-swipe");
+    await comment.getByRole("img", { name: "beach" }).tap();
+    const count = page.getByRole("dialog").getByRole("status");
+    await expect(count).toHaveText("1 / 2");
+    const touch = await page.context().newCDPSession(page);
+    const swipe = async (from: [number, number], to: [number, number]) => {
+      const at = ([x, y]: [number, number]) => [{ x, y }];
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(to) });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    await swipe([200, 300], [210, 500]);
+    await expect(count).toHaveText("1 / 2");
+    await swipe([300, 420], [100, 430]);
+    await expect(count).toHaveText("2 / 2");
+    await swipe([100, 420], [300, 430]);
+    await expect(count).toHaveText("1 / 2");
+  });
+});
+
 test("an attachment that can't be uploaded says so, and the comment waits with all of it", async ({ page }) => {
   await openNew(page, "c-attach-fails", "# Attach\n\nOther words.\n");
   const box = await startComment(page, "Other words.");
@@ -114,7 +219,7 @@ test("an attachment that can't be uploaded says so, and the comment waits with a
   await page.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.getByText("Couldn't attach photo.png: Files can be at most 25 MB")).toBeVisible();
   await expect(box).toHaveValue("Look:");
-  await expect(page.getByRole("list", { name: "Attached" })).toContainText("photo.png");
+  await expect(page.getByRole("list", { name: "Attached" }).getByRole("img", { name: "photo.png" })).toBeVisible();
   expect(threadsOf("c-attach-fails")).toEqual([]);
   await page.unroute("**/api/files?*");
   await page.getByRole("button", { name: "Comment", exact: true }).click();

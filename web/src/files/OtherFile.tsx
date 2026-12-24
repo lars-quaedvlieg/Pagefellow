@@ -1,15 +1,4 @@
-import {
-  Code,
-  Download,
-  File,
-  FileArchive,
-  FileCode,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  Presentation,
-  type LucideIcon,
-} from "lucide-react";
+import { Code, Download, File, FileCode } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,6 +6,7 @@ import { HighlightedCode } from "@/blocks/CodeBlock";
 import { formatNumber, formatSize } from "@/lib/format";
 import { downloadName, FileBar } from "./FileBar";
 import { FileProblem } from "./FileProblem";
+import { extensionOf, kindOf } from "./kinds";
 import type { FigureActions } from "./PlotlyFigure";
 
 interface Props {
@@ -97,8 +87,6 @@ const LANGUAGES: Record<string, string> = {
   txt: "text",
 };
 
-const extensionOf = (src: string) => /\.([a-z0-9]+)(?:[?#]|$)/i.exec(src)?.[1].toLowerCase() ?? "";
-
 function TextFile({
   name,
   src,
@@ -134,18 +122,9 @@ function TextFile({
   );
 }
 
-// What a file the browser can't show is, by the extension it came with.
-const KINDS: [RegExp, LucideIcon, string][] = [
-  [/^docx?$|^odt$|^rtf$|^pages$/, FileText, "Document"],
-  [/^xlsx?$|^ods$|^numbers$/, FileSpreadsheet, "Spreadsheet"],
-  [/^pptx?$|^odp$|^key$/, Presentation, "Presentation"],
-  [/^zip$|^tar$|^gz$|^tgz$|^bz2$|^xz$|^7z$|^rar$|^zst$/, FileArchive, "Archive"],
-  [/^heic$|^heif$|^tiff?$|^psd$|^raw$|^cr2$|^nef$|^dng$|^bmp$|^ico$/, FileImage, "Image"],
-];
-
 function FileCard({ name, src, size, actions = {} }: { name: string; src: string; size: number | null; actions?: FigureActions }) {
   const extension = extensionOf(src);
-  const [, Icon, kind] = KINDS.find(([pattern]) => pattern.test(extension)) ?? [null, File, "File"];
+  const { Icon, kind } = kindOf(extension);
   const type = extension && extension !== "bin" ? `${kind} (${extension.toUpperCase()})` : kind;
   return (
     <div className="not-prose flex items-center gap-3 rounded-lg border bg-card p-3">

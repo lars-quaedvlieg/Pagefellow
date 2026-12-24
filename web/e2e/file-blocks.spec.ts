@@ -70,6 +70,24 @@ test("its Edit button shows its Markdown; in running text it's a chip that opens
   await expect(viewer.locator(".textLayer").first()).toContainText("Hello from page one");
 });
 
+test("a link to a file, in a page or a comment, opens the file in a new tab: it isn't a page", async ({ page }) => {
+  const url = await uploaded(page, "notes.txt", Buffer.from("Only words.\n"));
+  await openNew(page, "file-link", `# Link\n\nSee [the notes](${url}) first.\n`);
+  const follow = async (name: string, modifiers: "ControlOrMeta"[]) => {
+    const opened = page.waitForEvent("popup");
+    await page.getByRole("link", { name }).click({ modifiers });
+    const tab = await opened;
+    await expect(tab.getByText("Only words.")).toBeVisible();
+    expect(new URL(tab.url()).pathname).toBe(url);
+    await tab.close();
+    await expect(page.getByRole("heading", { name: "Link", level: 1 })).toBeVisible(); // still there
+  };
+  await follow("the notes", ["ControlOrMeta"]); // editing, as links follow
+  const said = await page.request.post("/api/comments?page=file-link", { data: { body: `Or [from here](${url}).` } });
+  await page.goto(`/file-link#thread-${(await said.json()).id}`);
+  await follow("from here", []);
+});
+
 test("dropped, text shows what it says and anything else is a card to download it", async ({ page }) => {
   const file = await openNew(page, "file-drop", "# Drop\n\nOnto this.\n");
   const line = (await page.getByText("Onto this.").boundingBox())!;

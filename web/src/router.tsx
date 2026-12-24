@@ -19,6 +19,9 @@ export function urlOf(path: string): string {
   return url.endsWith("/index") ? url.slice(0, -"index".length) : url;
 }
 
+/** Addresses on this hub that aren't pages: the API, the app's own files, and the files and sound pages show. */
+const NOT_A_PAGE = /^\/(api|assets|\.files|\.recordings)\//;
+
 /** The page a full address of this hub shows, or of its twin (a live hub and the dev hub beside it, whose name
  *  is the live one's with -dev: pages.example.com and pages-dev.example.com show the same pages); else null. */
 export function pageOfAddress(url: URL): string | null {
@@ -26,7 +29,7 @@ export function pageOfAddress(url: URL): string | null {
   const [name, ...domain] = here.split(".");
   const twin = domain.length ? [name.endsWith("-dev") ? name.slice(0, -4) : `${name}-dev`, ...domain].join(".") : here;
   if (url.host !== here && url.host !== twin) return null;
-  if (/^\/(api|assets|\.files|\.recordings)\//.test(url.pathname)) return null;
+  if (NOT_A_PAGE.test(url.pathname)) return null;
   return pathOfUrl(url.pathname);
 }
 
@@ -93,6 +96,6 @@ export function PageLink({ to, onClick, ...rest }: { to: string } & ComponentPro
 export function pageOfHref(href: string, base: string = window.location.href): string | null {
   const url = new URL(href, base);
   if (url.hash && url.pathname === new URL(base).pathname) return null; // a jump within this page
-  if (url.origin !== window.location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/assets/")) return null;
+  if (url.origin !== window.location.origin || NOT_A_PAGE.test(url.pathname)) return null;
   return pathOfUrl(url.pathname);
 }

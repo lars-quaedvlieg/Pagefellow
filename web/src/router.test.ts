@@ -53,10 +53,12 @@ describe("pageOfHref", () => {
     expect(pageOfHref("/hub/ideas", base)).toBe("hub/ideas");
   });
 
-  it("leaves other sites, the API, assets and in-page jumps alone", () => {
+  it("leaves other sites, the API, assets, files and in-page jumps alone", () => {
     expect(pageOfHref("https://example.com/x", base)).toBeNull();
     expect(pageOfHref("/api/tree", base)).toBeNull();
     expect(pageOfHref("/assets/a.js", base)).toBeNull();
+    expect(pageOfHref("/.files/card-0c1d2e3f.pdf", base)).toBeNull();
+    expect(pageOfHref("/.recordings/a.opus", base)).toBeNull();
     expect(pageOfHref("#section", base)).toBeNull();
   });
 });

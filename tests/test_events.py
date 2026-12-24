@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 from conftest import retrying
@@ -16,11 +16,18 @@ from pagefellow.events import ContentWatcher
 from pagefellow.state import FOLDER as STATE
 
 
+async def listening(watcher: ContentWatcher) -> AsyncIterator[list[str]]:
+    """What the watcher tells from now on: after the empty batch that says so."""
+    updates = watcher.subscribe()
+    assert await asyncio.wait_for(anext(updates), timeout=5) == []
+    return updates
+
+
 async def first_change(root: Path, change, state: Path | None = None) -> list[str]:
     watcher = ContentWatcher(root, state)
     watcher.start()
     try:
-        updates = watcher.subscribe()
+        updates = await listening(watcher)
         return await retrying(change, anext(updates))  # until the watcher, which doesn't say when it's up, has heard it
     finally:
         await watcher.stop()
@@ -63,7 +70,7 @@ def test_folder_settings_stand_for_their_folder_and_state_for_dot_hub(tmp_path: 
         watcher = ContentWatcher(tmp_path)
         watcher.start()
         try:
-            updates = watcher.subscribe()
+            updates = await listening(watcher)
             seen.update(await retrying(change, anext(updates)))
             while seen != {"notes", "", STATE}:
                 seen.update(await asyncio.wait_for(anext(updates), timeout=5))
@@ -118,6 +125,17 @@ def step(tmp_path: Path, run: dict, name: str) -> None:
     """The agent of a running ask reads a file."""
     call = {"type": "tool_use", "id": name, "name": "Read", "input": {"file_path": f"/home/x/{name}"}}
     write(tmp_path / "runs" / f"{run['id']}.jsonl", {"type": "assistant", "message": {"id": name, "content": [call]}})
+
+
+def test_a_connection_says_something_at_once_so_no_proxy_holds_it_back(content: Path, certs: str, tmp_path: Path):
+    """The page loads what it missed once it's connected, and behind Cloudflare it only hears that with the first bytes."""
+    app = make_hub(content, certs, tmp_path, FakeLauncher(lambda run, command: None))
+    with TestClient(app) as local:
+        share_with_ada(local, "run")
+        for email in (None, ADA):  # the person's page, and a guest's
+            with open_page(local, app, email) as heard:
+                wait_for(lambda heard=heard: heard, seconds=5)  # nothing changed, and the ping comes only after 15 s
+                assert heard[0] == {"paths": [], "asks": []}
 
 
 def test_an_agents_steps_come_as_they_are_so_nothing_is_loaded_for_them(content: Path, certs: str, tmp_path: Path):

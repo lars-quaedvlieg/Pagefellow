@@ -324,7 +324,10 @@ of thumb throughout.
   deploy. Each time the connection is back, everything shown loads again (`changes.ts`; 2026-12-10: an
   answer that came meanwhile only showed after a refresh). The browser gives up for good when something
   else answers (Cloudflare's error page while Pagefellow restarts), so the app tries again itself, and makes
-  a new connection after half a minute out of sight. **Alternative:** numbered events and
+  a new connection after half a minute out of sight. Pagefellow says something on each connection at once, an
+  empty change (2026-12-24): Cloudflare holds back that Pagefellow answered until the answer's first bytes, and on a
+  quiet hub those were the ping after 15 s, so a phone back from a notification showed the old thread until
+  then (measured in the log: back, then loaded 15 to 16 s later). **Alternative:** numbered events and
   `Last-Event-ID`, so Pagefellow repeats what was missed — a log to keep, gone with every restart, to save
   a few small requests.
 - uvicorn shuts down within 3 s even with open streams (`timeout_graceful_shutdown`).

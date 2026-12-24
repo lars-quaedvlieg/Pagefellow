@@ -76,10 +76,14 @@ class ContentWatcher:
                     queue.put_nowait(paths)
 
     async def subscribe(self) -> AsyncIterator[list[str]]:
-        """Each batch of changed paths, for as long as the caller listens."""
+        """Each batch of changed paths, for as long as the caller listens. First an empty one, at once: from there
+        on nothing is missed. An open page needs it (`/api/events`): a proxy may hold back that Pagefellow answered until
+        the answer's first bytes, and those came with the next change, or the ping after 15 s. Until then a page that
+        was back didn't load what it had missed."""
         queue: asyncio.Queue[list[str]] = asyncio.Queue()
         self._subscribers.add(queue)
         try:
+            yield []
             while True:
                 yield await queue.get()
         finally:

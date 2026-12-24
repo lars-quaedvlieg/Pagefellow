@@ -346,7 +346,7 @@ def router(hub: Context, shares: Shares) -> APIRouter:
         email = guest_of(request)
         async for news in hub.watcher.subscribe():
             told = await asyncio.to_thread(told_to, email, news)
-            if told.paths or told.asks:
+            if told.paths or told.asks or not news:  # no news: the first, that it's connected (`ContentWatcher.subscribe`)
                 yield told
 
     @api.websocket("/live")

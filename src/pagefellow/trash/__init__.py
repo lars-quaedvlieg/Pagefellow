@@ -16,8 +16,8 @@ import asyncio
 import json
 import logging
 import shutil
-import threading
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -76,7 +76,7 @@ class Trash:
     """The items in `.trash/`. Changes to pages (into the trash, out of it) are `PageStore`'s, under its lock
     (`lock`); this makes and reads the items, and removes them for good."""
 
-    def __init__(self, root: Path, history: History | None, lock: threading.Lock):
+    def __init__(self, root: Path, history: History | None, lock: AbstractContextManager):
         self.root = root  # `<content>/.trash`
         self.history = history
         self.lock = lock  # the page store's: an item isn't restored and removed at once

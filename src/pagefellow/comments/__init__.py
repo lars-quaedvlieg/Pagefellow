@@ -405,11 +405,12 @@ class CommentStore:
         return self.thread(page, thread_id)
 
     def _change(self, page: str, change: str, update: Callable[[list[Thread]], list[Thread]], by: Author | None = None) -> None:
-        page = self.pages.get(page).path  # where its comments are, whichever of its addresses was used
-        if self.pages.history:
-            self.pages.history.begin(by)
-        with self._lock:
-            files = self._rewrite(page, update)
+        with self.pages.still():  # moved in between, its comments would come after these and replace them
+            page = self.pages.get(page).path  # where its comments are, whichever of its addresses was used
+            if self.pages.history:
+                self.pages.history.begin(by)
+            with self._lock:
+                files = self._rewrite(page, update)
         if self.pages.history and files:
             self.pages.history.record(change, *files, by=by)
 

@@ -1,6 +1,9 @@
 """Pages a block names (`PagePath`): from the page it's on, as they are now, and kept right when they move
 (`pagefellow.connectors.places`)."""
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -138,6 +141,32 @@ def test_run_once_and_tried_by_an_agent_from_a_page(client: TestClient):
     panel = client.post("/api/connectors/shelf", json={"source": "", "page": "recipes/soup"}).json()
     assert panel["views"][0]["text"] == "recipes/soup|None|notes.txt"
     assert client.post("/api/connectors/shelf", json={"source": ""}).status_code == 422  # `.` from no page
+
+
+def test_a_block_that_waits_for_a_move_holds_nobody_else_up(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """The page it names is moving: it waits for that in a thread, not in the one that answers everybody."""
+    halfway, go_on = threading.Event(), threading.Event()
+    update_links = PageStore._update_links
+
+    def slowly(*args):
+        halfway.set()
+        go_on.wait(20)
+        return update_links(*args)
+
+    monkeypatch.setattr(PageStore, "_update_links", slowly)
+    with ThreadPoolExecutor(4) as pool:
+        moving = pool.submit(client.patch, "/api/folders/recipes", json={"to": "food"})
+        assert halfway.wait(10)
+        once = pool.submit(client.post, "/api/connectors/shelf", json={"source": "folder: recipes", "page": "list"})
+        watched = pool.submit(shown, client, "folder: recipes", "list")
+        time.sleep(0.3)  # both wait by now
+        try:
+            assert pool.submit(client.get, "/api/me").result(5).status_code == 200
+            assert not once.done() and not watched.done()
+        finally:
+            go_on.set()
+        assert moving.result(10).status_code == 204
+        assert once.result(10).json()["views"][0]["text"] == watched.result(10) == "food|None|notes.txt"
 
 
 def test_a_page_store_finds_where_an_address_is_now(tmp_path: Path):

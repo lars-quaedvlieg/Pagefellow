@@ -226,11 +226,13 @@ class WebPush(Notifications):
                     self._failed.discard(ask.run.id)
                 elif ask.run.id not in self._failed:
                     self._failed.add(ask.run.id)
-                    self._spawn(self.send(of_failed(self._title(ask.page), ask.page, ask.thread, ask.run)))
+                    title = await asyncio.to_thread(self._title, ask.page)
+                    self._spawn(self.send(of_failed(title, ask.page, ask.thread, ask.run)))
                 if ask.run.status == "waiting" and not ask.run.guest and ask.run.id not in self._waiting:
                     self._waiting.add(ask.run.id)
                     if found := await asyncio.to_thread(self._asking, ask.page, ask.thread, ask.run.comment):
-                        self._spawn(self.send(of_waiting(self._title(ask.page), ask.page, ask.thread, found)))
+                        title = await asyncio.to_thread(self._title, ask.page)
+                        self._spawn(self.send(of_waiting(title, ask.page, ask.thread, found)))
 
     def _asking(self, page: str, thread: str, comment: str) -> Comment | None:
         """The comment that asks, if it's still there."""

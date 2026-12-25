@@ -66,7 +66,8 @@ def add_tools(tool: Tool, connectors: dict[str, Connector], scripts: ScriptConne
             raise ToolError(f"'{name}' doesn't load: {why}" if why else f"No connector '{name}'; list_connectors has them all")
         try:
             async with asyncio.timeout(TRY_TIMEOUT):
-                return await connectors[name].first(placed(config, connectors[name].schema, page, where))
+                source = await asyncio.to_thread(placed, config, connectors[name].schema, page, where)  # may wait for a move
+                return await connectors[name].first(source)
         except TimeoutError:
             raise ToolError(f"It showed nothing within {TRY_TIMEOUT:.0f} s") from None
 

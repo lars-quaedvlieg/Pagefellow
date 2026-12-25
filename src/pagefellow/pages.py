@@ -12,11 +12,13 @@ A page's address is made from its title (`address_of`) and follows it when it ch
 A deleted page goes into the trash (`pagefellow.trash`), with the pages inside it, and can be restored
 from there for a week (`restore`)."""
 
+import contextlib
 import hashlib
 import re
 import threading
 import unicodedata
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -102,6 +104,11 @@ def write_whole(file: Path, content: str | bytes) -> None:
     temp.replace(file)
 
 
+def _own(path: str) -> str:
+    """A folder's own page, by the folder's path or its own."""
+    return path if path.endswith("/index") else f"{path}/index"
+
+
 def _addressable(path: str, *, own: bool = False) -> None:
     """`index` is a page's own file, never part of an address: refused (but a folder's own page, `own`)."""
     names = path.split("/")
@@ -150,7 +157,8 @@ class PageStore:
         # (`pagefellow.connectors.places`); its links are the store's own (`pagefellow.links`).
         self.relocate: Callable[[str, Callable[[str], str]], str] = lambda markdown, moved: markdown
         self.index = Index(self.root)  # questions about all the pages: the tree, search
-        self._writing = threading.Lock()  # routes run in threads: check-then-write must not interleave
+        # Routes run in threads: check-then-write must not interleave. Reentrant, as observers look pages up meanwhile.
+        self._writing = threading.RLock()
         self.trash = Trash(self.root / TRASH, history, self._writing)  # where deleted pages wait a week
 
     def _location(self, path: str, suffix: str = ".md") -> Path:
@@ -198,14 +206,22 @@ class PageStore:
         (`index.pages`), but they open like any other, and can have comments."""
         return [blank for path in self.index.unwritten() if (blank := self._blank(path))]
 
+    def still(self) -> AbstractContextManager:
+        """While it's held, no page is written, moved or deleted (by another thread): what's kept beside a page is
+        found and changed in it, or a move in between would leave it behind."""
+        return self._writing
+
     def where_now(self, address: str) -> str:
         """The address of the page or folder that was at `address` (without `/index`) as it is now: itself if
-        something's there, else where it moved (`forward`), else itself."""
+        something's there, else where it moved (`forward`), else itself. May wait, as `get`."""
+        here = lambda: self._location(address).is_file() or self._is_folder(address)
         try:
-            here = self._location(address).is_file() or self._is_folder(address)
+            if here():
+                return address
         except InvalidPath:
             return address
-        moved = None if here else self.forward(address) or self.forward_folder(address)
+        with self._writing:  # a move under way ends first (`get`)
+            moved = None if here() else self.forward(address) or self.forward_folder(address)
         return ("" if moved == "index" else moved.removesuffix("/index")) if moved else address
 
     def in_moved_folder(self, path: str) -> str:
@@ -215,16 +231,17 @@ class PageStore:
         leaves its old address free for a new one), and only one that's gone: one still there (or a page in
         its place) is where it's made."""
         parts = path.split("/")
-        for depth in range(len(parts) - 1, 0, -1):
-            folder = "/".join(parts[:depth])
-            try:
-                there = self._is_folder(folder) or self._location(folder).is_file()
-            except InvalidPath:
-                return path
-            if there:
-                return path
-            if (now := self.forward_folder(folder)) and now != folder and self._is_folder(now):
-                return "/".join([now, *parts[depth:]])
+        with self._writing:  # a move under way ends first (`get`)
+            for depth in range(len(parts) - 1, 0, -1):
+                folder = "/".join(parts[:depth])
+                try:
+                    there = self._is_folder(folder) or self._location(folder).is_file()
+                except InvalidPath:
+                    return path
+                if there:
+                    return path
+                if (now := self.forward_folder(folder)) and now != folder and self._is_folder(now):
+                    return "/".join([now, *parts[depth:]])
         return path
 
     def _is_folder(self, path: str) -> bool:
@@ -239,21 +256,28 @@ class PageStore:
         return self._location(path).exists() or self._location(path, suffix="").exists()
 
     def get(self, path: str) -> Page:
-        """The page at `path`; a folder's path gives its own page (`<folder>/index`)."""
-        own = path if path.endswith("/index") else f"{path}/index"
-        for candidate in (path, own):
-            try:
-                return self._read(candidate, self._file(candidate))
-            except PageNotFound:
-                pass
-        if blank := self._blank(own):
-            return blank
-        if (moved := self.forward(path) or self.forward(own)) and moved != path:
-            try:
-                return self.get(moved)  # it moved: its old address leads to it
-            except PageNotFound:
-                pass
+        """The page at `path`; a folder's path gives its own page (`<folder>/index`), an old address the page
+        that was there. May wait (`_writing`): not for the event loop's own thread."""
+        if page := self._here(path):
+            return page
+        # Nothing there, or it's moving right now: its file goes first, and where it went is noted last, once
+        # every page's links are updated. In between, its old address led nowhere, or to a page that had it
+        # earlier. So this waits for a move under way, and looks again.
+        with self._writing:
+            if page := self._here(path):
+                return page
+            moved = self.forward(path) or self.forward(_own(path))
+            if moved and moved != path:
+                with contextlib.suppress(PageNotFound):
+                    return self.get(moved)  # it moved: its old address leads to it
         raise PageNotFound(path)  # about what was asked for, not its folder's page
+
+    def _here(self, path: str) -> Page | None:
+        """The page at `path` itself, or a folder's own page (`_blank`, if nobody wrote it yet)."""
+        for candidate in (path, _own(path)):
+            with contextlib.suppress(PageNotFound, FileNotFoundError):  # not there, or just gone
+                return self._read(candidate, self._file(candidate))
+        return self._blank(_own(path))
 
     def create(self, path: str, content: str, *, by: Author | None = None) -> Page:
         """A new page (and the folders it needs); inside a page without pages in it yet, that page
@@ -287,19 +311,19 @@ class PageStore:
         between (how agents edit a page someone may be typing in). `change` may refuse by raising.
         `summary` says what happened, for the history (default: "Edit <path>"). A folder's blank
         page (`_blank`) is written by its first change."""
-        try:
-            file = self._file(path)
-        except PageNotFound:
-            grown = f"{path}/index"  # it got pages inside meanwhile (an editor still has its old path)
-            if self._location(grown).is_file():
-                path, file = grown, self._location(grown)
-            elif self._blank(path):
-                file = self._location(path)
-            elif (moved := self.forward(path)) and moved != path:
-                return self.update(moved, change, by=by, summary=summary)  # it moved meanwhile: to where it is
-            else:
-                raise
-        with self._writing:
+        with self._writing:  # from finding it to writing it, it doesn't move
+            try:
+                file = self._file(path)
+            except PageNotFound:
+                grown = f"{path}/index"  # it got pages inside meanwhile (an editor still has its old path)
+                if self._location(grown).is_file():
+                    path, file = grown, self._location(grown)
+                elif self._blank(path):
+                    file = self._location(path)
+                elif (moved := self.forward(path)) and moved != path:
+                    return self.update(moved, change, by=by, summary=summary)  # it moved meanwhile: to where it is
+                else:
+                    raise
             current = self._read(path, file) if file.is_file() else self._blank(path)
             if current is None:
                 raise PageNotFound(path)  # its folder went meanwhile

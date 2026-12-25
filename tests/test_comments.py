@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pygit2
 import pytest
+from conftest import meanwhile
 
 from pagefellow.comments import (
     AmbiguousQuote,
@@ -107,6 +108,19 @@ def test_comments_move_and_go_with_their_page(stores, tmp_path: Path):
     assert len(comments.threads("old/notes")) == 1
     pages.delete_folder("old")
     assert not (tmp_path / ".comments" / "old" / "notes.json").exists()
+
+
+@pytest.mark.parametrize("address", ["notes", "archive/notes"])
+def test_a_comment_posted_while_its_page_moves_is_kept_with_the_others(stores, tmp_path: Path, address: str, monkeypatch):
+    pages, comments = stores
+    state = State(tmp_path)
+    pages.observers.append(state)
+    pages.forward = state.forward
+    comments.start("notes", "Before", ME, None)
+    posted = meanwhile(pages, lambda: comments.start(address, "Meanwhile", ME, None), monkeypatch)
+    pages.move("notes", "archive/notes")
+    posted[-1].result(5)
+    assert [t.comments[0].body for t in comments.threads("archive/notes")] == ["Before", "Meanwhile"]
 
 
 def test_a_folder_without_a_page_of_its_own_moves_with_its_comments_and_old_address(stores, tmp_path: Path):

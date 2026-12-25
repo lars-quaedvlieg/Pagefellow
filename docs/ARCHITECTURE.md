@@ -258,6 +258,12 @@ of thumb throughout.
   kept). An agent that creates a page under a folder's old address gets the folder's new place, and
   is told (`PageStore.in_moved_folder`); a share whose pages are all gone
   says "Gone" in the list of shares. `tests/test_moving_everything.py` moves one of each.
+- **An old address waits for a move under way** (2026-12-25): the page's file goes first, and its old address
+  leads on only once every page's links are updated (0.2 to 0.5 s with 200 pages on a Raspberry Pi 5). In between, that address opened nothing, or a page that had it
+  earlier, and a comment posted then could be lost. So where nothing is found, `PageStore.get` waits for a move
+  under way and looks again, and an edit or a comment finds its page and is written while nothing can move
+  (`PageStore.still`). **Alternative:** asking the move where it takes the page, without waiting: the comments
+  beside the page may not have moved yet.
 
 ### Moving: "Move to…" and dragging, one move
 - "Move to…" (a searchable folder list, like Ctrl+P) and dragging onto a folder in the tree call

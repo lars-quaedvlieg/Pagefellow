@@ -54,10 +54,11 @@ class LiveSession:
                 self._unwatch(block)
                 if name not in self.live.connectors:
                     return self._post(block, schemas.ConnectorProblem(message=f"No connector '{name}'"))
-                if self.allow and (refused := self.allow(name, source, page)):
+                # In a thread, as looking a page up may wait for a move under way (`PageStore.get`).
+                if self.allow and (refused := await asyncio.to_thread(self.allow, name, source, page)):
                     return self._post(block, schemas.ConnectorProblem(message=refused))
                 try:
-                    source = self.live.placed(name, source, page)  # the pages it names, as they are now
+                    source = await asyncio.to_thread(self.live.placed, name, source, page)  # the pages it names, as they are now
                 except ConfigError as error:
                     return self._post(block, schemas.ConnectorProblem(message=error.message, problems=error.problems))
                 self.watching[block] = (asyncio.create_task(self._forward(block, name, source)), name, source)
@@ -122,7 +123,8 @@ def router(hub: Context) -> APIRouter:
         if name not in hub.connectors:
             raise HTTPException(404, f"No connector '{name}'")
         try:
-            return await hub.connectors[name].first(hub.live.placed(name, run.source, run.page))
+            source = await asyncio.to_thread(hub.live.placed, name, run.source, run.page)  # may wait for a move under way
+            return await hub.connectors[name].first(source)
         except ConfigError as error:
             raise HTTPException(422, schemas.ConnectorProblem(message=error.message, problems=error.problems).model_dump()) from None
         except ConnectorError as error:

@@ -5,6 +5,7 @@ import json
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import jwt.algorithms
@@ -17,6 +18,7 @@ from pagefellow.agents import worker
 from pagefellow.agents.claude import servers as claude_servers
 from pagefellow.app import create_app
 from pagefellow.brand import SHORT_NAME
+from pagefellow.pages import PageStore
 
 
 @pytest.fixture(autouse=True)
@@ -198,3 +200,18 @@ def hub(content: Path, certs: str, tmp_path: Path):
     app = create_app(content, dist, signin=signed_in(certs))
     with TestClient(app) as local:  # runs startup (the index, the watcher)
         yield app, local
+
+
+def meanwhile(store: PageStore, act: Callable[[], object], monkeypatch: pytest.MonkeyPatch) -> list[Future]:
+    """What `act` gives in another thread, begun halfway through each move from now on: when the file has gone from
+    its old address, and `forward` doesn't know yet. It has a moment to go wrong before the move goes on."""
+    pool, begun = ThreadPoolExecutor(1), []
+    update_links = store._update_links
+
+    def halfway(pages: list[str], moved: Callable[[str], str]) -> list[Path]:
+        begun.append(pool.submit(act))
+        wait(begun, timeout=0.1)
+        return update_links(pages, moved)
+
+    monkeypatch.setattr(store, "_update_links", halfway)
+    return begun

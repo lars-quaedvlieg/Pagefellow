@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from conftest import meanwhile
 
 from pagefellow.pages import AlreadyExists, EditConflict, InvalidPath, PageNotFound, PageStore, address_of, version_of
 from pagefellow.state import State
@@ -149,7 +150,7 @@ def remembering(tmp_path: Path) -> PageStore:
     store = PageStore(tmp_path)
     state = State(tmp_path)
     store.observers.append(state)
-    store.forward = state.forward
+    store.forward, store.forward_folder = state.forward, state.forward_folder
     return store
 
 
@@ -203,6 +204,38 @@ def test_old_addresses_lead_to_where_the_page_is_now(tmp_path: Path):
     store.delete("a")
     with pytest.raises(PageNotFound):
         store.get("c")  # nowhere to lead to
+
+
+def test_an_old_address_leads_to_the_page_while_it_moves_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    store = remembering(tmp_path)
+    old = "recording"
+    opened = meanwhile(store, lambda: (store.get(old).path, store.where_now(old)), monkeypatch)
+    store.create("recording", "# The oak worktop\n")
+    store.follow_title("recording")
+    assert opened[-1].result(5) == ("the-oak-worktop", "the-oak-worktop")
+    store.create("recording", "# The museum\n")  # another page, where the first one was made
+    store.follow_title("recording")
+    assert opened[-1].result(5) == ("the-museum", "the-museum")  # not the page that had the address before it
+    store.move("the-museum", "outings")
+    assert opened[-1].result(5) == ("outings", "outings")  # from an address it had longer ago
+    old = "the-museum"
+    store.move("outings", "the-museum")
+    assert opened[-1].result(5) == ("the-museum", "the-museum")  # back again
+    store.create("trips/index", "# Trips\n")
+    old = "trips"
+    store.move_folder("trips", "travel")
+    assert opened[-1].result(5) == ("travel/index", "travel")
+
+
+def test_an_edit_and_a_new_page_go_where_the_page_or_folder_is_moving(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    store = remembering(tmp_path)
+    store.create("trips/index", "# Trips\n")
+    store.create("trips/rome", "# Rome\n")
+    typed = lambda: store.update("trips/rome", lambda page: f"{page.content}\nIn May.\n").path
+    done = meanwhile(store, lambda: (typed(), store.in_moved_folder("trips/oslo")), monkeypatch)
+    store.move_folder("trips", "travel")
+    assert done[-1].result(5) == ("travel/rome", "travel/oslo")
+    assert store.get("travel/rome").content == "# Rome\n\nIn May.\n"
 
 
 def test_index_is_never_an_address(tmp_path: Path):

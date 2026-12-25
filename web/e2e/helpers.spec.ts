@@ -96,21 +96,12 @@ test("an agent's helpers show under its answer, each with its thread; a helper s
 
 test("a run the usage limit stopped says when it goes on by itself, and can go on now", async ({ page }) => {
   setUp();
+  const settings = await (await page.request.get("/api/agent-settings")).json();
+  // As they are on a fresh hub: agent.spec.ts, which may run beside this, has that off for a moment.
+  await page.route("**/api/agent-settings", (route) => route.fulfill({ json: { ...settings, after_limit: true } }));
   await openComments(page);
   const limited = page.getByLabel("Agent: Usage limit reached");
   await expect(limited).toContainText(/It goes on by itself at .+, when the limit resets\./);
   await limited.getByRole("button", { name: "Go on now" }).click();
   await expect(page.getByLabel("Agent: Queued")).toBeVisible(); // nothing runs agents here: it stays queued
-});
-
-test("the person sets what helpers run with, and whether a run goes on by itself after the usage limit", async ({ page }) => {
-  await page.goto("/crew/plan");
-  await page.getByRole("button", { name: "Settings" }).click();
-  await expect(page.getByRole("combobox", { name: "Helpers: model" })).toHaveText("Sonnet 5.5");
-  const goOn = page.getByRole("switch", { name: /Go on after the usage limit/ });
-  await expect(goOn).toBeChecked();
-  await goOn.click();
-  await expect.poll(async () => (await (await page.request.get("/api/agent-settings")).json()).after_limit).toBe(false);
-  await goOn.click();
-  await expect.poll(async () => (await (await page.request.get("/api/agent-settings")).json()).after_limit).toBe(true);
 });

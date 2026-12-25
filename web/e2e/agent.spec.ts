@@ -7,6 +7,10 @@ import { join } from "node:path";
 const content = process.env.E2E_CONTENT!;
 const logs = process.env.E2E_AGENT_LOGS!; // where the hub keeps the person's MCP servers, as Claude Code listed them
 
+// What asks run with (Settings) is kept once for the whole hub, the person's and guests' saved together: so the tests
+// that change it are all in this file, and run one after the other.
+test.describe.configure({ mode: "default" });
+
 // The page may ask for the comments once more just as a test ends: an answer a test was still changing
 // then (`route.fetch`) would fail the whole run.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
@@ -149,6 +153,18 @@ test("the person chooses an ask's model and effort; a reply starts from the thre
   await page.getByRole("option", { name: "medium" }).click();
   await expect.poll(async () => (await (await page.request.get("/api/agent-settings")).json()).guest.effort).toBe("medium");
   await page.request.put("/api/agent-settings", { data: defaults });
+});
+
+test("the person sets what helpers run with, and whether a run goes on by itself after the usage limit", async ({ page }) => {
+  await page.goto("/notes/math");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("combobox", { name: "Helpers: model" })).toHaveText("Sonnet 5.5");
+  const goOn = page.getByRole("switch", { name: /Go on after the usage limit/ });
+  await expect(goOn).toBeChecked();
+  await goOn.click();
+  await expect.poll(async () => (await (await page.request.get("/api/agent-settings")).json()).after_limit).toBe(false);
+  await goOn.click();
+  await expect.poll(async () => (await (await page.request.get("/api/agent-settings")).json()).after_limit).toBe(true);
 });
 
 test("the person's MCP servers are off unless switched on: for one ask in its menu, or for every ask in Settings", async ({ page }) => {

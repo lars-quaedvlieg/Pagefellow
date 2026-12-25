@@ -35,7 +35,8 @@ The first public version.
   through a small interface (`PAGEFELLOW_AGENT_PROGRAM`). Asking again while it works steers the agent at work,
   also after its answer while a job it left running goes on: one agent per branch. The person's MCP servers are
   off unless an ask switches them on (the comment box's menu, or a default in Settings), to save tokens; "Read only"
-  leaves out their tools that send, change or delete.
+  leaves out their tools that send, change or delete. One may run on another machine, over SSH: the menu says which,
+  and whether it answers now.
 - Scheduled tasks: asks of `@agent` that come by themselves, once or on a cron schedule, each in a new thread
   on its page; set up by asking an agent (its MCP tools), listed in "Scheduled". Each can have MCP servers of its
   own, only to read with unless the person says otherwise.

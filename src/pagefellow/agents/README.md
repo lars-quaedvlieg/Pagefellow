@@ -290,6 +290,18 @@ Why it's built this way, and what was weighed (the rest are in
   **Alternative:** `--strict-mcp-config` with the chosen ones too. **Why not:** it drops every claude.ai
   connector, chosen or not. **Alternative:** a default per page (Garmin on Health). **Why not yet:** the
   person chose a default in Settings; per page may come later.
+- **A server on another machine** (2026-12-25, the person's ask: a program that only runs on their laptop, driven from here):
+  it's added to the agent program with SSH as its command, which any MCP client can do, so there's nothing to install or
+  configure for it in Pagefellow, and the machine's address and key stay in `~/.ssh/config`. Pagefellow reads the machine's name from that
+  command (`claude/servers.py`, `machine_of`; `Server.machine`), for two things. The menu says "on laptop", and "offline" when that
+  machine doesn't answer (Claude Code calls it "failed", as a server that's broken, so Pagefellow tries the machine itself:
+  `reached`). It asks where the servers stand as it opens (`POST /api/agent-settings/servers`, `useServersCheck`), if one is on another machine or wasn't
+  connected: a list made up to six hours ago says nothing of a laptop. At most once a minute, as each listing starts
+  every server (4.5 s with 16 of them on a Raspberry Pi 5). And an agent given one is told where it runs, as all it would see
+  of a machine that's off is that the tools aren't there. An ask starts its servers itself, so it gets one that came on
+  since, whatever the list says.
+  **Alternative:** a list of machines in Pagefellow's own settings, each server tied to one. **Why not:** the same thing said twice, and
+  it could be wrong. **Alternative:** hide a server whose machine is off. **Why not:** then nothing says why it's gone.
 - **Only to read with them** (2026-12-24, the person's ask, for a morning digest of their mail and messages): "Read only",
   under the servers' switches, is part of the choice too (`Choice.read_only`): the ask gets only the tools its servers
   say read (MCP's `readOnlyHint`, listed with the servers: `Server.reads`). The others are denied by name, so the agent

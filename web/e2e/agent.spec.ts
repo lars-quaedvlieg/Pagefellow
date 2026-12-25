@@ -167,6 +167,45 @@ test("the person sets what helpers run with, and whether a run goes on by itself
   await expect.poll(async () => (await (await page.request.get("/api/agent-settings")).json()).after_limit).toBe(true);
 });
 
+test("a server on another machine says which, and is asked again as its menu opens", async ({ page }) => {
+  const listed = join(logs, "servers.json");
+  mkdirSync(logs, { recursive: true });
+  const clo = { name: "clo3d", label: "clo3d", where: "this machine", status: "offline", machine: "laptop" };
+  writeFileSync(listed, JSON.stringify({ servers: [{ ...clo, reads: [], others: [] }] }));
+  try {
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    let on = false; // the laptop: off at first, on by the second look
+    await page.route("**/api/agent-settings/servers", async (route) => {
+      const settings = await (await page.request.get("/api/agent-settings")).json();
+      if (!on) await asked;
+      await route.fulfill({ json: { ...settings, servers: [{ ...clo, status: on ? "connected" : "offline" }] } });
+    });
+    await openNew(page, "a-machine", "# Machine\n\nThe dress, as a pattern.\n");
+    await page
+      .locator(".cm-content")
+      .getByText("The dress")
+      .dblclick({ position: { x: 8, y: 8 } });
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
+    await page.getByLabel("Comment", { exact: true }).fill("@agent draw it");
+    const menu = page.getByRole("button", { name: /^Model and effort for this ask/ });
+    await menu.click();
+    await expect(page.getByRole("switch", { name: "clo3d (on laptop)" })).toBeVisible();
+    await expect(page.getByText("checking")).toBeVisible();
+    answer();
+    await expect(page.getByText("offline")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("offline")).toHaveCount(0); // closed: opening it again asks again
+    on = true;
+    await menu.click();
+    await expect(page.getByText("on laptop")).toBeVisible();
+    await expect(page.getByText("checking")).toHaveCount(0);
+    await expect(page.getByText("offline")).toHaveCount(0);
+  } finally {
+    rmSync(listed, { force: true });
+  }
+});
+
 test("the person's MCP servers are off unless switched on: for one ask in its menu, or for every ask in Settings", async ({ page }) => {
   // What the hub that runs agents keeps of the person's servers (`AgentRuns.keep_servers`): this one runs none, so it's written here.
   const listed = join(logs, "servers.json");

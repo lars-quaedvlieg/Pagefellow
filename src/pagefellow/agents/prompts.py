@@ -5,6 +5,7 @@ What the person wants of their agents isn't Pagefellow's to say: that's in their
 program, which it reads for these as for any session (Claude Code: their CLAUDE.md).
 """
 
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -96,6 +97,12 @@ ONLY_READS = (
     "another way either. If it's needed, say so in your answer."
 )
 
+# A server on another machine isn't there when that machine is off, and nothing else says so to the agent.
+ELSEWHERE = (
+    " On another machine: {which}. If its tools aren't there, that machine couldn't be reached when you started (it's off, "
+    "or not connected): say so in your answer, the person asks again once it's on."
+)
+
 GUESTS_SERVERS = (  # a guest neither sees the person's servers nor switches them on: not theirs to know
     "A guest asked: of the person's MCP servers, this ask has {on}; the rest are off, and which ones guests' asks get "
     "is the person's to set."
@@ -128,13 +135,16 @@ def helper_ended(page: str, thread: str, asked: str, ended: str) -> str:
     return HELPER_ENDED.format(page=page, thread=thread, asked=asked, ended=ended)
 
 
-def servers(on: list[str], off: list[str], guest: bool = False, read_only: bool = False) -> str:
+def servers(on: list[str], off: list[str], guest: bool = False, read_only: bool = False, machines: Mapping[str, str] | None = None) -> str:
     """What a run is told of the person's MCP servers: those it has, and those switched off (not named to a guest's),
-    and whether it may only read with them."""
+    whether it may only read with them, and which run on another machine (`machines`: its name, by server's)."""
     has = ", ".join(f"`{name}`" for name in on) if on else "none (only Pagefellow's)"
     only = ONLY_READS if on and read_only else ""
     if guest:
         return GUESTS_SERVERS.format(on=has) + only
+    elsewhere = ", ".join(f"`{name}` (`{machines[name]}`)" for name in on if name in machines) if machines else ""
+    if elsewhere:
+        only = ELSEWHERE.format(which=elsewhere) + only
     return SERVERS.format(on=has, off=f"; switched off: {', '.join(f'`{name}`' for name in off)}" if off else "") + only
 
 

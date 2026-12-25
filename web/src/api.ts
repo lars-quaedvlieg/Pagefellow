@@ -322,6 +322,13 @@ export const listConnectors = () => metaOr("connectors", () => request<Connector
 
 export const getAgentSettings = () => metaOr("agent-settings", () => request<AgentSettings>("/api/agent-settings"));
 
+/** The same, with where the person's MCP servers stand asked of the agent program again (some seconds): needs a connection. */
+export async function checkAgentServers(): Promise<AgentSettings> {
+  const checked = await request<AgentSettings>("/api/agent-settings/servers", { method: "POST" });
+  await kept.putMeta("agent-settings", checked);
+  return checked;
+}
+
 /** Changes the defaults (kept by Pagefellow, for every device): needs a connection. */
 export type AgentDefaultsChange = Pick<Schemas["AgentSettingsChange"], "after_limit"> &
   Record<"person" | "guest", AgentChoice> & { helper?: AgentChoice | null };

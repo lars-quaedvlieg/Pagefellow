@@ -81,6 +81,7 @@ STEER_SECONDS = 120.0  # how long a turn's message waits for its agent to take i
 STEERS = uuid.UUID("5e3c7c2a-0d0f-4c43-9a49-2f1f4c1e6a10")  # the ids of messages from comments: uuid5 of the comment's id
 AFTER_RESET_SECONDS = 60  # a run the usage limit stopped goes on this long after it resets
 SERVERS_HOURS = 6  # how often to ask the program which MCP servers the person has (a new one is offered within this)
+SERVERS_FRESH_SECONDS = 60  # what the program said of them this short ago still holds, for the person looking at them
 SERVERS_RETRY_SECONDS = 600  # … and, when it couldn't say, how soon to ask again
 
 
@@ -124,6 +125,7 @@ class Worker:
         self.limits_seen: float | None = None  # when
         self._listing: threading.Thread | None = None  # the program, asked which MCP servers the person has
         self._listing_asked: float | None = None  # when (monotonic)
+        self._asking_servers = threading.Lock()  # one asks at a time: each starts all of them
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._work())
@@ -200,7 +202,18 @@ class Worker:
         self._listing = threading.Thread(target=self._ask_servers, name="mcp-servers", daemon=True)
         self._listing.start()
 
-    def _ask_servers(self) -> None:
+    def check_servers(self) -> None:
+        """Asks where they stand now, and waits for the answer: the person is looking at them, and the machine one runs
+        on may have come on, or gone off, since. Just asked, by anyone: that answer will do."""
+        self._ask_servers(fresh=SERVERS_FRESH_SECONDS)
+
+    def _ask_servers(self, fresh: float = 0) -> None:
+        with self._asking_servers:
+            if time.time() - (self.runs.servers_listed() or 0) < fresh:
+                return
+            self._keep_servers()
+
+    def _keep_servers(self) -> None:
         try:
             self.runs.keep_servers(self.program.servers())
         except Exception:  # what the program says mustn't stop the asks; asked again in a few minutes
@@ -361,7 +374,8 @@ class Worker:
         if not offered or run.servers is None:
             return ""
         on, off = [s.name for s in offered if s.name in run.servers], [s.name for s in offered if s.name not in run.servers]
-        return prompts.servers(on, off, guest=run.guest, read_only=run.read_only)
+        machines = {s.name: s.machine for s in offered if s.machine}
+        return prompts.servers(on, off, guest=run.guest, read_only=run.read_only, machines=machines)
 
     def _when_limited(self, run: Run) -> str:
         """When the usage limit stopped a run, in words for it (its local time)."""

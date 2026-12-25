@@ -40,7 +40,8 @@ class AgentServer(BaseModel):
     name: str  # the agent program's name for it, what `AgentChoice.servers` holds: e.g. "claude.ai Gmail"
     label: str  # for the person: e.g. "Gmail"
     where: str  # where it's set up: "claude.ai", "this machine" ("": not said)
-    status: str  # what the program last said of it: "connected", "needs-auth", "failed", … ("": not said)
+    status: str  # what the program last said of it: "connected", "needs-auth", "failed", "offline" (its machine), … ("": not said)
+    machine: str  # the other machine it runs on, which has to be on for it to connect ("": this one, or not said)
 
 
 class AgentModel(BaseModel):

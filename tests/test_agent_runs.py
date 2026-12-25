@@ -1315,8 +1315,8 @@ def test_an_ask_gets_only_the_mcp_servers_chosen_for_it_and_a_follow_up_keeps_th
     with TestClient(app) as local:
         settings = listed(local)
         assert settings["servers"] == [  # not Pagefellow's own, which every ask gets
-            {"name": "garmin", "label": "garmin", "where": "this machine", "status": "connected"},
-            {"name": "claude.ai Gmail", "label": "Gmail", "where": "claude.ai", "status": "needs-auth"},
+            {"name": "garmin", "label": "garmin", "where": "this machine", "status": "connected", "machine": ""},
+            {"name": "claude.ai Gmail", "label": "Gmail", "where": "claude.ai", "status": "needs-auth", "machine": ""},
         ]
         assert settings["servers_listed"] and "secret-token" not in (tmp_path / "runs" / "servers.json").read_text()  # no settings kept
         thread = local.post(comments_url(), json={"body": "@agent first"}).json()
@@ -1423,6 +1423,70 @@ def test_a_listing_that_failed_is_asked_again_and_an_empty_one_is_kept(
         wait_for(lambda: kept.exists())
         assert not said and json.loads(kept.read_text())["servers"] == []  # the failure kept nothing: asked again
         assert local.get("/api/agent-settings").json()["servers_listed"]
+
+
+def test_a_server_on_another_machine_says_so_and_is_asked_again_when_the_person_looks(
+    content: Path, certs: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def status(state: str) -> list[dict]:
+        command = {"type": "stdio", "command": "ssh", "args": ["laptop", "env", "KEY=secret-token", "clo3d-mcp"]}
+        return [*STATUS, {"name": "clo3d", "scope": "user", "status": state, "config": command}]
+
+    said = [status("failed"), status("connected")]  # the laptop is off, then on
+    monkeypatch.setattr(claude_servers, "ask", lambda home=None: said.pop(0))
+    monkeypatch.setattr(claude_servers, "reached", lambda way: way != ("ssh", "laptop"))
+    launcher = FakeLauncher(answering("Done."))
+    with TestClient(make_hub(content, certs, tmp_path, launcher)) as local:
+        clo = {"name": "clo3d", "label": "clo3d", "where": "this machine", "status": "offline", "machine": "laptop"}
+        assert listed(local)["servers"][-1] == clo
+        assert "secret-token" not in (tmp_path / "runs" / "servers.json").read_text()
+        assert local.post("/api/agent-settings/servers").json()["servers"][-1] == clo  # said a moment ago: not asked again
+        monkeypatch.setattr(worker, "SERVERS_FRESH_SECONDS", 0)
+        assert local.post("/api/agent-settings/servers").json()["servers"][-1] == {**clo, "status": "connected"}
+        assert not said
+        for servers in (["clo3d"], ["garmin"]):
+            choice = {"model": "claude-opus-5-6", "effort": "xhigh", "servers": servers}
+            thread = local.post(comments_url(), json={"body": "@agent the dress", "agent": choice}).json()
+            wait_for(lambda thread=thread: len(comments_of(local, thread["id"])) == 2)
+    with_clo, without = launcher.started
+    assert "On another machine: `clo3d` (`laptop`)" in with_clo["prompt"]
+    assert "On another machine" not in without["prompt"]
+
+
+@pytest.mark.parametrize(
+    ("command", "machine"),
+    [
+        ("ssh laptop clo3d-mcp", "laptop"),
+        ("/usr/bin/ssh -T -p 2222 -oBatchMode=yes me@laptop env A=b mcp", "laptop"),
+        ("ssh -Tp 2222 -i key -o ConnectTimeout=5 laptop mcp -p 1", "laptop"),
+        ("ssh ssh://me@studio.local:2222 mcp", "studio.local"),
+        ("ssh -T", ""),
+        ("node laptop.js", ""),
+    ],
+)
+def test_the_machine_an_ssh_command_runs_a_server_on(command: str, machine: str):
+    program, *args = command.split()
+    assert claude_servers.machine_of({"command": program, "args": args}) == machine
+
+
+@pytest.mark.parametrize(("ends", "status"), [(255, "offline"), (0, "failed"), (1, "failed")])
+def test_a_server_is_offline_only_if_its_machine_does_not_answer(ends: int, status: str, tmp_path: Path):
+    """On a machine that answers, it failed for another reason: it isn't installed there, say."""
+    ssh, asked = tmp_path / "ssh", tmp_path / "asked"
+    ssh.write_text(f'#!/bin/sh\necho "$@" >> {asked}\nexit {ends}\n')
+    ssh.chmod(0o755)
+    broken = {"scope": "user", "status": "failed"}
+    over_ssh = {"command": str(ssh), "args": ["-p", "2222", "me@laptop", "mcp"]}
+    servers = claude_servers.servers_of(
+        [
+            {**broken, "name": "clo3d", "config": over_ssh},
+            {**broken, "name": "blender", "config": over_ssh},
+            {**broken, "name": "garmin", "config": {"command": "garmin-mcp"}},
+            {"name": "on", "scope": "user", "status": "connected", "config": over_ssh},
+        ]
+    )
+    assert [server.status for server in servers] == [status, status, "failed", "connected"]
+    assert asked.read_text() == "-oBatchMode=yes -oConnectTimeout=5 -p 2222 me@laptop exit\n"  # once, for both
 
 
 def test_none_chosen_needs_no_list_and_without_one_a_choice_leaves_nothing_out():

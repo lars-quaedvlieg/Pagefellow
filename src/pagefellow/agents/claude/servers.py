@@ -6,7 +6,7 @@
 lists every server a session there would get, with its state: the person's own (`claude mcp add`) and the
 connectors of their claude.ai account. That takes some seconds and starts each server once, so Pagefellow
 asks every few hours and keeps the answer (`pagefellow.agents.worker`). Only a server's name, where it's set
-up, its state and its tools' names are kept: never its settings, which can hold keys.
+up, its state, its tools' names and the machine it runs on are kept: never its settings, which can hold keys.
 
 **Leaving them out** (measured 2026-12-16, a one-line ask, Sonnet 5.5: 38.6k tokens of prompt with all of the
 person's servers, 28.4k with Pagefellow's alone). An ask that gets none of them (the default) is started with
@@ -29,6 +29,12 @@ helpers Claude Code starts itself (tested on 2.1.358, with permission checks off
 lock the agent in: it still has a shell on the person's machine. It keeps it from sending or deleting with those
 servers by mistake, or because a mail it read told it to.
 **Alternative:** only deny the others by name. **Why not:** a tool added since the last listing would be allowed.
+
+**On another machine**: a server that needs what's only there (a program with a window, a graphics card) is added with
+SSH as its command (`claude mcp add clo3d -- ssh laptop …`), and Claude Code talks to it through that. The command
+says which machine (`machine_of`), the one thing kept of a server's settings. With that machine off the server can't
+connect: its state is then "offline", and the person and the agent are told where it runs. How to add one: the main
+`README.md`, "Agents in comments".
 """
 
 import contextlib
@@ -41,6 +47,7 @@ import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pagefellow.agents.program import Server
 
@@ -91,9 +98,48 @@ def only_reading(reads: Sequence[str], own: Sequence[str]) -> dict[str, dict]:
     return {"hooks": {"PreToolUse": [{"matcher": f"^mcp__(?!(?:{allowed})$)", "hooks": [refuse]}]}}
 
 
+OFFLINE = "offline"  # the state of a server whose machine doesn't answer (`Server.status`)
+REACH_SECONDS = 5  # for that machine to answer
+SSH_WITH_VALUE = frozenset("BbcDEeFIiJLlmOoPpQRSWw")  # ssh's options that take a value (its manual page, OpenSSH 10)
+
+
+def way_to(config: dict) -> list[str]:
+    """The SSH command that starts a server, as far as the machine: `ssh -T me@laptop` of `ssh -T me@laptop mcp` ([]: it
+    isn't started over SSH)."""
+    command = [str(word) for word in (config.get("command") or "", *(config.get("args") or []))]
+    if Path(command[0]).name not in ("ssh", "ssh.exe"):
+        return []
+    at = 1
+    while at < len(command) and command[at].startswith("-"):
+        # Options may be joined, and the last one's value be a word of its own: `-Tp 2222`, `-p2222`, `-oBatchMode=yes`.
+        word = command[at]
+        first = next((n for n, letter in enumerate(word[1:], 1) if letter in SSH_WITH_VALUE), None)
+        at += 2 if first == len(word) - 1 else 1
+    return command[: at + 1] if at < len(command) else []
+
+
+def machine_of(config: dict) -> str:
+    """The machine a server's command runs it on, if it's started over SSH: "laptop" for `ssh -T me@laptop mcp` ("": it isn't)."""
+    host = (way_to(config) or [""])[-1]
+    return (urlsplit(host).hostname or "") if host.startswith("ssh://") else host.rpartition("@")[2]
+
+
+def reached(way: Sequence[str]) -> bool:
+    """Whether the machine at the end of an SSH command (`way_to`) answers."""
+    ssh, *rest = way
+    command = [ssh, "-oBatchMode=yes", f"-oConnectTimeout={REACH_SECONDS}", *rest, "exit"]
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=2 * REACH_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode != 255  # ssh's own: it couldn't connect
+
+
 def servers_of(status: list[dict]) -> list[Server]:
-    """The servers in Claude Code's MCP status, as Pagefellow keeps them (no settings)."""
+    """The servers in Claude Code's MCP status, as Pagefellow keeps them (no settings). To Claude Code one on a machine that's
+    off just "failed", as one that's broken: whether its machine answers is asked here (`OFFLINE`)."""
     found = []
+    answers: dict[tuple[str, ...], bool] = {}  # each way to a machine is tried once
     for server in status:
         name = str(server.get("name") or "")
         if not name:
@@ -103,7 +149,12 @@ def servers_of(status: list[dict]) -> list[Server]:
         tools = [tool for tool in server.get("tools") or [] if isinstance(tool, dict) and tool.get("name")]
         reads = tuple(str(tool["name"]) for tool in tools if (tool.get("annotations") or {}).get("readOnly") is True)
         others = tuple(str(tool["name"]) for tool in tools if str(tool["name"]) not in reads)
-        found.append(Server(name, label, where, str(server.get("status") or ""), reads, others))
+        state, way = str(server.get("status") or ""), tuple(way_to(server.get("config") or {}))
+        if way and state == "failed":
+            if way not in answers:
+                answers[way] = reached(way)
+            state = state if answers[way] else OFFLINE
+        found.append(Server(name, label, where, state, reads, others, machine_of(server.get("config") or {})))
     return found
 
 

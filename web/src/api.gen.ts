@@ -22,6 +22,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent-settings/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Servers
+         * @description Where the person's MCP servers stand now, asked of the agent program again (some seconds).
+         */
+        post: operations["check_servers_api_agent_settings_servers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent-runs/{run}/{action}": {
         parameters: {
             query?: never;
@@ -1146,6 +1166,8 @@ export interface components {
             where: string;
             /** Status */
             status: string;
+            /** Machine */
+            machine: string;
         };
         /** AgentSettings */
         AgentSettings: {
@@ -2872,6 +2894,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_servers_api_agent_settings_servers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSettings"];
                 };
             };
         };

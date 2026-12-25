@@ -1,11 +1,11 @@
-import { ChevronDown, TriangleAlert } from "lucide-react";
+import { ChevronDown, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { AgentChoice } from "@/api";
 import { NAME } from "@/brand";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { type AgentServer, describeServers, onlyReads, switchServer } from "./asking";
+import { type AgentServer, describeServers, mayHaveChanged, onlyReads, switchServer, useServersCheck } from "./asking";
 
 /** What the switches set of an ask's choice, or a scheduled task's. */
 export type ServersChoice = Pick<AgentChoice, "servers" | "read_only">;
@@ -22,10 +22,11 @@ interface Props<Choice extends ServersChoice> {
 export const SERVERS_NOTE = `Besides ${NAME}'s own, which every ask has. Each one on costs tokens at every step.`;
 
 /**
- * Which of the person's MCP servers an ask gets besides Pagefellow's: a switch each, with where it's set up and,
- * if it isn't connected, what the agent program said of it. Under them, with any on: whether it may only read with them.
+ * Which of the person's MCP servers an ask gets besides Pagefellow's: a switch each, with where it's set up (or the
+ * other machine it runs on) and, if it isn't connected, what the agent program said of it, asked again as this opens. Under them, with any on: whether it may only read with them.
  */
 export function ServerSwitches<Choice extends ServersChoice>({ servers, value, disabled, onChange, className }: Props<Choice>) {
+  const checking = useServersCheck(servers);
   const on = new Set(value.servers ?? []);
   const listed = servers.map((server) => server.name);
   const toggle = (name: string, wanted: boolean) => onChange(switchServer(value, listed, name, wanted));
@@ -38,13 +39,22 @@ export function ServerSwitches<Choice extends ServersChoice>({ servers, value, d
             <span className="min-w-0">
               <span className="block truncate">{server.label}</span>
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                {server.where}
-                {server.status && server.status !== "connected" && (
+                {placeOf(server)}
+                {checking && mayHaveChanged(server) ? (
                   <>
-                    {server.where && " ·"}
-                    <TriangleAlert className="size-3 shrink-0 text-status-warning" aria-hidden />
-                    {server.status}
+                    {placeOf(server) && " ·"}
+                    <LoaderCircle className="size-3 shrink-0 animate-spin" aria-hidden />
+                    checking
                   </>
+                ) : (
+                  server.status &&
+                  server.status !== "connected" && (
+                    <>
+                      {placeOf(server) && " ·"}
+                      <TriangleAlert className="size-3 shrink-0 text-status-warning" aria-hidden />
+                      {server.status}
+                    </>
+                  )
                 )}
               </span>
             </span>
@@ -52,7 +62,7 @@ export function ServerSwitches<Choice extends ServersChoice>({ servers, value, d
               checked={on.has(server.name)}
               disabled={disabled}
               onCheckedChange={(wanted) => toggle(server.name, wanted)}
-              aria-label={server.where ? `${server.label} (${server.where})` : server.label}
+              aria-label={placeOf(server) ? `${server.label} (${placeOf(server)})` : server.label}
             />
           </label>
         ))}
@@ -76,6 +86,9 @@ export function ServerSwitches<Choice extends ServersChoice>({ servers, value, d
     </div>
   );
 }
+
+/** Where a server is, for the person: the other machine it runs on, or else where it's set up. */
+const placeOf = (server: AgentServer) => (server.machine ? `on ${server.machine}` : server.where);
 
 interface ButtonProps<Choice extends ServersChoice> extends Props<Choice> {
   label: string;

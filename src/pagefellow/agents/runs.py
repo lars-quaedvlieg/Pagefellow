@@ -115,7 +115,7 @@ def _server_of(kept: dict) -> Server:
     """One of the person's MCP servers, from what `keep_servers` kept."""
     text = lambda key: str(kept.get(key) or "")
     tools = lambda key: tuple(map(str, kept.get(key) or ()))
-    return Server(text("name"), text("label"), text("where"), text("status"), tools("reads"), tools("others"))
+    return Server(text("name"), text("label"), text("where"), text("status"), tools("reads"), tools("others"), text("machine"))
 
 
 class AgentRuns(Agents):
@@ -376,6 +376,11 @@ class AgentRuns(Agents):
             return self._servers_file.stat().st_mtime if whole else None
         except (OSError, ValueError, KeyError, TypeError):
             return None
+
+    def check_servers(self) -> None:
+        """Asks the program again where they stand, and waits for it (another hub runs the agents: nothing, it asks)."""
+        if self.worker:
+            self.worker.check_servers()
 
     def keep_servers(self, servers: list[Server]) -> None:
         """What the program said, in place of what it said before (only what `Server` holds: never a server's settings).

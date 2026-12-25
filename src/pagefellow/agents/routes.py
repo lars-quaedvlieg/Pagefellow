@@ -60,7 +60,7 @@ def settings_of(runs: "AgentRuns", defaults: dict[Asker, Choice] | None = None, 
 
 
 def server_of(server: Server) -> schemas.AgentServer:
-    return schemas.AgentServer(name=server.name, label=server.label, where=server.where, status=server.status)
+    return schemas.AgentServer(name=server.name, label=server.label, where=server.where, status=server.status, machine=server.machine)
 
 
 def router(runs: "AgentRuns") -> APIRouter:
@@ -80,6 +80,12 @@ def router(runs: "AgentRuns") -> APIRouter:
         if new.after_limit is not None:
             runs.set_after_limit(new.after_limit)
         return settings_of(runs, runs.set_defaults(person, guest, helper))
+
+    @api.post("/agent-settings/servers", response_model=schemas.AgentSettings)
+    def check_servers():
+        """Where the person's MCP servers stand now, asked of the agent program again (some seconds)."""
+        runs.check_servers()
+        return settings_of(runs)
 
     # The person approves a guest's ask, stops one, tries one again, and says how a follow-up whose
     # conversation went cold goes on (resume it, or afresh).

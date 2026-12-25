@@ -112,6 +112,17 @@ switched on there or by the agent that sets it up; unless you say otherwise it c
 watches it work. Only the hub with `PAGEFELLOW_AGENTS=run` makes them come due; times are in
 the machine's time zone unless a task says its own.
 
+**Your MCP servers** are off for `@agent` unless an ask switches them on, in the agent menu of the comment box. One that
+has to run on another machine (it drives a program with a window, or needs a graphics card) is added with SSH as its
+command, for a machine this one can sign in to without a password (`~/.ssh/config`):
+
+```sh
+claude mcp add --scope user clo3d -- ssh laptop clo3d-mcp
+```
+
+The menu then says which machine it's on, and "offline" when that machine doesn't answer (it asks as you open it). Everything
+else works as before; an agent that was given the server says it couldn't reach it.
+
 **Another program** (Codex, say, or a loop over a model's API) is a class that gives a command line and reads
 the log it writes, and one line in a package's `pyproject.toml`. All of the interface, with an example, is
 [`src/pagefellow/agents/program.py`](src/pagefellow/agents/program.py). Claude Code is the only one so far.

@@ -1,8 +1,9 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   type AgentChoice,
   type AgentDefaultsChange,
   type AgentSettings,
+  checkAgentServers,
   getAgentSettings,
   type Me,
   type Schemas,
@@ -53,6 +54,32 @@ export function useAgentSettings(agents = true): AgentSettings | null {
 export async function saveAgentDefaults(defaults: AgentDefaultsChange) {
   settings = await setAgentDefaults(defaults);
   listeners.forEach((listener) => listener());
+}
+
+/** Whether a server may stand otherwise than when it was last asked: its machine goes on and off, or it wasn't connected. */
+export const mayHaveChanged = (server: AgentServer) => !!server.machine || (server.status !== "" && server.status !== "connected");
+
+/**
+ * Asks where the servers stand now, as the person comes to look at them (their list shows), if one may have changed:
+ * the last answer can be hours old. True while it asks. Pagefellow asks the program at most once a minute.
+ */
+export function useServersCheck(servers: AgentServer[]): boolean {
+  const [checking, setChecking] = useState(() => servers.some(mayHaveChanged));
+  useEffect(() => {
+    if (!checking) return;
+    let shown = true;
+    checkAgentServers()
+      .then((checked) => {
+        settings = checked;
+        listeners.forEach((listener) => listener());
+      })
+      .catch(() => {}) // no connection: what was last said stays
+      .finally(() => shown && setChecking(false));
+    return () => {
+      shown = false;
+    };
+  }, [checking]);
+  return checking;
 }
 
 /** A model as Pagefellow names it: "claude-opus-5-6" → "Opus 5.6" (an id it can't read, as it is). */

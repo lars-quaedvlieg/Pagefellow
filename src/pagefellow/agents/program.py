@@ -111,9 +111,10 @@ class Server:
     name: str  # the program's name for it, what `Choice.servers` holds: e.g. "garmin", "claude.ai Gmail"
     label: str  # for the person: e.g. "Garmin", "Gmail"
     where: str = ""  # where it's set up, in a few words ("claude.ai", "this machine"; "": not said)
-    status: str = ""  # what the program last said of it: "connected", "needs-auth", "failed", … ("": not said)
+    status: str = ""  # what the program last said of it: "connected", "needs-auth", "failed", "offline" (its machine), … ("": not said)
     reads: tuple[str, ...] = ()  # its tools that only read, as the server itself says (MCP's `readOnlyHint`)
     others: tuple[str, ...] = ()  # its other tools: they change something, or it doesn't say
+    machine: str = ""  # the other machine it runs on, which has to be on for it to connect ("": this one, or not said)
 
 
 class UnknownChoice(ValueError):

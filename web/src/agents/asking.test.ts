@@ -33,8 +33,8 @@ test("two choices are the same if both their model and effort are", () => {
 
 test("a choice says the MCP servers it gives an ask by their labels, and two choices differ by their servers too", () => {
   const servers = [
-    { name: "garmin", label: "garmin", where: "this machine", status: "connected" },
-    { name: "claude.ai Gmail", label: "Gmail", where: "claude.ai", status: "needs-auth" },
+    { name: "garmin", label: "garmin", where: "this machine", status: "connected", machine: "" },
+    { name: "claude.ai Gmail", label: "Gmail", where: "claude.ai", status: "needs-auth", machine: "" },
   ];
   const opus = { model: "claude-opus-5-6", effort: "xhigh" as const };
   expect(describeChoice({ ...opus, servers: [] }, servers)).toBe("Opus 5.6 · xhigh");

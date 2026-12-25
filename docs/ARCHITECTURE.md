@@ -337,6 +337,10 @@ of thumb throughout.
   then (measured in the log: back, then loaded 15 to 16 s later). **Alternative:** numbered events and
   `Last-Event-ID`, so Pagefellow repeats what was missed — a log to keep, gone with every restart, to save
   a few small requests.
+  The first connection has such a gap too (2026-12-25): the app loaded everything, then connected, and a
+  connector that came in between stayed plain code in the page. So the app starts to connect before it loads
+  anything (`main.tsx`), and whatever was loaded before the connection opened is loaded again. Measured over 12 starts:
+  it was open in time each time, so as many requests as before, none twice. **Alternative:** loading everything again at every first connection, twice the requests.
 - uvicorn shuts down within 3 s even with open streams (`timeout_graceful_shutdown`).
 
 ### Storage: files are the truth; SQLite indexes them, and will keep what isn't content

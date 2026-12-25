@@ -20,25 +20,28 @@ const MAX_RETRY_MS = 30_000;
 
 /**
  * The tab's one connection to /api/events, where Pagefellow says what changed, shared by everything
- * that shows something of Pagefellow's. Pagefellow says it once: what it says while the connection is
- * gone is lost. So each time it's back, everything shown is loaded again.
+ * that shows something of Pagefellow's. Pagefellow says it once: what it says while there's no connection
+ * is lost. So each time it opens, everything shown is loaded again, as that was loaded before. The first
+ * time too: the app opens it before it loads anything (`main.tsx`), so mostly there's nothing shown yet.
  */
 class HubChanges {
   private source: EventSource | null = null;
   private listeners = new Set<(changes: Changes) => void>();
-  private missed = false; // the connection was gone since it last told anyone anything
   private retries = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private hiddenAt = 0;
 
+  /** Opens the connection, if there's none: what's loaded once it's open misses no change. */
+  open() {
+    if (this.source) return;
+    document.addEventListener("visibilitychange", this.onVisibility);
+    this.connect();
+  }
+
   /** Calls `listener` at every change, until the function this returns is called. */
   subscribe(listener: (changes: Changes) => void) {
     this.listeners.add(listener);
-    if (!this.source) {
-      this.missed = false; // nothing was shown before now
-      document.addEventListener("visibilitychange", this.onVisibility);
-      this.connect();
-    }
+    this.open();
     return () => {
       this.listeners.delete(listener);
       if (this.listeners.size > 0) return;
@@ -60,13 +63,10 @@ class HubChanges {
     const source = (this.source = new EventSource("/api/events"));
     source.onopen = () => {
       this.retries = 0;
-      if (!this.missed) return;
-      this.missed = false;
       this.tell();
     };
     source.onmessage = (event) => this.tell(JSON.parse(event.data as string) as Changes);
     source.onerror = () => {
-      this.missed = true;
       // The browser tries again by itself, unless something else than Pagefellow answered (a proxy's
       // error page while Pagefellow restarts): then it gives up for good, so it's tried again here.
       if (source.readyState !== EventSource.CLOSED) return;
@@ -78,7 +78,6 @@ class HubChanges {
     if (document.visibilityState !== "visible") {
       this.hiddenAt = Date.now();
     } else if (Date.now() - this.hiddenAt > AWAY_MS || this.source?.readyState === EventSource.CLOSED) {
-      this.missed = true;
       this.connect();
     }
   };

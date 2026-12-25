@@ -47,6 +47,12 @@ const look = (visible: boolean) => {
 
 let heard: Changes[];
 let stop: () => void;
+/** As the app starts: connected, then the first thing shown (which listens). */
+const started = () => {
+  hubChanges.open();
+  FakeSource.last.open();
+  stop = hubChanges.subscribe((changes) => heard.push(changes));
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -55,7 +61,6 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", FakeSource);
   vi.stubGlobal("document", page);
   heard = [];
-  stop = hubChanges.subscribe((changes) => heard.push(changes));
 });
 afterEach(() => {
   stop();
@@ -63,18 +68,28 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("what Pagefellow says changed is passed on; the first connection misses nothing", () => {
-  FakeSource.last.open();
+test("what Pagefellow says changed is passed on; what's loaded once it's connected isn't loaded again", () => {
+  started();
+  expect(FakeSource.all).toHaveLength(1);
   expect(heard).toEqual([]);
   FakeSource.last.say("notes/fourier", ".sources");
   expect(heard).toEqual([of("notes/fourier", ".sources")]);
 });
 
+test("what was loaded before it was connected may have changed meanwhile: said once", () => {
+  hubChanges.open();
+  stop = hubChanges.subscribe((changes) => heard.push(changes));
+  expect(heard).toEqual([]);
+  FakeSource.last.open();
+  expect(heard).toEqual([null]);
+  expect(FakeSource.all).toHaveLength(1);
+});
+
 test("everything that listens shares one connection, closed with the last", () => {
+  started();
   const also: Changes[] = [];
   const stopAlso = hubChanges.subscribe((changes) => also.push(changes));
   expect(FakeSource.all).toHaveLength(1);
-  FakeSource.last.open();
   FakeSource.last.say("a");
   expect(also).toEqual([of("a")]);
   stopAlso();
@@ -84,7 +99,7 @@ test("everything that listens shares one connection, closed with the last", () =
 });
 
 test("the connection dropped and came back: anything may have changed meanwhile, said once", () => {
-  FakeSource.last.open();
+  started();
   FakeSource.last.drop();
   FakeSource.last.drop(); // tried again, not back yet
   expect(heard).toEqual([]);
@@ -95,6 +110,7 @@ test("the connection dropped and came back: anything may have changed meanwhile,
 });
 
 test("where the browser gives up, it's tried again, less and less often", () => {
+  stop = hubChanges.subscribe((changes) => heard.push(changes));
   FakeSource.last.refuse(); // not even the first one opened
   vi.advanceTimersByTime(1000);
   expect(FakeSource.all).toHaveLength(2);
@@ -108,7 +124,7 @@ test("where the browser gives up, it's tried again, less and less often", () => 
 });
 
 test("back after a while out of sight: a new connection, whatever the old one looks like", () => {
-  FakeSource.last.open();
+  started();
   look(false);
   vi.advanceTimersByTime(5_000);
   look(true); // a glance at another tab

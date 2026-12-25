@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { getMe, problemOf, type Me } from "./api";
 import App from "./App";
+import { hubChanges } from "./changes";
 import "./index.css";
 import { MeProvider } from "./me";
 import { Drafts } from "./offline/drafts";
@@ -19,6 +20,7 @@ import "./theme";
  */
 async function start(): Promise<Me> {
   await Drafts.load(); // edits kept on this device, before any editor opens
+  hubChanges.open(); // before anything is loaded: a change while the app starts would be missed
   const me = await getMe();
   if (!me.guest) {
     registerServiceWorker();

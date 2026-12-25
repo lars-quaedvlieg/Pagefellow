@@ -30,6 +30,25 @@ test("a connector written as a file shows in pages, and its changes reach an ope
   await expect(page.getByText("Hi, Ada")).toBeVisible({ timeout: 15_000 }); // no reload: the block starts over with the new code
 });
 
+test("a connector that comes while the page is still opening shows in it", async ({ page }) => {
+  let listen = () => {};
+  const held = new Promise<void>((resolve) => (listen = resolve));
+  await page.route("**/api/events", async (route) => {
+    await held; // the app loads everything before it's connected
+    // Connected, and told of nothing: another test's connector, announced to every page, would make up for this one.
+    await route.fulfill({ contentType: "text/event-stream", body: 'retry: 3600000\ndata: {"paths": [], "asks": []}\n\n' });
+  });
+  mkdirSync(join(content, ".connectors"), { recursive: true });
+  writeFileSync(join(content, "welcome.md"), "# Welcome\n\n```welcome\nwho: Ada\n```\n");
+  await page.goto("/welcome");
+  await expect(page.getByText("who: Ada")).toBeVisible(); // no connector of that name yet: code
+  writeFileSync(join(content, ".connectors", "welcome.py"), greet("Hello").replace('"greet"', '"welcome"'));
+  const names = async () => ((await (await page.request.get("/api/connectors")).json()) as { name: string }[]).map((each) => each.name);
+  await expect.poll(names, { timeout: 15_000 }).toContain("welcome"); // Pagefellow has said so, and the app didn't hear it
+  listen();
+  await expect(page.getByText("Hello, Ada")).toBeVisible({ timeout: 15_000 });
+});
+
 const REPORT = `
 from pagefellow.connectors import ConnectorConfig, connector
 from pagefellow.views import Code, Image, Markdown, Panel, Vega

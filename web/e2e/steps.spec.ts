@@ -265,14 +265,23 @@ test("a running ask's long note: its first lines, and all of it on a click", asy
 
 test("an agent's step shows as Pagefellow tells of it, in the inbox and in the thread, with nothing loaded for it", async ({ page }) => {
   setUp("told", "r-told", { running: true });
-  // Pagefellow's events are the test's to tell: one, and the app doesn't ask for more.
+  // Pagefellow's events are the test's to tell, on a connection that's open from the start and stays so.
   await page.clock.install(); // the inbox's wait to load runs when the test says
-  let tell = (_: object) => {};
-  const told = new Promise<object>((resolve) => (tell = resolve));
-  await page.route("**/api/events", async (route) => {
-    const body = `retry: 3600000\ndata: ${JSON.stringify(await told)}\n\n`;
-    await route.fulfill({ contentType: "text/event-stream", body });
+  await page.addInitScript(() => {
+    class Told {
+      static readonly CLOSED = 2;
+      readyState = 1;
+      onopen = () => {};
+      onmessage = (_: { data: string }) => {};
+      constructor() {
+        queueMicrotask(() => this.onopen());
+        Object.assign(window, { tell: (change: object) => this.onmessage({ data: JSON.stringify(change) }) });
+      }
+      close() {}
+    }
+    Object.assign(window, { EventSource: Told });
   });
+  const tell = (change: object) => page.evaluate((change) => (window as unknown as { tell(_: object): void }).tell(change), change);
   await page.goto("/.inbox/th-r-told/notes/steps/told");
   const status = page.getByLabel("Agent: Working");
   await expect(status).toBeVisible();
@@ -283,7 +292,7 @@ test("an agent's step shows as Pagefellow tells of it, in the inbox and in the t
   const loaded: string[] = [];
   page.on("request", (request) => loaded.push(new URL(request.url()).pathname));
   const run = { ...runs[0], phase: "tool", since: new Date().toISOString(), activity: "Running: Install the package" };
-  tell({ paths: [], asks: [{ page: "notes/steps/told", thread: "th-r-told", run }] });
+  await tell({ paths: [], asks: [{ page: "notes/steps/told", thread: "th-r-told", run }] });
   await expect(status.getByLabel("Now")).toContainText("Running: Install the package");
   await expect(row).toContainText("Working: Running: Install the package");
   await page.clock.runFor(5_000); // after a change, the inbox waits half a second before it loads: that's long past

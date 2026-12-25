@@ -50,6 +50,10 @@ shows on the person's phone or computer, as a chat app's message does; a tap ope
   (the inbox shows it); browsers let a push go unshown then, and only then. As the app comes on screen, what was
   shown goes. One notification per thread (`tag`); for a device that's away, the push service keeps only a
   thread's latest (`Topic`).
+- **With the app's own pictures:** `icon.png` in colour, and `badge.png` for the small one Android shows beside the
+  title and in the status bar. Android draws a badge in one colour and uses only its transparency, so it's the
+  logo's shape, white on nothing (96 × 96; Pagefellow's is drawn from `docs/badge.svg`). Without one, Chrome shows
+  the bell it builds into every installed web app. A fork with a logo of its own needs a `badge.png` of its own.
 - **What's told is what puts a thread under "Needs you" by itself:** an agent's or a guest's comment
   (`CommentStore.listeners`) and an ask that failed (what the agents announce, read through `Agents.moved_on`).
   Not what the person does. Not suggestions: an agent says so in a reply.

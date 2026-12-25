@@ -58,6 +58,8 @@ interface Shown {
   title: string;
   body?: string;
   tag?: string;
+  icon?: string;
+  badge?: string;
   data?: { url: string };
 }
 type WorkerScope = { registration: ServiceWorkerRegistration; shown: Shown[]; looked: number }; // inside `evaluate`: it runs in the worker
@@ -184,6 +186,13 @@ test("a message shows while the app is out of sight, not while it's on screen; a
   await page.close();
   await push(worker, message("While you were away"));
   await expect.poll(() => shown(worker)).toEqual([{ title: "Test home", body: "Agent: While you were away" }]);
+  // With the app's own pictures: for one that isn't there, Chrome on Android shows a bell.
+  const pictures = await worker.evaluate(() => (self as unknown as WorkerScope).shown.map(({ icon, badge }) => [icon, badge]));
+  expect(pictures).toEqual([["/icon.png", "/badge.png"]]);
+  for (const picture of pictures.flat()) {
+    const answer = await context.request.get(picture!);
+    expect(answer.headers()["content-type"], picture).toBe("image/png"); // (an address with nothing there gets the app)
+  }
   await push(worker, message("And more")); // the same thread: it takes the first one's place
   await expect.poll(() => shown(worker)).toEqual([{ title: "Test home", body: "Agent: And more" }]);
 

@@ -17,6 +17,7 @@ async function notify(message) {
     tag: message.tag, // one per thread: a newer one takes the older one's place …
     renotify: true, // … and still buzzes
     icon: "/icon.png",
+    badge: "/badge.png", // the small one, on Android: only its shape counts, not its colours. Without it, Chrome shows a bell
     data: { url: message.url },
   });
 }

@@ -1425,6 +1425,17 @@ def test_a_listing_that_failed_is_asked_again_and_an_empty_one_is_kept(
         assert local.get("/api/agent-settings").json()["servers_listed"]
 
 
+def test_the_person_looking_again_does_not_ask_again_for_a_listing_that_just_failed(
+    content: Path, certs: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    asked = []
+    monkeypatch.setattr(claude_servers, "ask", lambda home=None: asked.append(1))  # None: Claude Code couldn't say
+    with TestClient(make_hub(content, certs, tmp_path, FakeLauncher(answering("Done.")))) as local:
+        for _ in range(3):
+            assert local.post("/api/agent-settings/servers").status_code == 200
+        assert len(asked) == 1
+
+
 def test_a_server_on_another_machine_says_so_and_is_asked_again_when_the_person_looks(
     content: Path, certs: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

@@ -126,6 +126,7 @@ class Worker:
         self._listing: threading.Thread | None = None  # the program, asked which MCP servers the person has
         self._listing_asked: float | None = None  # when (monotonic)
         self._asking_servers = threading.Lock()  # one asks at a time: each starts all of them
+        self._servers_asked = 0.0  # when the last one was done, whether the program could say or not
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._work())
@@ -209,9 +210,10 @@ class Worker:
 
     def _ask_servers(self, fresh: float = 0) -> None:
         with self._asking_servers:
-            if time.time() - (self.runs.servers_listed() or 0) < fresh:
+            if time.time() - max(self._servers_asked, self.runs.servers_listed() or 0) < fresh:
                 return
             self._keep_servers()
+            self._servers_asked = time.time()
 
     def _keep_servers(self) -> None:
         try:

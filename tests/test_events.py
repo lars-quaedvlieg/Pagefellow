@@ -55,6 +55,19 @@ def test_a_pages_comments_changing_is_the_page_changing(tmp_path: Path):
     assert asyncio.run(first_change(tmp_path, lambda: comments.write_text("{}"))) == ["notes/a"]
 
 
+def test_a_new_folder_of_comments_stands_for_the_pages_they_are_on(tmp_path: Path):
+    """Its files can go unheard: the watcher only hears of them from a moment after the folder was made."""
+    watcher = ContentWatcher(tmp_path)
+    comments = tmp_path / ".comments" / "notes"
+    (comments / "deeper").mkdir(parents=True)
+    (comments / "deeper" / "a.json").write_text("{}")
+    assert watcher.paths_of([comments]) == watcher.paths_of([comments.parent]) == ["notes/deeper/a"]
+    assert watcher.paths_of([tmp_path / ".comments" / "gone"]) == []  # again already
+    (tmp_path / "project" / ".git").mkdir(parents=True)
+    (tmp_path / "project" / "a.md").write_text("# A")
+    assert watcher.paths_of([tmp_path / "project"]) == ["project"]  # not all that's in it, which may be a lot
+
+
 def test_folder_settings_stand_for_their_folder_and_state_for_dot_hub(tmp_path: Path):
     (tmp_path / "notes").mkdir()
     (tmp_path / STATE).mkdir()

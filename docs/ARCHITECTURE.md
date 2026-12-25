@@ -341,6 +341,9 @@ of thumb throughout.
   connector that came in between stayed plain code in the page. So the app starts to connect before it loads
   anything (`main.tsx`), and whatever was loaded before the connection opened is loaded again. Measured over 12 starts:
   it was open in time each time, so as many requests as before, none twice. **Alternative:** loading everything again at every first connection, twice the requests.
+- **A new folder of comments counts as every page they're on** (2026-12-25, `ContentWatcher.paths_of`): the system
+  watches a folder from just after it's made, so a file made in it at once can go unheard. An open page missed the
+  first comment in a folder that had none in 5 of 40 tries.
 - uvicorn shuts down within 3 s even with open streams (`timeout_graceful_shutdown`).
 
 ### Storage: files are the truth; SQLite indexes them, and will keep what isn't content

@@ -3,7 +3,7 @@
 import asyncio
 import contextlib
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 
 from watchfiles import awatch
@@ -62,6 +62,17 @@ class ContentWatcher:
             return None
         return relative.with_suffix("").as_posix() if relative.suffix == ".md" else relative.as_posix()
 
+    def paths_of(self, files: Iterable[Path]) -> list[str]:
+        """The paths a batch of changed files stands for (`path_of`). A new folder of comments stands for every page
+        whose comments are in it: the system watches a folder from just after it's made, so a file made in it at
+        once (the first comment on a page, where no page beside it had any) can go unheard."""
+        found: list[Path] = []
+        for file in files:
+            found.append(file)
+            if file.is_relative_to(self.root / COMMENTS) and file.is_dir():
+                found += file.rglob("*.json")
+        return sorted({path for file in found if (path := self.path_of(file)) is not None})
+
     def announce(self, paths: list[str]) -> None:
         """Tells open pages about something that isn't a file change as such (a connector loaded)."""
         for queue in self._subscribers:
@@ -70,7 +81,7 @@ class ContentWatcher:
     async def _watch(self) -> None:
         elsewhere = [] if self.state.is_relative_to(self.root) else [self.state]
         async for changes in awatch(self.root, *elsewhere):
-            paths = sorted({p for _, file in changes if (p := self.path_of(Path(file))) is not None})
+            paths = self.paths_of(Path(file) for _, file in changes)
             for queue in self._subscribers:
                 if paths:
                     queue.put_nowait(paths)

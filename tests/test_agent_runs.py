@@ -1431,6 +1431,7 @@ def test_the_person_looking_again_does_not_ask_again_for_a_listing_that_just_fai
     asked = []
     monkeypatch.setattr(claude_servers, "ask", lambda home=None: asked.append(1))  # None: Claude Code couldn't say
     with TestClient(make_hub(content, certs, tmp_path, FakeLauncher(answering("Done.")))) as local:
+        wait_for(lambda: asked)  # the one Pagefellow asks by itself as it starts
         for _ in range(3):
             assert local.post("/api/agent-settings/servers").status_code == 200
         assert len(asked) == 1
